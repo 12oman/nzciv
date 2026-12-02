@@ -587,7 +587,7 @@ function popFloor(Rpx) {
 export function drawBanners(ctx, cam, w, state, yields, nation = state.nation) {
   const { grid } = w;
   const Rpx = grid.R * cam.scale;
-  const minPop = popFloor(Rpx);
+  const minPop = cam.w >= 1000 && Rpx < 14 ? Math.min(popFloor(Rpx), SIZE.bannerFloorWide) : popFloor(Rpx);
   const showYields = Rpx > 24;
   const L = Rpx < 8 ? LAYOUTS.compact : LAYOUTS.full;
   // count budget: about 0.3 plates per plate-sized patch of screen (the plates themselves stay well under that)

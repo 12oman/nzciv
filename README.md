@@ -1,66 +1,84 @@
-# usaciv: the United States as a strategy game, built from real data
+# nzciv: Aotearoa New Zealand as a strategy-game map, built from real data
 
-**Live: [karpathy.ai/usaciv](https://karpathy.ai/usaciv)** · Source code:
-[usaciv-source.zip](https://karpathy.ai/usaciv/usaciv-source.zip) (also linked from the in-app help, `?`)
+nzciv is a port of [usaciv](https://karpathy.ai/usaciv) by Andrej Karpathy (MIT). The engine, the art, the UI and the
+honesty rules are his. The port swaps the geography, the data sources and the assumptions for New Zealand ones.
 
-![The lower 48 drawn as a 4X strategy map: painted hex terrain, rivers, state names and bronze city banners](docs/images/hero.jpg)
+**Live: [12oman.github.io/nzciv](https://12oman.github.io/nzciv/)** · Source code:
+[nzciv-source.zip](https://12oman.github.io/nzciv/nzciv-source.zip) (also linked from the in-app help, `?`)
 
-A visualizer (not a game) that draws the **real** United States like a turn-based strategy map. Hex terrain comes
-from elevation and land-cover data. Cities have yield banners built from GDP and job counts. Resources are real
-power plants, mines and shale plays. Roads, railroads, ports, forts and wonders sit on the tiles. There are lenses,
-a City View with citizens and districts, and a council of Advisors for slicing the data. Every number traces back
-to a public source in the in-app **Almanac**.
+![The North Island and the top of the South Island drawn as a 4X strategy map: painted hex terrain, rivers, region names and city banners from Auckland to Wellington](docs/images/hero.jpg)
+
+nzciv is a visualiser, not a game. It draws the **real** New Zealand like a turn-based strategy map. Hex terrain comes
+from elevation and land-cover data. Cities have yield banners built from GDP and job counts. Resources are real power
+stations, mines, oil and gas fields and farms. State highways, railways, ports, airports, defence camps and wonders
+sit on the tiles. You get lenses, a City View with citizens and districts, and a council of Advisors for slicing the
+data. Every number traces back to a public source in the in-app **Almanac**.
 
 It is a static site: plain ES modules and Canvas 2D, with no framework, no npm and no build step. The data is built
-by a small Python pipeline that uses only the standard library, from public downloads that need no API keys.
+by a small Python pipeline that uses only the standard library. Its inputs are public downloads, and none needs an
+API key.
 
 <table>
   <tr>
-    <td><img src="docs/images/east-coast.jpg" alt="The Northeast at mid zoom: Interstates and railroads between city tiles, ports, universities and the city banners of New York, Philadelphia, Baltimore and Washington"></td>
-    <td><img src="docs/images/california.jpg" alt="Central California up close: the snowy Sierra, Central Valley farmland and the coast from San Luis Obispo to Los Angeles"></td>
+    <td><img src="docs/images/auckland.jpg" alt="Auckland and the Waikato up close: the city's hexes on the isthmus between two harbours, state highways and railways heading south, and the Hauraki Gulf islands"></td>
+    <td><img src="docs/images/southern-alps.jpg" alt="The Southern Alps: snowy peaks along the main divide between the West Coast and Canterbury, the long southern lakes, and the Canterbury Plains out to Christchurch"></td>
   </tr>
   <tr>
-    <td><img src="docs/images/rockies.jpg" alt="The Rockies and the Colorado Plateau: snow-capped ranges, mesas, the Great Basin, Denver and Salt Lake City"></td>
-    <td><img src="docs/images/lens-income.jpg" alt="The income lens: every county coloured by median household income"></td>
+    <td><img src="docs/images/central-plateau.jpg" alt="The Central Plateau: Lake Taupō, the snow-capped cone of Ruapehu in Tongariro National Park, pine forest and pasture around them, and the cities from Rotorua to Napier and Hastings"></td>
+    <td><img src="docs/images/lens-income.jpg" alt="The income lens: every area coloured by its published median household income"></td>
   </tr>
 </table>
 
 ## What's in it
 
-- **The map.** Painted hex terrain: forests, crop patchwork, wooded hills, snowy ranges, Great Basin ranges and
-  playas, Colorado Plateau mesas, marsh and suburbs. Coasts and lakes are smoothed. There are rivers and state
-  colours. Cities grow from villages into skylines across several hexes. All art is drawn in code.
-- **Yields.** The top bar and the city banners show Food, Production, Gold, Science and Culture. Gold is GDP from BEA.
-  The others are job counts by industry from the ACS. Click a yield for a report with leaderboards.
-- **Tile improvements.** Interstates and major highways, railroads, the principal ports (ranked by tonnage) and the
-  busiest airports. Turn them on and off from the **Map** menu.
-- **Military.** DoD installations are drawn as forts, one glyph per service, and the largest ranges as restricted
-  ground. The Military advisor has troops and defense dollars by state.
-- **Wonders.** 52 wonders, each chosen by a published rule: the most-visited national parks, the R1 universities
-  with the most R&D, and a set of landmarks.
-- **Trade routes.** The largest interstate freight flows between metro areas (FAF5) are drawn as caravan arcs.
-- **Lenses.** Colour every county by income, degrees, poverty, growth, broadband, homeownership, land cover, faith,
-  wellbeing, disasters, veterans and more. The legend is a histogram you can brush, and it states the caveats.
-- **City View.** Click a city:
-  - Its **citizens** appear as rows of little figures by occupation, age, commute, education and origin, so
-    San Jose's row looks different from Elkhart's.
-  - Its **districts** come from real industry specialisation (BLS QCEW location quotients): Campus, Commercial hub,
-    Industrial zone, Harbor, Theater square, Aerodrome and others. It gets a city-type badge such as
-    "Tech city" or "Motor city".
-  - It also shows GDP by industry, the workforce, resource sites, peer cities and the metro's hexes on the map.
+- **The map.** Painted hex terrain: native bush, pine plantations, pasture, tussock, wetlands, snowy ranges, glaciers
+  and the volcanic cones. Coasts and lakes are smoothed, the fiords and Marlborough Sounds are channels, and the
+  rivers carry their official names with macrons. Region colours follow the 16 regional council areas. The Chatham
+  Islands / Rēkohu are drawn in an inset. Cities grow from towns into skylines across several hexes. All art is drawn
+  in code.
+- **Yields.** The top bar and the city banners show Food, Production, Gold, Science and Culture. Gold is GDP from
+  Stats NZ regional GDP, shared out to cities by employee counts and marked ≈. The others are 2023 Census job counts
+  by industry. Click a yield for a report with leaderboards.
+- **Tile improvements.** State highways, KiwiRail lines, the Cook Strait ferry, 22 ports and 30 airports with
+  scheduled flights. Turn them on and off from the **Map** menu.
+- **Defence.** The New Zealand Defence Force's main camps and bases (Army, Navy, Air Force) are drawn as forts, one
+  glyph per service. The Defence advisor has personnel by service. They are there because they are part of the
+  country. There are no conquest mechanics: regions are administrative colours, not civilisations, and nothing on the
+  map can be claimed or taken.
+- **Wonders.** 38 wonders, each chosen by a published rule: the 13 national parks, the five busiest Great Walks (by
+  bednights), the eight universities (by enrolments), and twelve Heritage New Zealand Category 1 historic places.
+- **Trade routes.** The 15 largest freight flows between regions (the National Freight Demand Study 2017/18) are drawn
+  as caravan routes along the roads, rail and ferry.
+- **Resources.** About 80 power stations (hydro, geothermal, wind, solar, batteries, gas, Huntly, diesel), coal and
+  gold mines, ironsand, the Taranaki oil and gas fields, and farms: dairy, sheep, beef, deer, kiwifruit, vineyards and
+  plantation forest.
+- **Lenses.** Colour every area by population, age, born overseas, Māori descent, te reo Māori, income, rent,
+  deprivation, homeownership, degrees, internet, cars, commuting, distress, religion, earthquakes, forest, farmland,
+  native forest, dairy cattle, sheep and more: 23 in all. The legend is a histogram you can brush, and it states the
+  caveats.
+- **City View.** Click a city (one of Stats NZ's 55 functional urban areas):
+  - Its **citizens** appear as rows of little figures by occupation, age, commute, education and birthplace, so
+    Wellington's row looks different from Ashburton's.
+  - Its **districts** come from real industry specialisation (Business Demography location quotients): Campus,
+    Commercial hub, Industrial zone, Harbour, Theatre square, Aerodrome, Defence base and others. It gets a
+    city-type badge such as "Port town", "Dairy town" or "Wine country".
+  - It also shows GDP by industry, the workforce, resource sites, peer cities and the city's hexes on the map.
 - **Advisors.** Docked dashboards for Energy & Resources, Economy, People, Prosperity & Housing, Knowledge, Land,
-  Military, Commerce and Culture, each linked both ways with the map. The **Explorer** turns any column of
-  states, metros or 3,100+ counties into a table and a scatter plot, and highlights your selection on the map.
+  Defence, Commerce and Culture, each linked both ways with the map. The **Explorer** turns any column of the
+  regions, the 55 urban areas or the 67 territorial authorities into a table and a scatter plot, and highlights your
+  selection on the map.
+- **Disasters.** GeoNet earthquakes and volcanic alert levels, declared states of emergency (NEMA) and the insured cost
+  of natural disasters (ICNZ).
 - **Sharing and navigation.**
   - Every view has a link (the URL hash holds it), and share images are rendered off-screen.
-  - Search with `/`; press `?` for keyboard help.
+  - Search with `/`. It ignores macrons and case, so "taupo" finds Taupō. Press `?` for keyboard help.
   - Works on phones.
 - **Art gallery** at `/dev/art.html`: every terrain, city, water, icon, banner and map-layer specimen at four zoom
   levels, for working on the art.
-- **Trailer maker** at `/dev/trailer.html`: renders a 30-second 1080p MP4 trailer of the map frame by frame,
-  entirely in the browser (WebCodecs H.264 and AAC, and a small hand-written MP4 writer, with no tools to install).
-  Its soundtrack is an original score synthesised in code with the Web Audio API and timed to the cuts
-  (`web/dev/trailer/score.js`). The shots, captions, title and URL are in `web/dev/trailer/storyboard.js`.
+- **Trailer maker** at `/dev/trailer.html`: renders a 30-second 1080p MP4 trailer of the map frame by frame, entirely
+  in the browser (WebCodecs H.264 and AAC, and a small hand-written MP4 writer, with no tools to install). Its
+  soundtrack is synthesised in code with the Web Audio API and timed to the cuts (`web/dev/trailer/score.js`). The
+  shots, captions, title and URL are in `web/dev/trailer/storyboard.js`.
 
 ## Quick start
 
@@ -71,17 +89,18 @@ installing.
 uv run python -m pipeline serve        # http://127.0.0.1:8765
 ```
 
-The built data (`web/data/`, about 6 MB) is included, so that is all it takes to run it. `web/` is a self-contained
-static site that you can upload to any static host (Netlify, S3, GitHub Pages…).
+The built data (`web/data/`, about 2.6 MB) is included, so that is all it takes to run it. `web/` is a self-contained
+static site that you can upload to any static host (GitHub Pages, Netlify, S3…).
 
 To make a deploy package:
 
 ```bash
-uv run python -m pipeline package      # → usaciv.zip: one file to upload
+uv run python -m pipeline package      # → nzciv.zip: one file to upload
 ```
 
-`usaciv.zip` unzips to a `usaciv/` folder: `web/` without the dev pages, plus `usaciv-source.zip`: this whole project, minus downloads and
-caches, which the in-app help links to. If you publish your own copy, change the address `karpathy.ai/usaciv` in
+`nzciv.zip` unzips to a `nzciv/` folder: `web/` without the dev pages, plus `nzciv-source.zip`, which the in-app help
+links to. The source zip is this whole project minus downloads, caches, build output and local settings. The same folder,
+unzipped, is in `dist/nzciv/`. If you publish your own copy, change the address `12oman.github.io/nzciv` in
 `web/index.html` (the social-card tags), in `SITE_URL` in `web/js/app/share.js` (printed on share images) and in
 `web/dev/trailer/storyboard.js`.
 
@@ -91,16 +110,19 @@ To rebuild the data from the original publishers:
 uv run python -m pipeline all          # download (cached) → process → build web/data/*.json → check
 ```
 
-The first full run downloads about 500 MB into `data/raw/` (not included in the source zip). Later runs reuse the cache.
+The first full run downloads about 470 MB into `data/raw/` (not included in the source zip). Later runs reuse the
+cache.
 
 ## How it works
 
 ```
 pipeline/
   core/       shared plumbing: cached downloads with a provenance manifest (fetch.py), the Source base class,
-              projection (geo.py), hex grid (hexgrid.py), atomic JSON IO (store.py)
+              projection (geo.py, NZ Albers with the Chathams inset), hex grid (hexgrid.py), atomic JSON IO
+              (store.py), optional keys (env.py)
   sources/    one module per data source: fetch() raw files, process() → data/interim/<id>.json
   build/      builders that put the sources onto the hex map → web/data/*.json
+  seeds/      small hand-transcribed tables, each with its source URL, date and transcriber
   check.py    validates web/data against docs/DATA_CONTRACTS.md and prints a data-quality report
 tests/        unittest suite (standard library only)
 web/
@@ -109,7 +131,7 @@ web/
               ui/ (panels, lenses, Almanac, minimap), app/ (app API, search, sharing, URL state),
               ext/ (extensions: City View, Advisors, map layers)
   data/       the generated JSON the browser loads
-  dev/        the art gallery
+  dev/        the art gallery and the trailer maker
 docs/         DATA_CONTRACTS.md: the shape of every web/data file, shared by pipeline and browser
 ```
 
@@ -117,11 +139,13 @@ The flow is always **source → interim → builder → web/data**:
 
 - **Sources** know nothing about hexes or the UI. Each one turns a publisher's files into tidy JSON. Any `Source`
   subclass with a `SourceInfo` is discovered automatically.
-- **Builders** put that data onto the shared 25 km hex grid (an Albers equal-area projection). They declare
-  `REQUIRES` and `PRODUCES`, run in dependency order and are skipped when they are up to date. A builder may define
-  `check(web_dir)` to add its own lines to the data-quality report.
-- **`catalog`** writes `sources.json` from the source registry and the download manifests (URL, sha256, size and
-  date of every file). That is the Almanac's bibliography, so provenance stays accurate automatically.
+- **Builders** put that data onto the shared 5 km hex grid (an Albers equal-area projection centred on New Zealand,
+  with the Chatham Islands moved into an inset). They declare `REQUIRES` and `PRODUCES`, run in dependency order and
+  are skipped when they are up to date. A builder may define `check(web_dir)` to add its own lines to the
+  data-quality report.
+- **`catalog`** writes `sources.json` from the source registry and the download manifests (URL, sha256, size and date
+  of every file, and the publisher's own URL when a file came from an Internet Archive copy). That is the Almanac's
+  bibliography, so provenance stays accurate automatically.
 - **`check`** is the gate: every line is PASS, NOTE, WARN or FAIL, and any FAIL exits 1.
 
 The browser side has a small app API (`web/js/app/api.js`, documented in `docs/DATA_CONTRACTS.md`). The City View,
@@ -145,91 +169,172 @@ uv run python -m pipeline build --force               # rebuild everything
 uv run python -m pipeline check                       # validate web/data + data-quality report (exit 1 on FAIL)
 uv run python -m pipeline all [--offline]             # fetch + process + build + check
 uv run python -m pipeline serve [--port 8765]         # serve web/
-uv run python -m pipeline package                     # usaciv.zip: the site to upload, with the source inside
+uv run python -m pipeline package                     # nzciv.zip: the site to upload, with the source inside
 uv run python -m unittest discover -s tests           # tests
 ```
 
 `--offline` never touches the network: it uses the newest complete cached release of each source.
 
+If you are working on a clone of the repository, `uv run --frozen …` stops uv from rewriting `uv.lock`.
+
 ### Adding a data source
 
 1. Create `pipeline/sources/<name>.py` with a `Source` subclass. Give it a `SourceInfo` (title, publisher,
-   license, description, what it's used for), a `fetch()` that calls `self.download(url, filename)`, and a
+   licence, description, what it's used for), a `fetch()` that calls `self.download(url, filename)`, and a
    `process()` that returns a dict.
 2. Use it from a builder: extend an existing one or add a module to `pipeline/build/` with `REQUIRES`, `PRODUCES`
    and `build()`. A new lens is just another entry in `lenses.json`. Document any new file shape in
-   `docs/DATA_CONTRACTS.md`.
+   `docs/DATA_CONTRACTS.md` first.
 3. Run `uv run python -m pipeline fetch <name> && uv run python -m pipeline process <name> && uv run python -m pipeline build --deps <builder> && uv run python -m pipeline check`.
 
 ## Data sources
 
-All are public and none needs an API key: 31 sources in all. The Almanac (open it from the top bar) lists the exact
-files, URLs, checksums and caveats.
+All are public: 37 sources in all, and none needs an API key. The Almanac (open it from the top bar) lists the exact
+files, URLs, checksums and caveats. This table is generated from `web/data/sources.json`. Licences are shortened
+here; the full terms are in that file and in the Almanac.
 
-| Source | Publisher | Used for |
-|---|---|---|
-| Cartographic boundaries 2023, 1:20M | U.S. Census Bureau | Land vs. water, state borders, county lookup |
-| Gazetteer 2024 | U.S. Census Bureau | City locations, county land area |
-| CBSA delineation files, July 2023 | Census / OMB | Metro member counties, principal cities |
-| American Community Survey 1-year (2025) | U.S. Census Bureau | City and state yields and panels, citizens, the national top bar |
-| American Community Survey 5-year (2024) | U.S. Census Bureau | County lenses, veterans |
-| Population estimates (vintage 2025) | U.S. Census Bureau | Population growth, yearly metro population |
-| CAGDP2, GDP by county and industry | Bureau of Economic Analysis | Gold yield (GDP), GDP by industry |
-| ETOPO1 via ERDDAP | NOAA NCEI | Relief, hill-shading, ocean depth |
-| NLCD 2021 | USGS / MRLC | Land cover |
-| Natural Earth 1:50m and 1:10m | Natural Earth | Neighbouring countries, lakes, rivers, roads, railroads |
-| EIA-860M generator inventory | Energy Information Administration | Power plants |
-| Mine-level coal production | Energy Information Administration | Coal mines |
-| Mines data set | Mine Safety and Health Administration | Mine locations, metal mines |
-| Tight oil & shale gas plays | Energy Information Administration | Oil and gas resources |
-| QCEW annual averages by county | Bureau of Labor Statistics | Districts and city-type badges |
-| Principal Ports of the United States | U.S. Army Corps of Engineers | Ports |
-| Enplanements, all-cargo data, NASR | Federal Aviation Administration | Airports |
-| Freight Analysis Framework FAF5 | FHWA / BTS | Trade routes |
-| MIRTA installations and ranges, FY2025 | Department of Defense | Forts, restricted ground |
-| Personnel by duty state | Defense Manpower Data Center | Troops by state |
-| Defense Spending by State | DoD Office of Local Defense Community Cooperation | Defense dollars by state |
-| Park boundaries; Visitor Use Statistics | National Park Service | Park wonders, protected land |
-| National Historic Landmarks | National Park Service | Landmark wonders |
-| IPEDS directory and enrollment | NCES, Department of Education | Universities |
-| HERD Survey | National Science Foundation (NCSES) | Universities ranked by R&D |
-| 2020 U.S. Religion Census | ASARB, distributed by ARDA | Faith lenses |
-| PLACES county data | CDC | Wellbeing lens |
-| Disaster Declarations Summaries | FEMA (OpenFEMA) | Disasters lens |
-| Billion-Dollar Weather and Climate Disasters | NOAA NCEI | Billion-dollar disasters by state |
+<!-- sources table: generated from web/data/sources.json -->
+| Source | Publisher | Licence | Used for |
+|---|---|---|---|
+| DOC walking and tramping experiences, huts and the Whanganui Journey (points) | Department of Conservation Te Papa Atawhai | CC BY 4.0 (Department of Conservation) | Wonders: the map position of each Great Walk |
+| Great Walks booking numbers (bookings and bednights by walk) | Department of Conservation Te Papa Atawhai | CC BY 4.0 (Department of Conservation) | Wonders: the five Great Walks with the most bednights in the latest season |
+| Public Conservation Land: national parks (NaPALIS) | Department of Conservation Te Papa Atawhai | CC BY 4.0 (Department of Conservation) | Wonders: the 13 national parks, their area, position and the hexes they cover |
+| Electricity Authority EMI: dispatched generating plant and network supply points | Electricity Authority Te Mana Hiko | CC BY 4.0; pins from Wikidata (CC0) | Energy resources: hydro, geothermal, wind, solar, battery, gas, coal/gas and diesel stations; Region energy totals (regions.json energy) |
+| GeoNet earthquakes: magnitude 4+ since 2000, 6+ since 1900 | GeoNet | CC BY 4.0 (GeoNet) | Quakes lens and the TA table's quakes column; Disasters: earthquakes by year, largest events, per-region counts |
+| GeoNet volcanic alert levels | GeoNet | CC BY 4.0 (GeoNet) | Disasters: volcanoes and their alert levels; Volcano sites on the map |
+| ICNZ cost of natural disasters, 1968 onward | Insurance Council of New Zealand | © ICNZ, no open licence: facts only, attributed | Disasters: insured losses from natural disasters (national, attributed facts) |
+| KiwiRail NZ rail network and freight line status | KiwiRail | CC BY 4.0 (KiwiRail) | Railways on the map; Rail status (open / mothballed) |
+| LCDB v6.0 — New Zealand Land Cover Database (2023 classes) | Manaaki Whenua – Landcare Research | CC BY 4.0 (Manaaki Whenua); keyless route via an Eagle Technology mirror | Hex land cover (biomes); Forest / pasture / cropland / developed shares; Indigenous vs exotic forest |
+| New Zealand Health Survey: regional data release (adult, age-standardised) | Ministry of Health Manatū Hauora | CC BY 4.0 (Ministry of Health) | Wellbeing lens (K10 high/very high distress, by region); Region panel health indicators |
+| National Freight Demand Study 2017/18: freight between regions by mode | Ministry of Transport Te Manatū Waka | CC BY 4.0 (Crown copyright, Ministry of Transport) | Trade routes layer (freight between regions); Commerce advisor: freight by region |
+| ETOPO 2022 global relief model (15 arc-second) | NOAA NCEI | Free use and redistribution (NOAA NCEI) | Relief (hills, mountains); Hill-shading; Ocean depth |
+| NZP&M coal production by operating mine | NZ Petroleum and Minerals (MBIE) | CC BY 4.0 (Crown copyright, NZP&M / MBIE) | Coal mine resources (tonnes per year) |
+| NZP&M mining production statistics: gold by mine and ironsand | NZ Petroleum and Minerals (MBIE) | CC BY 4.0 (Crown copyright, NZP&M / MBIE) | Gold mine resources (kg per year); Ironsand mine resources (production withheld: null) |
+| NZP&M minerals and petroleum permits (NIWA ArcGIS mirror, May 2025 snapshot) | NZ Petroleum and Minerals (MBIE), via a NIWA mirror | CC BY 4.0 (Crown copyright, NZP&M / MBIE) | Positions of coal and gold mines (permit centroids); Oil and gas field resources (permit area) |
+| NEMA declared states of emergency, 2002 onward | National Emergency Management Agency | CC BY 4.0 (NEMA) | Disasters: declared states of emergency, by region and TA |
+| Natural Earth 1:10m rivers (New Zealand) | Natural Earth | Public domain | Rivers on the map |
+| Natural Earth 1:10m roads (New Zealand state highways) | Natural Earth | Public domain | State highways on the map; Cook Strait ferry link |
+| NZDF personnel by Service (NZDF Annual Report 2026) | New Zealand Defence Force | CC BY 4.0 (Crown copyright, NZDF) | Defence advisor: national personnel by Service |
+| OurAirports: New Zealand airports | OurAirports (community) | Public domain | Airports on the map (scheduled-service airports); RNZAF base positions (defence layer) |
+| 2023 Census place summaries (all areas) | Stats NZ Tatauranga Aotearoa | CC BY 4.0 (Stats NZ, Tatauranga Aotearoa) | Published medians (income, rent, age) for regions, TAs and urban areas; Region, TA and national economic fields; TA table |
+| 2023 Census totals by topic (SA2, SA1) | Stats NZ Tatauranga Aotearoa | CC BY 4.0 (Stats NZ, Tatauranga Aotearoa) | City and region population, employment and worker yields; Growth 2018 to 2023 (2023 SA2s); Lenses; Citizens |
+| Agricultural production statistics: 2022 final results by region and territorial authority; 2025 livestock by region | Stats NZ Tatauranga Aotearoa | CC BY 4.0 (Stats NZ, Tatauranga Aotearoa) | Agricultural resources (dairy, sheep, beef, deer, kiwifruit, vineyard, plantation), spread from TA totals (≈); Dairy and sheep density lenses; Farm totals in the land advisor and region panels |
+| Functional urban areas 2026 | Stats NZ Tatauranga Aotearoa | CC BY 4.0 (Stats NZ, Tatauranga Aotearoa) | Cities: one city per FUA; City class; City footprints |
+| Meshblock higher geographies 2026 (SA1/SA2 concordance) | Stats NZ Tatauranga Aotearoa | CC BY 4.0 (Stats NZ, Tatauranga Aotearoa) | SA2 → FUA for city footprints and populations; SA2 → TA, region for lenses |
+| New Zealand business demography statistics: at February 2026 (geographic units and employee counts by industry and statistical area) | Stats NZ Tatauranga Aotearoa | CC BY 4.0 (Stats NZ, Tatauranga Aotearoa) | GDP apportionment to FUAs by industry (employee counts by SA2 × industry, February 2024); districts: location quotients by subdivision and group (FUA = sum of SA2s; TA as published) |
+| Regional councils 2025, territorial authorities 2025, SA3 and SA2 2026 | Stats NZ Tatauranga Aotearoa | CC BY 4.0 (Stats NZ, Tatauranga Aotearoa) | Region and territorial authority of every hex; Region borders and labels; SA2 samples for city footprints and lens spreading |
+| Regional gross domestic product, year ended March 2025 | Stats NZ Tatauranga Aotearoa | CC BY 4.0 (Stats NZ, Tatauranga Aotearoa) | Gold yield (GDP); GDP by industry in city and region panels; City GDP apportioned by employee counts (≈). Release for YE March 2025; city GDP uses the YE March 2024 industry detail |
+| Stats NZ International travel: arrivals by New Zealand airport | Stats NZ Tatauranga Aotearoa | CC BY 4.0 (Stats NZ) | Airport passengers (international arrivals) |
+| Subnational population estimates at 30 June (2025 and 2026 releases) | Stats NZ Tatauranga Aotearoa | CC BY 4.0 (Stats NZ, Tatauranga Aotearoa) | Region and TA population series (pop_series); Population growth context |
+| New Zealand Gazetteer of place names | Toitū Te Whenua LINZ / NZ Geographic Board | CC BY 4.0 (Toitū Te Whenua LINZ / New Zealand Geographic Board) | City and town positions; Official names with macrons (rivers, lakes, peaks); Defence camp positions |
+| NZ Coastline - Mean High Water Springs polygons | Toitū Te Whenua Land Information New Zealand (LINZ) | CC BY 4.0 (Toitū Te Whenua LINZ) | Land and sea on the map (land mask) |
+| NZ Lake Polygons (Topo, 1:50k) | Toitū Te Whenua Land Information New Zealand (LINZ) | CC BY 4.0 (Toitū Te Whenua LINZ) | Lakes on the map; Lake names |
+| World Port Index: New Zealand ports | US National Geospatial-Intelligence Agency | Public domain (US Government work) | Ports on the map; Commerce advisor: ports |
+| Heritage New Zealand List Category 1 historic places (via Wikidata) and List entries | Wikidata; Heritage New Zealand Pouhere Taonga | Wikidata CC0; List facts with attribution | Wonders: a curated list of Heritage New Zealand Category 1 historic places |
+| New Zealand's eight universities: main campuses (Wikidata) and enrolments (Education Counts) | Wikidata; Ministry of Education (Education Counts) | Wikidata CC0; Education Counts CC BY 4.0 | Wonders: the eight universities, positioned at their main campus and ranked by enrolments |
+| NZDF camps and bases (curated seed) | nzciv (curated); LINZ, OurAirports, Wikidata | Own selection; positions LINZ CC BY 4.0, OurAirports public domain, Wikidata CC0 | Defence layer (camps and bases on the map); Encampment rule for cities |
+<!-- end of sources table -->
+
+Files from government sites that refuse scripts are fetched from the publisher first and, if that fails, from a
+pinned Internet Archive copy of the same official file. The Almanac shows both URLs.
 
 ### Reading the map honestly
 
 The map is drawn to be fun, but the numbers are real, so it is worth knowing where the game metaphor stops:
 
-- **Yields are names given to real figures.** Gold is GDP. Food, Production, Science and Culture are job counts by
-  industry, counted where people live.
-- **Positions are schematic.** Each hex is about 1,600 km² and shows the place it covers. District plaques show
-  what a metro specialises in, not where in the metro those jobs are. Roads and rail are generalised line work.
-- **Missing data stays missing:** it is null, never 0. Where a publisher suppresses a figure, the map says so or
-  marks the estimate (≈).
-- **Selections are rules, not opinions.** Wonders, forts and trade routes are picked by rules that are published
-  inside the data files and shown in the app.
-- **Every lens states its caveat.** For example, the Religion Census counts congregations' adherents, not what
-  residents believe, and covers about half the population.
+- **Yields are names given to real figures.** Gold is GDP. Food, Production, Science and Culture are 2023 Census job
+  counts by industry, counted where people live.
+- **City GDP is an estimate (≈).** Stats NZ publishes GDP by region, not by city. Each region's GDP is shared out to
+  its cities by Business Demography employee counts, industry by industry, and the parts always add back to the
+  published regional total. GDP is counted where people work and population where they live, so GDP per person is
+  high in job centres and low in commuter towns.
+- **Positions are schematic.** Each hex has a 5 km radius (centre to corner), so it covers about 65 km², and it
+  shows the place it covers. District plaques show what a city specialises in, not where in the city those jobs are. Roads and rail are
+  generalised line work. The Chathams inset is not to position.
+- **Missing data stays missing:** it is null, never 0. Census counts are randomly rounded to base 3 and small counts
+  are suppressed, so sums of small areas are marked ≈. Medians are never averaged or worked out from bands: a median
+  appears only where Stats NZ publishes one for that area.
+- **Selections are rules, not opinions.** Wonders, power stations, mines, farms, defence sites, ports and trade routes
+  are picked by rules that are published inside the data files and shown in the app.
+- **Every lens states its caveat.** For example, the religion lens counts self-reported affiliation (people may give
+  several), and the distress lens is a regional survey figure, not a measure of each area.
+- **Māori data.** Only aggregate Stats NZ census figures are used (Māori descent, te reo Māori speakers, and Māori religions within the Top non-Christian faith lens; the Explorer's
+  territorial authority columns use the same three). Each
+  carries a Māori data sovereignty caveat pointing to Te Kāhui Raraunga's Māori Data Governance model, and describes
+  places, not people or iwi. There is no deficit framing.
+- **Deliberately not mapped.** Iwi rohe, iwi affiliation, marae, wāhi tapu, wāhi tūpuna, urupā, Treaty settlement
+  areas and iwi Māori partnership board areas are not drawn, used as game assets or ingested at all. A heritage place
+  whose List entry mentions a wāhi tapu or wāhi tūpuna is left off the wonders list, and pā are excluded from wonders.
+- **No conquest mechanics.** Regions are administrative colours, not civilisations. Nothing can be claimed,
+  conquered or taken, and no text in the app suggests otherwise.
+- **Not on the map:** the Kermadec Islands, the sub-Antarctic islands, Tokelau and the Ross Dependency.
 
-### Credits and terms
+## Keys
 
-The code is MIT-licensed (see [LICENSE](LICENSE)). That licence covers the code only, not the data. Most of the
-data comes from U.S. federal agencies and is in the public domain. Natural Earth is public domain. The faith lenses
-are figures derived from the 2020 U.S. Religion Census (© 2022 ASARB). They are used under the ARDA usage terms,
-which ask for credit to the Association of Statisticians of American Religious Bodies and the Association of
-Religion Data Archives. Please keep that credit if you reuse them.
+None are required. Every file in `web/data` is built from sources fetched without a key. Some optional keys add data
+(for example `STATSNZ_ADE_KEY`, for yearly city population estimates) or use an official route instead of a mirror
+(`LRIS_API_KEY`, for land cover). Set them as environment variables or in a `.env` file at the repository root
+(`KEY=value`; it is git-ignored). [NEEDS.md](NEEDS.md) lists every key, what it unlocks, which fields stay `null`
+without it, and the optional hand-transcribed seeds. Never put a key in code, manifests, logs or commits.
 
-The look is inspired by turn-based 4X strategy games, but every glyph, icon and texture here is original and drawn
-in code. This project is not affiliated with or endorsed by any game publisher.
+## Deploy to GitHub Pages
+
+The site is static, so GitHub Pages can serve it from a branch without any Actions. Build the package, then publish
+`dist/nzciv/` (which is `web/` without the dev pages, plus `nzciv-source.zip`) on a `gh-pages` branch:
+
+```bash
+uv run python -m pipeline package                      # → dist/nzciv/ and nzciv.zip
+git worktree add --orphan -b gh-pages ../nzciv-pages   # first time only (git 2.42+);
+                                                       # later: git worktree add ../nzciv-pages gh-pages
+rsync -a --delete --exclude .git dist/nzciv/ ../nzciv-pages/
+touch ../nzciv-pages/.nojekyll                         # serve the files as they are
+git -C ../nzciv-pages add -A
+git -C ../nzciv-pages commit -m "Publish the site"
+git -C ../nzciv-pages push origin gh-pages
+git worktree remove ../nzciv-pages
+```
+
+Then, in the repository's **Settings → Pages**, choose **Deploy from a branch**, branch `gh-pages`, folder `/ (root)`.
+The site appears at `https://<user>.github.io/<repo>/`. Every asset path is relative, so it works under any path.
+If you only want the site as it is in `web/` (dev pages included, no source zip), `git subtree push --prefix web
+origin gh-pages` does the same in one line.
+
+## Credits and terms
+
+nzciv is a port of usaciv by Andrej Karpathy (MIT). The code is MIT-licensed (see [LICENSE](LICENSE)): Copyright (c)
+2026 Andrej Karpathy, Copyright (c) 2026 Roman Mitch. That licence covers the code only, not the data.
+
+The data keeps its own terms:
+
+- **CC BY 4.0**, with attribution: Stats NZ Tatauranga Aotearoa, Toitū Te Whenua Land Information New Zealand (LINZ)
+  and the New Zealand Geographic Board, the Department of Conservation Te Papa Atawhai, GeoNet, KiwiRail, the
+  Electricity Authority, New Zealand Petroleum and Minerals (MBIE), the Ministry of Transport, the National Emergency
+  Management Agency, the New Zealand Defence Force, the Ministry of Health and the Ministry of Education (Education
+  Counts). Most of it is Crown copyright. For example: "This work is based on Stats NZ's data, which are licensed by
+  Stats NZ for re-use under the Creative Commons Attribution 4.0 International licence."
+- **Land cover:** LCDB v6.0 © Manaaki Whenua – Landcare Research, CC BY 4.0. Without `LRIS_API_KEY` the build reads it
+  from Eagle Technology's ArcGIS Online mirror, whose web-service terms are a grey area; with the key it uses the
+  official LRIS layers.
+- **Relief:** ETOPO 2022, NOAA National Centers for Environmental Information (doi:10.25921/fd45-gt74), free to use
+  and redistribute.
+- **Public domain:** Natural Earth (rivers, state highways), OurAirports, and the US National Geospatial-Intelligence
+  Agency's World Port Index.
+- **CC0:** Wikidata (university campuses, heritage places, a few station positions).
+- **Facts with attribution, no text copied:** the Insurance Council of New Zealand's cost of natural disasters
+  (event, year, date and insured cost; © ICNZ, no open licence), and Heritage New Zealand Pouhere Taonga List entries
+  (List number, name, type, status). Please keep these credits if you reuse them.
+
+nzciv is not an official product of any of these agencies, and none of them endorses it. The look is inspired by
+turn-based 4X strategy games, but every glyph, icon and texture here is original and drawn in code. This project is
+not affiliated with or endorsed by any game publisher.
 
 ## Ideas
 
-- A county-level elections lens.
-- Alaska and Hawaii insets, so the whole country is on the map.
-- USDA crops as agricultural resources.
-- A county "Specialisation" lens from `districts.json`.
-- A time slider: yearly population (2020 onwards) is already in `cities.json`, and BEA has GDP history.
+- Yearly population for every city (Stats NZ's Aotearoa Data Explorer, with `STATSNZ_ADE_KEY`) and a time slider.
+- Port tonnage and domestic airport passengers from port and airport company reports (seeds listed in NEEDS.md).
+- A general-election lens by electorate.
+- Fisheries by port, once there is an open source for landings.
+- A Kermadecs and sub-Antarctic inset, so the whole country is on the map.
+- A territorial authority "Specialisation" lens from `districts.json`.
 
 Forks and experiments are welcome.

@@ -1,5 +1,5 @@
 // Minimap: a pre-rendered thumbnail of the current colours + the camera's view box, plus the inset frames.
-// The thumbnail fits the whole map inside MAX_W × MAX_H css px, so a wide country (usaciv: 230 px wide) and a tall
+// The thumbnail fits the whole map inside MAX_W × MAX_H css px, so a wide country (230 px wide) and a tall
 // one (NZ: about 171 × 240 px) both fit beside the lens dock (css #lens-area keeps 266 px clear on the left).
 const MAX_W = 230, MAX_H = 240;
 

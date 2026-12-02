@@ -269,7 +269,8 @@ class StatsnzRegionalGdp(Source):
         "industry breakdown ends a year earlier. Stats NZ keeps some region-industry values confidential; those are "
         "shown as 'no data', never as zero.",
         used_for=["Gold yield (GDP)", "GDP by industry in city and region panels",
-                  "City GDP apportioned by employee counts (≈)"],
+                  "City GDP apportioned by employee counts (≈)",
+                  "Release for YE March 2025; city GDP uses the YE March 2024 industry detail"],
     )
 
     def fetch(self, force=False):

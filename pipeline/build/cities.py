@@ -42,6 +42,9 @@ PEERS = 5
 # A city shows its principal urban area's published median only when that urban area holds at least this share of
 # the FUA's census population (DECISIONS D5.9, D8a): below it the urban area's median does not describe the FUA.
 MEDIAN_MIN_SHARE = 0.60
+# Display names where Stats NZ's FUA name lacks the official macron or names a statistical part rather than the place
+# people know. `name` takes the display name; `full` keeps Stats NZ's ("Waiheke West functional urban area").
+DISPLAY_NAMES = {"Kapiti Coast": "Kāpiti Coast", "Waiheke West": "Waiheke Island"}
 RANK_KEYS = ["population", "gdp", "gdp_per_capita", "growth"] + YIELD_KEYS
 SETTLEMENT_TYPES = ("City", "Town")
 POPULATION_NOTE = ("≈ Sum of 2023 Census counts of the FUA's SA2s (SA1s where an SA2 is split between FUAs); each "
@@ -523,7 +526,7 @@ def build() -> None:
                        f"urban core {ur_name} ({ur_share:.0%} of the FUA's people)" if ur_name else None)
         cities.append({
             "id": fid,
-            "name": f["name"],
+            "name": DISPLAY_NAMES.get(f["name"], f["name"]),
             "full": f"{f['name']} functional urban area ({f['class_name']})",
             "regions": [abbr_of[r] for r, _ in regs if r in abbr_of],
             "fua_class": FUA_CLASSES[f["class"]],

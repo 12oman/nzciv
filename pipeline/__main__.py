@@ -8,7 +8,7 @@
   check                  validate web/data/*.json and print a data-quality report
   all                    fetch + process + build everything, then check
   list                   show sources and builders
-  serve                  serve web/ on http://127.0.0.1:8765
+  serve                  serve web/ on http://127.0.0.1:8765 (--port to change it)
   package                build nzciv.zip: the site to upload, with the source code inside
                          as nzciv-source.zip
 
@@ -18,6 +18,10 @@ and sources skip their discovery requests ("is there a newer year?") and use the
 newest cached release instead. 'fetch' then only checks that every needed raw file
 is cached, listing the sources that are incomplete, so 'all --offline' fails
 before processing anything when a file is missing. (--force can't be combined.)
+
+No API key is needed. Optional keys are read from environment variables or a
+git-ignored .env file at the repo root (pipeline/core/env.py); NEEDS.md lists
+them and what each one adds.
 """
 
 from __future__ import annotations

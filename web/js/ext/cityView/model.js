@@ -129,6 +129,8 @@ function landOf(w, cell) {
  * Per footprint hex: estimated residents (lens "density" value × hex area: an estimate, not a count) and the
  * dominant land-use group with its share of the hex's land.
  */
+const CORE_SHARE = 0.8, CORE_MAX = 12;
+
 export function buildModel(app, city) {
   const { w } = app;
   const { nation, cities, resources, lenses } = app.data;
@@ -202,6 +204,26 @@ export function buildModel(app, city) {
     y0 = Math.min(y0, y - grid.R); y1 = Math.max(y1, y + grid.R);
   }
 
+  // Urban core (what City View frames first): the most populous footprint hexes holding CORE_SHARE of the estimated
+  // residents (at most CORE_MAX hexes), plus the city's own hex. A big FUA's commuter belt (Auckland's 51 hexes) then
+  // runs off the screen instead of shrinking every hex; panning shows the rest.
+  const coreCells = new Set(city.cell != null ? [city.cell] : []);
+  const total = tiles.reduce((a, t) => a + (t.residents || 0), 0);
+  if (total > 0) {
+    let acc = 0;
+    for (const t of [...tiles].sort((a, b) => (b.residents || 0) - (a.residents || 0) || a.cell - b.cell)) {
+      if (acc >= CORE_SHARE * total || coreCells.size >= CORE_MAX) break;
+      coreCells.add(t.cell);
+      acc += t.residents || 0;
+    }
+  }
+  let k0 = Infinity, l0 = Infinity, k1 = -Infinity, l1 = -Infinity;
+  for (const c of coreCells) {
+    const x = grid.cx(c), y = grid.cy(c);
+    k0 = Math.min(k0, x - grid.R); k1 = Math.max(k1, x + grid.R);
+    l0 = Math.min(l0, y - grid.R); l1 = Math.max(l1, y + grid.R);
+  }
+
   const peers = (city.peers || []).map((id) => app.cityById.get(id)).filter(Boolean);
   const rawRegions = w.raw.regions || [];
   const regions = (city.regions || []).map((abbr) => {
@@ -218,6 +240,7 @@ export function buildModel(app, city) {
     city, N, nation, regionIdx, hexArea: area, regionRGB, regions, tas, footprint, mask, tiles, residentsSum,
     sites, siteCells, inds, gdpInds, free, districts: [], placed: [], inCity: [],
     bbox: Number.isFinite(x0) ? { x0, y0, x1, y1 } : null,
+    coreBox: Number.isFinite(k0) ? { x0: k0, y0: l0, x1: k1, y1: l1 } : null,
     peers,
   };
 }

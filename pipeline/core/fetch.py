@@ -64,7 +64,7 @@ def _retryable(exc: BaseException) -> bool:
 
 
 def url_exists(url: str, timeout: int = 30) -> bool:
-    """True if the server has `url`. Tries HEAD, then a 1-byte ranged GET (some servers, e.g. EIA, 503 on HEAD)."""
+    """True if the server has `url`. Tries HEAD, then a 1-byte ranged GET (some servers answer HEAD with a 503)."""
     if OFFLINE:
         raise OfflineError(f"--offline: cannot check {url}")
     for method, headers in (("HEAD", None), ("GET", {"Range": "bytes=0-0"})):
@@ -228,8 +228,8 @@ def download_prefix(
     """Like download(), but stop reading the response as soon as the contiguous block of lines
     that start with `prefix` has ended: the file keeps everything up to the end of that block.
 
-    For big line-sorted files where one block is needed (e.g. the county rows of an ACS
-    5-year table). The first line must start with `header_start` (publishers sometimes
+    For big line-sorted files where one block is needed (e.g. the rows of one
+    area level in a long census table). The first line must start with `header_start` (publishers sometimes
     answer with an HTML page and a 2xx status). The manifest entry gets a "partial" note,
     and its sha256/bytes describe the saved prefix, not the whole remote file.
     """

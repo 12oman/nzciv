@@ -147,6 +147,9 @@ export function buildData(app) {
     gdp_approx: Array.isArray(o.gdp_estimated) && o.gdp_estimated.length > 0,
     median_income: o.median_income ?? null,
     median_rent: o.median_rent ?? null,
+    // Below the 60% rule: the main urban area's own published medians (cities.json median_core), shown only as a
+    // labelled stand-in in a blank cell, never sorted, filtered or plotted as the FUA's.
+    median_core: o.median_core ?? null,
     rent_share: fin(o.median_rent) && fin(o.median_income) && o.median_income > 0 ? (o.median_rent * 52) / o.median_income : null,
     unemployment: o.unemployment ?? null,
     employed: o.employed ?? null,

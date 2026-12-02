@@ -72,6 +72,12 @@ SOUNDS = [
     # Tasman Sea. The Gazetteer point is the North Head hill (Manukau Heads).
     ("Manukau Heads", 5.0, 0.3),
 ]
+# Harbours whose water hexes the sliver rule would otherwise fill in (ETOPO's coarse relief puts their mean above sea
+# level): around the Gazetteer point, a hex within reach_km that is at least `share` sea in the LINZ coastline is sea
+# and is kept from the sliver rule. Wellington Harbour (≈ 76 km², about one hex) otherwise shrinks to a notch.
+HARBOURS = [
+    ("Wellington Harbour / Port Nicholson", 6.0, 0.4),
+]
 SOUND_STEP_KM = 0.5
 
 FLAT, HILLS, MOUNTAINS, PEAKS = range(4)
@@ -176,7 +182,8 @@ def water_table(radius: float) -> list[dict]:
             "keep a channel: around the LINZ Gazetteer point of " + ", ".join(n for n, _, _ in SOUNDS) + ", a land hex "
             "within 10–12 km whose area is at least 20% sea (Fiordland) or 40% sea (Marlborough) in the LINZ coastline "
             "is sea; at Manukau Heads (the mouth of Manukau Harbour), a land hex within 5 km that is at least 30% "
-            "sea.")},
+            "sea. Around the Gazetteer point of " + ", ".join(n for n, _, _ in HARBOURS) + ", a hex within 6 km that is "
+            "at least 40% sea is sea (so the harbour keeps its water).")},
         {"id": LAKE, "name": "Lake", "color": "#3a80b0", "rule": (
             f"LINZ Topo50 lakes larger than {LAKE_MIN_KM2:g} km² cover at least {LAKE_MIN_SHARE:.0%} of the hex "
             f"(a {LAKE_STEP_KM:g} km lattice); or the hex is one of the round(lake area / hex area) hexes its lake "
@@ -839,6 +846,26 @@ def build() -> None:
             region_pts[i] = []
         sound_cells.update(added)
     print(f"    sounds and fiords: {len(sound_cells)} land hexes made sea")
+    harbour_cells: set[int] = set()
+    for name, reach, share in HARBOURS:
+        g = gaz_by_name.get(name)
+        if g is None:
+            print(f"    WARNING harbour {name!r} is not in the gazetteer")
+            continue
+        sx, sy = proj(g["lon"], g["lat"])
+        for i in range(grid.size):
+            cx, cy = grid.center(*grid.col_row(i))
+            if water[i] not in (LAND, OCEAN) or math.hypot(cx - sx, cy - sy) > reach:
+                continue
+            sea = sum(1 for ox, oy in sea_lattice if coast_idx.locate(cx + ox, cy + oy) < 0
+                      and lake_idx.locate(cx + ox, cy + oy) < 0) / len(sea_lattice)
+            if sea >= share:
+                if water[i] == LAND:
+                    water[i] = OCEAN
+                    region_pts[i] = []
+                harbour_cells.add(i)
+    sound_cells.update(harbour_cells)
+    print(f"    harbours kept as sea: {sorted(harbour_cells)}")
 
     # Owner: majority region of the land sample points (centre breaks ties). The Chathams entry is only valid inside
     # the inset frame, and nothing else is valid inside it.

@@ -688,7 +688,7 @@ function drawBandEdge(ctx, w, r0, r1, c0, c1, s) {
 // --- region names (screen space) -----------------------------------------------------------------------------------
 
 /** Opacity of the region names at this zoom: they fade out as hexes grow (13–22 px), never for being small (names
- *  too small for their fitted size are set at LABEL_MIN_PX or as the ISO abbr instead). */
+ *  too small for their fitted size are set at LABEL_MIN_PX instead, or left out). */
 export function regionLabelAlpha(lbl, Rpx) {
   return 1 - smoothstep(13, 22, Rpx);
 }
@@ -713,8 +713,8 @@ function boxesOverlap(A, B) {
   return true;
 }
 
-// The smallest region name (screen px). Smaller fitted names are set at this size, or as the ISO abbr when the name
-// would overflow the region by more than LABEL_OVERFLOW times its run (see drawRegionLabels).
+// The smallest region name (screen px). Smaller fitted names are set at this size, or left out when the name would
+// overflow the region by more than LABEL_OVERFLOW times its run (see drawRegionLabels).
 const LABEL_MIN_PX = 9.5, LABEL_OVERFLOW = 1.35, LABEL_OVERFLOW_LOOSE = 2.2, SMALL_SPACING = 0.2;
 const gapEm = (kind) => (kind === "abbr" ? 0.12 : kind === "small" ? SMALL_SPACING : LABEL_SPACING);
 
@@ -731,8 +731,8 @@ function drawRegionLabels(ctx, vp, w, Rpx) {
   ctx.lineJoin = "round";
   // Approximate screen width of a label (em estimate) with `gap` em between letters.
   const textW = (t, p, gap) => p * (t.length * 0.78 + gap * (t.length - 1));
-  // Biggest labels first. Each region tries its name, then its ISO abbr (horizontal, LABEL_MIN_PX); a variant that
-  // would collide with a label already placed is skipped, so a crowded small region still gets its abbr.
+  // Biggest labels first. Each region tries its name in a few sizes and placements; a variant that would collide with
+  // a label already placed is skipped, and a region with no variant left goes unlabelled (never an ISO code).
   const order = [...w.regionLabels].sort((a, b) => b.size - a.size);
   const placed = [];
   for (const lbl of order) {
@@ -741,9 +741,19 @@ function drawRegionLabels(ctx, vp, w, Rpx) {
     const fitted = Math.min(lbl.size * s, 110);
     const variants = [];
     if (lbl.text.length <= 3) {
-      // Small regions (Nelson): a modest ISO abbr sized to the region on screen, never under LABEL_MIN_PX.
+      // A region whose fitted name was too small for world.js (Taranaki, Tasman, Nelson) still gets its one-word name
+      // at LABEL_MIN_PX when that fits the region's extent on screen (loosely); the collision test below keeps it
+      // off the names already placed. Otherwise a modest ISO abbr sized to the region, never under LABEL_MIN_PX.
       const extent = Math.sqrt(cells[lbl.region] || 1) * Rpx * 1.6;
-      variants.push({ text: lbl.text, px: Math.min(fitted, 15, Math.max(LABEL_MIN_PX, extent * 0.42)), angle: lbl.angle, kind: "abbr" });
+      const big = Math.min(15, Math.max(LABEL_MIN_PX, extent * 0.42));
+      if (lbl.name && big > LABEL_MIN_PX && textW(lbl.name, big, SMALL_SPACING) <= LABEL_OVERFLOW_LOOSE * extent * 0.75) {
+        variants.push({ text: lbl.name, px: big, angle: 0, kind: "small" });
+      }
+      if (lbl.name && textW(lbl.name, LABEL_MIN_PX, SMALL_SPACING) <= LABEL_OVERFLOW_LOOSE * extent * 0.75) {
+        variants.push({ text: lbl.name, px: LABEL_MIN_PX, angle: 0, kind: "small" });
+      }
+      // No ISO-code fallback (NSN, TKI: codes New Zealanders don't use): a small region whose name doesn't fit is
+      // left unlabelled; its towns' banners and the tooltip still name it.
     } else if (fitted >= LABEL_MIN_PX) {
       variants.push({ text: lbl.text, px: fitted, angle: lbl.angle, kind: "name" });
     } else if (textW(lbl.text, LABEL_MIN_PX, SMALL_SPACING) <= LABEL_OVERFLOW * (lbl.len || 0) * s) {
@@ -754,7 +764,7 @@ function drawRegionLabels(ctx, vp, w, Rpx) {
     // Before the ISO code (which most New Zealanders don't use: BOP, HKB, TKI), try the name at the minimum size
     // with a looser fit, along the region's line and then level; the collision test below still keeps names apart.
     const room = LABEL_OVERFLOW_LOOSE * Math.max(lbl.len || 0, Math.sqrt(cells[lbl.region] || 1) * 1.6 * (w.grid?.R || 1)) * s;
-    if (lbl.text.length > 3 && fitted < LABEL_MIN_PX) {
+    if (lbl.text.length > 3 && fitted < LABEL_MIN_PX * 2) {
       if (textW(lbl.text, LABEL_MIN_PX, SMALL_SPACING) <= room) {
         variants.push({ text: lbl.text, px: LABEL_MIN_PX, angle: lbl.angle, kind: "small" });
         if (lbl.angle) variants.push({ text: lbl.text, px: LABEL_MIN_PX, angle: 0, kind: "small" });
@@ -771,19 +781,32 @@ function drawRegionLabels(ctx, vp, w, Rpx) {
         if (best.wmax <= room) variants.push({ text: best.lines[0], lines: best.lines, px: LABEL_MIN_PX, angle: 0, kind: "small" });
       }
     }
-    if (lbl.abbr && lbl.text.length > 3) variants.push({ text: lbl.abbr, px: LABEL_MIN_PX, angle: 0, kind: "abbr" });
-    const v = variants.find((c) => {
+    // A level one-line name at the minimum size may also stand a little off its anchor (a third of its width to
+    // either side, or a line up or down) when the anchor itself collides: Taranaki's name beside Manawatū-Whanganui's.
+    const tries = [];
+    for (const c of variants) {
+      tries.push(c);
+      if (c.kind === "small" && !c.lines && c.angle === 0) {
+        const tw = textW(c.text, c.px, gapEm(c.kind));
+        const L = c.px * 1.3;
+        for (const [dx, dy] of [[-tw / 3, 0], [tw / 3, 0], [0, -L], [0, L], [-tw / 3, L], [-tw / 3, -L], [tw / 3, L], [tw / 3, -L], [0, 2 * L], [-tw / 3, 2 * L]]) {
+          tries.push({ ...c, dx, dy });
+        }
+      }
+    }
+    const v = tries.find((c) => {
       const tw = c.lines ? Math.max(...c.lines.map((t) => textW(t, c.px, gapEm(c.kind)))) : textW(c.text, c.px, gapEm(c.kind));
-      const b = { x: sx, y: sy, hw: tw / 2 + 1, hh: c.px * (c.lines ? 1.05 : 0.45), ux: Math.cos(c.angle), uy: Math.sin(c.angle) };
+      const ox = c.dx || 0, oy = c.dy || 0;
+      const b = { x: sx + ox, y: sy + oy, hw: tw / 2 + 1, hh: c.px * (c.lines ? 1.05 : 0.45), ux: Math.cos(c.angle), uy: Math.sin(c.angle) };
       if (placed.some((p) => boxesOverlap(b, p))) return false;
       placed.push(b);
-      w.regionLabelBoxes.push({ x: lbl.x, y: lbl.y, hw: b.hw / s, hh: b.hh / s, ux: b.ux, uy: b.uy });
+      w.regionLabelBoxes.push({ x: lbl.x + ox / s, y: lbl.y + oy / s, hw: b.hw / s, hh: b.hh / s, ux: b.ux, uy: b.uy });
       return true;
     });
     if (!v) continue;
     const bold = v.kind !== "name";
     ctx.save();
-    ctx.translate(sx, sy);
+    ctx.translate(sx + (v.dx || 0), sy + (v.dy || 0));
     ctx.rotate(v.angle);
     ctx.font = `${bold ? "bold " : ""}${v.px.toFixed(1)}px ${LABEL_FONT}`;
     ctx.lineWidth = Math.max(bold ? 2.5 : 1.5, v.px * 0.07);

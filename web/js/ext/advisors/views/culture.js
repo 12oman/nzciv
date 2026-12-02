@@ -212,7 +212,7 @@ export async function mount(ctx) {
       ...(lensWell?.note ? [`Wellbeing: ${esc(lensWell.note)}`] : []),
       "Census religion is what residents told the census about their own affiliation, not attendance or belief.",
       "Earthquakes are GeoNet events of magnitude 5 or more: epicentres, not damage or shaking. Offshore epicentres beyond the regions' coastal waters count nationally only.",
-      ...(dis?.events ? ["Insurance Council of New Zealand costs are insured losses for the whole country, not total economic losses, and are never split by region. Event names are as ICNZ publishes them."] : []),
+      ...(dis?.events ? ["Insurance Council of New Zealand costs are insured losses for the whole country, not total economic losses, and are never split by region. Event names and places are as ICNZ and NEMA publish them, so some lack macrons (Whakatane, Taupo)."] : []),
       ...(dis?.emergencies?.length ? ["States of emergency are declarations under the Civil Defence Emergency Management Act 2002 as NEMA lists them: a count of declarations, not of damage. One event can bring several local declarations."] : []),
       "National parks are ranked by area, Great Walks by bednights (bednights are not walkers), universities by enrolment where it is published. Heritage places are an editorial choice and never include wāhi tapu.",
     ]);

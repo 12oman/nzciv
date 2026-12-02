@@ -1,7 +1,7 @@
 [project]
 name = "nzciv"
 version = "0.1.0"
-description = "A Civilization-style visualiser of real Aotearoa New Zealand"
+description = "Aotearoa New Zealand as a strategy game, built from real data (a port of usaciv)"
 requires-python = ">=3.11"
 dependencies = []  # standard library only, on purpose
 

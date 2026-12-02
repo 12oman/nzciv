@@ -166,17 +166,18 @@ export async function install(app) {
     }
   }
 
-  // Caps are in hex-radius px (Rpx = R × scale), so they hold at any R: a one-hex town stops at Rpx 90, Auckland's
-  // 54 hexes fit the screen well below that.
+  // Frames the urban core (model.coreBox: the hexes holding most residents), not the whole FUA. Caps are in hex-radius
+  // px (Rpx = R × scale), so they hold at any R: a one-hex town stops at Rpx 90, and no city opens below Rpx 46 (40
+  // on a phone), where the per-hex figures, yields and district plaques are legible; the outer ring runs off-screen.
   function fitUrban(m) {
-    const b = m.bbox;
+    const b = m.coreBox || m.bbox;
     if (!b) return;
     const R = app.w.grid.R;
     const mobile = app.isMobile();
     // Room for the city banner above, the lens dock below and the legend at the top left.
     app.fitBounds(b.x0, b.y0, b.x1, b.y1, {
       padTop: mobile ? 72 : 84, padBottom: mobile ? 16 : 86, padLeft: mobile ? 16 : 60, padRight: mobile ? 16 : 40,
-      maxScale: 90 / R, ms: 850,
+      maxScale: 90 / R, minScale: (mobile ? 40 : 46) / R, ms: 850,
     });
   }
 

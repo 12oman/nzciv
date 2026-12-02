@@ -64,6 +64,33 @@ function gear(cx, cy, teeth, rOut, rIn, hole) {
   return poly(pts) + circle(cx, cy, hole);
 }
 
+/** Leaflets of a fern frond along the stem M5.2 22 C7.4 16.6 11.4 10.6 16.8 5.6 (one stroked path). */
+function fernPinnae() {
+  const P = [[5.2, 22], [7.4, 16.6], [11.4, 10.6], [16.8, 5.6]];
+  const at = (t) => {
+    const u = 1 - t;
+    const k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+    const d = [-3 * u * u, 3 * u * u - 6 * u * t, 6 * u * t - 3 * t * t, 3 * t * t];
+    const pt = [0, 1].map((j) => k.reduce((acc, w, n) => acc + w * P[n][j], 0));
+    const tg = [0, 1].map((j) => d.reduce((acc, w, n) => acc + w * P[n][j], 0));
+    const l = Math.hypot(tg[0], tg[1]) || 1;
+    return [pt, [tg[0] / l, tg[1] / l]];
+  };
+  let out = '';
+  for (let k = 0; k < 7; k++) {
+    const t = 0.1 + k * 0.115;
+    const [[x, y], [tx, ty]] = at(t);
+    const L = (1 - t) * 5.6 + 1;
+    for (const side of [1, -1]) {
+      let dx = -ty * side + tx * 0.45, dy = tx * side + ty * 0.45;
+      const l = Math.hypot(dx, dy);
+      dx /= l; dy /= l;
+      out += `M${f(x)} ${f(y)}L${f(x + dx * L)} ${f(y + dy * L)}`;
+    }
+  }
+  return out;
+}
+
 /** Star polygon with n points, outer radius r, inner radius r·inner (first point straight up). */
 function star(cx, cy, r, inner = 0.45, n = 5) {
   const pts = [];
@@ -995,17 +1022,13 @@ const RAW = {
     ],
   },
   'l-indigenous-forest': {
-    // a tree fern (ponga): a slender trunk and arching fronds, set against a rounded canopy
+    // a silver fern frond (ponga) unfurling into a koru at its tip, not a palm: a curved stem with paired leaflets
+    // that shorten toward the tip
     bg: '#24502e',
     paths: [
-      T(circle(17.6, 10.4, 4.8)),
-      F('M11.1 8.6h1.8l.5 13.8h-2.8Z'),
-      S('M12 8.4C9.6 5.6 5.6 5 2 7.4', 1.9),
-      S('M12 8.4C14.4 5.6 18.4 5 22 7.4', 1.9),
-      S('M12 8.4C10.6 4.8 11 2.8 12 1.6', 1.9),
-      S('M12 8.4C9.4 8.4 5.6 10.4 3.4 13.6', 1.9),
-      S('M12 8.4C14.6 8.4 18.4 10.4 20.6 13.6', 1.9),
-      D('M11.4 12.6h1.2M11.4 15.8h1.2M11.4 19h1.2', 1),
+      S('M5.2 22C7.4 16.6 11.4 10.6 16.8 5.6', 2),
+      S('M16.8 5.6c1.2-1.2 3.2-1 3.4.4.2 1.3-1.2 2-2 1.2-.6-.6-.2-1.4.4-1.3', 1.6),
+      S(fernPinnae(), 1.4),
     ],
   },
   'l-dairy-density': {
@@ -1044,7 +1067,7 @@ const RAW = {
     ],
   },
 
-  // ---- county lenses
+  // ---- lens icons
   'l-faith': {
     bg: '#5a3a7a',
     paths: [

@@ -136,6 +136,9 @@ function plainText(ctx, text, x, y, font, color, { align = "center", track = 0, 
 
 // --- title and end cards ------------------------------------------------------------------------------------------
 
+/** The card title: upper case unless cfg.upper is false (a lower-case brand such as "nzciv"). */
+const cardTitle = (cfg) => (cfg.upper === false ? cfg.title : cfg.title.toUpperCase());
+
 /** k: 0..1 reveal progress (the title's tracking eases in). */
 export function titleCard(ctx, W, H, cfg, alpha, k = 1) {
   if (alpha <= 0) return;
@@ -143,7 +146,7 @@ export function titleCard(ctx, W, H, cfg, alpha, k = 1) {
   ctx.globalAlpha = alpha;
   const cy = H * 0.46;
   emblem(ctx, W / 2, cy - 170, 38);
-  goldText(ctx, cfg.title.toUpperCase(), W / 2, cy, 118, { track: 0.06 + 0.06 * easeOut(k) });
+  goldText(ctx, cardTitle(cfg), W / 2, cy, 118, { track: 0.06 + 0.06 * easeOut(k) });
   ornament(ctx, W / 2, cy + 44, 360, smooth(k * 1.4 - 0.2));
   if (cfg.subtitle) plainText(ctx, cfg.subtitle, W / 2, cy + 108, `italic 46px ${SERIF}`, INK, { track: 0.5 });
   ctx.restore();
@@ -155,7 +158,7 @@ export function endCard(ctx, W, H, cfg, lines, alpha, k = 1) {
   ctx.globalAlpha = alpha;
   const cy = H * 0.42;
   emblem(ctx, W / 2, cy - 160, 36);
-  goldText(ctx, cfg.title.toUpperCase(), W / 2, cy, 104, { track: 0.11 });
+  goldText(ctx, cardTitle(cfg), W / 2, cy, 104, { track: 0.11 });
   ornament(ctx, W / 2, cy + 40, 340);
   if (cfg.subtitle) plainText(ctx, cfg.subtitle, W / 2, cy + 102, `italic 42px ${SERIF}`, INK, { track: 0.4 });
   ctx.globalAlpha = alpha * smooth(k * 2);
@@ -365,12 +368,21 @@ export function cityPanel(ctx, W, H, P, alpha, slide, tt) {
   let cy = y + 92;
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-  goldText(ctx, P.name.toUpperCase(), px, cy, 64, { align: "left", track: 0.08 });
-  // badge
+  // badge width first, so a long name (WELLINGTON beside CAPITAL CITY) shrinks to fit instead of running under it
+  let bw = 0;
   if (P.badge) {
     ctx.font = `bold 26px ${SANS}`;
     spacing(ctx, 1.5);
-    const bw = ctx.measureText(P.badge.label.toUpperCase()).width + 74;
+    bw = ctx.measureText(P.badge.label.toUpperCase()).width + 74;
+  }
+  const name = P.name.toUpperCase(), roomW = pw - 88 - (bw ? bw + 24 : 0);
+  ctx.font = `bold 64px ${SERIF}`;
+  spacing(ctx, 64 * 0.08);
+  const nameW = ctx.measureText(name).width;
+  goldText(ctx, name, px, cy, nameW > roomW ? Math.floor((64 * roomW) / nameW) : 64, { align: "left", track: 0.08 });
+  if (P.badge) {
+    ctx.font = `bold 26px ${SANS}`;
+    spacing(ctx, 1.5);
     const bx = x + pw - 44 - bw, by = cy - 46;
     ctx.beginPath();
     ctx.roundRect(bx, by, bw, 50, 25);

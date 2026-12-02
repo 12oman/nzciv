@@ -1,4 +1,4 @@
-"""Helpers shared by the resource sources (EIA, MSHA): a tiny xlsx reader and checked downloads.
+"""Helpers shared by the spreadsheet sources (Stats NZ APS, universities, airports, NZDF): a tiny xlsx reader and checked downloads.
 
 Not a source itself (no Source subclass), so the registry ignores it.
 """
@@ -28,7 +28,7 @@ def download_checked(source, url: str, rel_path: str, *, force: bool = False, ma
     """GET `url` via source.download (which already retries 5xx and network errors).
 
     Returns None when the file is not there: a 403/404/410, an HTML page instead of a file, or a
-    body that does not start with `magic` (EIA redirects missing files to an HTML page, which would
+    body that does not start with `magic` (some publishers redirect a missing file to an HTML page, which would
     otherwise be cached as a "spreadsheet"); `binary` also rejects a text/html response up front.
     With `skip_errors`, a failure that outlasted the retries also returns None, so callers can
     move on to their next candidate URL.

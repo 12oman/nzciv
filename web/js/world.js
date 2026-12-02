@@ -81,8 +81,10 @@ export function prepareWorld(world, cities, extras = {}) {
       const [ax, ay] = grid.corners[d];
       const [bx, by] = grid.corners[(d + 1) % 6];
       const seg = [cx + ax, cy + ay, cx + bx, cy + by];
+      // No colour band along a lake shore: a lake inside a region is not a border (Wakatipu, Wānaka, Hāwea).
+      const lakeShore = j >= 0 && water[j] === 3;
       if (!bands.has(o)) bands.set(o, []);
-      bands.get(o).push(...seg, cx + ax * (1 - INSET), cy + ay * (1 - INSET), cx + bx * (1 - INSET), cy + by * (1 - INSET));
+      if (!lakeShore) bands.get(o).push(...seg, cx + ax * (1 - INSET), cy + ay * (1 - INSET), cx + bx * (1 - INSET), cy + by * (1 - INSET));
       if (oj >= 0) { if (j > i) regionLines.push(...seg); }
       else if (oj === FOREIGN) nationLines.push(...seg);
       else coastLines.push(...seg);

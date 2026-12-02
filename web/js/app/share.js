@@ -25,9 +25,9 @@ export const IMG_H = 900;
 export const CAPTION_H = 118;
 const SERIF = '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
 const SANS = '-apple-system, "Segoe UI", system-ui, sans-serif';
-// The publishers of the data built so far (sources.json); add Electricity Authority, DOC, GeoNet etc. as their
-// layers land (M4/M5).
-const CREDIT = "Data: Stats NZ, LINZ, Manaaki Whenua, NOAA, Natural Earth";
+// The main data publishers, printed on every shared image (the Almanac's Sources page has the full list and licences).
+// NOAA is credited for the ETOPO 2022 relief model under the terrain.
+const CREDIT = "Data: Stats NZ, LINZ, Manaaki Whenua, NOAA, Electricity Authority, DOC, GeoNet";
 
 async function copyText(text) {
   try {
@@ -111,7 +111,7 @@ export function composeImage(info, { height = IMG_H } = {}) {
   ctx.arc(ex, cy, 24.5, 0, Math.PI * 2);
   ctx.fillStyle = "#2a4d8f";
   ctx.fill();
-  star(ctx, ex, cy + 1, 14, 6, "#f8f0d8");
+  koru(ctx, ex, cy, "#f8f0d8");
 
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = "#ecd08e";
@@ -198,16 +198,17 @@ function fit(ctx, text, maxW) {
   return t + "…";
 }
 
-function star(ctx, x, y, R, r, color) {
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const a = -Math.PI / 2 + (i * Math.PI) / 5;
-    const rr = i % 2 ? r : R;
-    ctx[i ? "lineTo" : "moveTo"](x + Math.cos(a) * rr, y + Math.sin(a) * rr);
-  }
-  ctx.closePath();
-  ctx.fillStyle = color;
-  ctx.fill();
+// The brand's koru (the same path as the favicon and the top-bar emblem, drawn on a 24-unit box).
+const KORU = "M8.5 21c0-5-3.5-6.5-3.5-11a7 7 0 0 1 14 0a5 5 0 0 1-10 0a3 3 0 0 1 6 0a1.4 1.4 0 0 1-2.8 0";
+function koru(ctx, x, y, color) {
+  ctx.save();
+  ctx.translate(x - 18, y - 19);
+  ctx.scale(1.5, 1.5);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = "round";
+  ctx.stroke(new Path2D(KORU));
+  ctx.restore();
 }
 
 /**

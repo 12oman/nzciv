@@ -1,5 +1,5 @@
 // City-tile art: the city-centre hex (a village, or a pseudo-isometric street grid that grows from a small town into
-// a dense skyline), the capital's domed landmark, the small marker used for cities when hexes are too small for a
+// a dense skyline), the capital's Parliament buildings (Parliament House and a Beehive-like round wing), the small marker used for cities when hexes are too small for a
 // tile, and the suburban-fringe art that terrain.js can stamp on urban cells.
 //
 // Interface (used by render/map.js, render/art/terrain.js and web/dev/gallery.js):
@@ -16,7 +16,7 @@
 //     x, y, R    hex centre and radius in km
 //     Rpx        hex radius in css px; s css px per km; lod "far"|"mid"|"near"|"close" (optional)
 //     selected   true for the selected city; the selection ring itself is drawn by render/map.js drawOverlay
-//     regionColor [r, g, b] of the owning region (rim, accent roofs, crowns, steeples, water towers, dot)
+//     regionColor [r, g, b] of the owning region (rim, accent roofs, crowns, steeples, clock towers, dot)
 //     seed       per-city integer for deterministic variation (map.js passes city.cell)
 //   Draws a dot or a tile according to cityIsDot(); the caller checks cityTileVisible() first.
 //   SUBURB_ART = {ground, build}: sprite definitions {box, paint(g, upx, v, kind)} in R units (1 unit = the hex
@@ -24,7 +24,7 @@
 //     a parking lot or a school field; build = rows of houses, tree clumps, a strip mall or a school.
 //
 // How a city tile is made:
-//   village      6-10 houses along one or two country roads, a church with a steeple or a water tower, garden
+//   village      6-10 houses along one or two country roads, a church with a steeple or a clock-tower hall, garden
 //                trees and a few crop fields around it, straight on the terrain (no paving), within ~45% of the hex.
 //   town+        the hex gets a lawn base; the built-up area is a paved pad (an asphalt street grid with a lighter
 //                kerb and a short soft feather) made of iso blocks packed edge to edge. Each block has a sidewalk
@@ -34,8 +34,9 @@
 //                a bigger pad and taller towers; outside the pad the hex has scattered houses and trees.
 //   Buildings are boxes with a lit top, a half-lit south-west face and a shaded south-east face (light from the
 //   upper left), cast shadows to the lower right (one fill, so overlaps don't darken twice), gable roofs, set-backs,
-//   crowns in the region colour, a spire on the tallest tower, windows at close zoom. The capital gets a domed
-//   capitol on a stone plaza at the head of a tree-lined mall with an obelisk, and a low skyline around it.
+//   crowns in the region colour, a spire on the tallest tower, windows at close zoom. The capital gets Parliament
+//   House (a long neoclassical block facing a tree-lined lawn) and a Beehive-like round executive wing on a stone
+//   forecourt, with a low skyline around them.
 //
 // Every tile is painted once into an offscreen sprite keyed by (city seed, class, colour, capital, zoom bucket,
 // device scale) and blitted with drawImage afterwards; an LRU with a pixel budget bounds the memory. Close-zoom tiles
@@ -414,59 +415,30 @@ function drawChurch(p, x, y, sz, accent) {
   g.fill();
 }
 
-/** A water tower: four legs, a white tank with a band in the region colour and a conical cap. */
-function drawWaterTower(p, x, y, sz, accent) {
+/** A war-memorial hall: a white weatherboard hall with a square clock tower, its pyramid roof in the region colour. */
+function drawClockTower(p, x, y, sz, accent) {
   const g = p.g;
-  const z = sz * 1.9, rx = sz * 0.62, ry = rx * 0.5, th = sz * 0.7;
+  const F = foot(x, y, sz * 0.8, sz * 0.5);
+  p.shadow(F, sz * 0.6);
+  gable(g, F, sz * 0.42, sz * 0.36, P.white, [150, 70, 56], 0, p.detail >= 1 ? p.px(0.5) : 0);
+  // the tower stands at the hall's front (lower left) end
+  const [tx, ty] = iso(-sz * 0.65, sz * 0.1);
+  const t = sz * 0.26, th = sz * 1.25;
+  const Ft = foot(x + tx, y + ty, t, t);
+  p.shadow(Ft, th + t * 2);
+  const top = p.box(Ft, 0, th, P.white);
+  // clock face on the lit (south-west) face
+  const cx = (top.W[0] + top.S[0]) / 2, cy = (top.W[1] + top.S[1]) / 2 + th * 0.16;
   g.beginPath();
-  g.ellipse(x + z * 0.5, y + z * 0.2, rx * 1.1, ry * 0.9, 0, 0, Math.PI * 2);
-  g.fillStyle = "rgba(22,18,12,.22)";
+  g.arc(cx, cy, Math.max(p.px(0.8), t * 0.5), 0, Math.PI * 2);
+  g.fillStyle = "#f8f4e6";
   g.fill();
-  // legs (back pair darker)
-  const lw = Math.max(p.px(0.7), sz * 0.07);
-  for (const [lx, ly, a] of [[-0.45, -0.18, 0.55], [0.45, -0.18, 0.55], [-0.5, 0.2, 0.9], [0.5, 0.2, 0.9]]) {
-    g.beginPath();
-    g.moveTo(x + lx * rx, y + ly * rx);
-    g.lineTo(x + lx * rx * 0.55, y - z + ly * ry * 0.5);
-    g.strokeStyle = `rgba(70,74,80,${a})`;
-    g.lineWidth = lw;
-    g.stroke();
-  }
-  const cy = y - z;
-  const body = g.createLinearGradient(x - rx, 0, x + rx, 0);
-  body.addColorStop(0, "#fbfaf6");
-  body.addColorStop(0.5, "#e6e4de");
-  body.addColorStop(1, "#9c9a96");
-  g.beginPath();
-  g.ellipse(x, cy, rx, ry, 0, 0, Math.PI);
-  g.lineTo(x - rx, cy - th);
-  g.ellipse(x, cy - th, rx, ry, 0, Math.PI, 2 * Math.PI);
-  g.closePath();
-  g.fillStyle = body;
-  g.fill();
-  // band in the region colour
-  const b0 = cy - th * 0.38, bh = th * 0.28;
-  g.beginPath();
-  g.ellipse(x, b0, rx, ry, 0, 0, Math.PI);
-  g.lineTo(x - rx, b0 - bh);
-  g.ellipse(x, b0 - bh, rx, ry, 0, Math.PI, 0, true);
-  g.closePath();
-  g.fillStyle = css(accent);
-  g.fill();
-  // cap
-  g.beginPath();
-  g.ellipse(x, cy - th, rx, ry, 0, 0, Math.PI);
-  g.lineTo(x, cy - th - sz * 0.55);
-  g.closePath();
-  g.fillStyle = "#d2d0ca";
-  g.fill();
-  g.beginPath();
-  g.moveTo(x - rx, cy - th);
-  g.lineTo(x, cy - th - sz * 0.55);
-  g.lineTo(x - rx * 0.1, cy - th + ry);
-  g.closePath();
-  g.fillStyle = "rgba(255,255,255,.55)";
-  g.fill();
+  g.strokeStyle = "rgba(40,30,20,.7)";
+  g.lineWidth = p.px(0.5);
+  g.stroke();
+  const tip = [x + tx, y + ty - th - t * 2.2];
+  fillPoly(g, [top.W, top.S, tip], css(shade(accent, 0.12)));
+  fillPoly(g, [top.S, top.E, tip], css(shade(accent, -0.3)));
 }
 
 // --- village -------------------------------------------------------------------------------------------------------
@@ -514,7 +486,7 @@ function paintVillage(p, seed, accent, Rpx) {
   }
   {
     const [x, y] = iso(lm.u, lm.v);
-    items.push({ y, draw: () => (church ? drawChurch(p, x, y, hs * 1.35, accent) : drawWaterTower(p, x, y, hs * 1.1, accent)) });
+    items.push({ y, draw: () => (church ? drawChurch(p, x, y, hs * 1.35, accent) : drawClockTower(p, x, y, hs * 1.1, accent)) });
   }
   // Garden trees between and behind the houses, away from the roads and the buildings.
   const roadDist = (u, v) => Math.min(Math.abs(v - v0), cross && Math.abs(v) <= cross.v1 + S ? Math.abs(u - cross.u) : Infinity);
@@ -665,11 +637,14 @@ function gridLayout(cls, seed, R, Rpx, capital) {
   return { L, sw, half, bh, lots, fringe };
 }
 
-// --- the capitol complex ---------------------------------------------------------------------------------------
+// --- the capital: Parliament buildings ------------------------------------------------------------------------
+// A stone forecourt, Parliament House (a long grey-white neoclassical block, its colonnade facing a lawn with paths
+// and tree rows) and beside it a Beehive-like round executive wing: stacked bands of pale fins and dark glass under
+// a shallow bronze cone. No dome, no obelisk.
 
 function capitolExtent(R, Rpx) {
   const q = R * 0.1 * Math.max(1, Math.min(1.5, 26 / Rpx)); // grows a bit when zoomed out, to stay legible
-  return { q, half: q * 2.9, mallFrom: q * 2.9, mallTo: Math.min(R * 0.78, q * 8.5), mallHalf: q * 1.05 };
+  return { q, half: q * 2.9, mallFrom: q * 2.9, mallTo: Math.min(R * 0.7, q * 6.5), mallHalf: q * 1.1 };
 }
 function reservedByCapitol(u, v, L, C) {
   const h = L * 0.5;
@@ -680,34 +655,45 @@ function reservedByCapitol(u, v, L, C) {
 
 function paintCapitolGround(p, C) {
   const g = p.g;
-  // stone plaza
+  // stone forecourt
   fillPoly(g, foot(0, 0, C.half, C.half), css(P.plaza));
   fillPoly(g, foot(0, 0, C.half * 0.82, C.half * 0.82), css(P.plazaInner));
-  // the mall: lawn with two gravel walks and rows of trees
+  // the grounds: lawn in front of Parliament House with a path to the steps
   const mu = (C.mallFrom + C.mallTo) / 2, mh = (C.mallTo - C.mallFrom) / 2;
   const [mx, my] = iso(mu, 0);
   fillPoly(g, foot(mx, my, mh, C.mallHalf), css(P.lawn));
   if (p.detail >= 1) {
-    for (const sv of [-0.55, 0.55]) {
-      const [ax, ay] = iso(C.mallFrom, sv * C.mallHalf), [bx, by] = iso(C.mallTo, sv * C.mallHalf);
-      g.beginPath();
-      g.moveTo(ax, ay);
-      g.lineTo(bx, by);
-      g.strokeStyle = css(P.path, 0.85);
-      g.lineWidth = Math.max(p.px(1), C.q * 0.12);
-      g.stroke();
-    }
-    // reflecting pool near the far end
-    const [rx, ry] = iso(C.mallTo - C.q * 1.6, 0);
-    fillPoly(g, foot(rx, ry, C.q * 0.9, C.q * 0.22), "rgba(110,170,210,.95)");
+    const [ax, ay] = iso(C.mallFrom - C.q * 0.4, C.q * 0.9), [bx, by] = iso(C.mallTo, C.q * 0.9);
+    g.beginPath();
+    g.moveTo(ax, ay);
+    g.lineTo(bx, by);
+    g.strokeStyle = css(P.path, 0.85);
+    g.lineWidth = Math.max(p.px(1), C.q * 0.16);
+    g.stroke();
   }
 }
 
-/** Items to draw in depth order for the capitol complex: [{y, draw()}]. */
+/** One band of a round building: a cylinder slice from z to z + h, radius rx (ry = rx / 2), lit from the left. */
+function drum(g, x, y, z, h, rx, c0, c1) {
+  const ry = rx * 0.5, cy = y - z;
+  const gr = g.createLinearGradient(x - rx, 0, x + rx, 0);
+  gr.addColorStop(0, c0);
+  gr.addColorStop(0.4, c0);
+  gr.addColorStop(1, c1);
+  g.beginPath();
+  g.ellipse(x, cy, rx, ry, 0, 0, Math.PI);
+  g.lineTo(x - rx, cy - h);
+  g.ellipse(x, cy - h, rx, ry, 0, Math.PI, 0, true);
+  g.closePath();
+  g.fillStyle = gr;
+  g.fill();
+}
+
+/** Items to draw in depth order for the Parliament buildings: [{y, draw()}]. */
 function capitolItems(p, C) {
   const items = [];
   const q = C.q;
-  // tree rows along the mall
+  // tree rows along the lawn
   if (p.detail >= 1) {
     const nT = Math.max(2, Math.floor((C.mallTo - C.mallFrom - q) / Math.max(q * 0.9, p.px(5))));
     for (let k = 0; k <= nT; k++) {
@@ -718,118 +704,78 @@ function capitolItems(p, C) {
       }
     }
   }
-  // the obelisk at the far end of the mall
-  const [ox, oy] = iso(C.mallTo - q * 0.4, 0);
+  // Parliament House: a long marble block along B, a colonnade on the face toward the lawn, a slightly taller centre
+  const [hx, hy] = iso(0, q * 0.9);
   items.push({
-    y: oy,
-    draw: () => {
-      const a = Math.max(q * 0.13, p.px(1.2)), h = q * 2.1;
-      const F = foot(ox, oy, a, a);
-      p.shadow(F, h);
-      const t = p.box(F, 0, h, P.marble, { outline: false });
-      const tip = [ox, oy - h - a * 2.4];
-      fillPoly(p.g, [t.W, t.S, tip], css(shade(P.marble, 0.05)));
-      fillPoly(p.g, [t.S, t.E, tip], css(shade(P.marble, -0.3)));
-    },
-  });
-  // the capitol: a long marble block (long axis along B), a portico toward the mall, a drum and a dome
-  items.push({
-    y: 0,
+    y: hy,
     draw: () => {
       const g = p.g;
-      const wingH = q * 0.55;
-      const F = foot(0, 0, q * 0.95, q * 2.5);
-      p.shadow(F, q * 1.4);
-      p.box(F, 0, wingH, P.marble);
-      // centre block, a little taller
-      const Fc = foot(0, 0, q * 1.05, q * 0.95);
-      p.box(Fc, 0, wingH * 1.25, P.marble);
-      // portico on the SE face with columns
-      const Fp = foot(q * 1.25, 0, q * 0.3, q * 0.6);
-      const por = p.box(Fp, 0, wingH * 1.1, shade(P.marble, -0.02));
-      // pediment
-      const ped = [por.S, por.E, [(por.S[0] + por.E[0]) / 2, (por.S[1] + por.E[1]) / 2 - q * 0.28]];
-      fillPoly(g, ped, css(shade(P.marble, -0.12)));
+      const stone = [222, 218, 206];
+      const wingH = q * 0.85;
+      const F = foot(hx, hy, q * 0.85, q * 1.55);
+      p.shadow(F, wingH);
+      p.box(F, 0, wingH, stone);
+      const Fc = foot(hx, hy, q * 0.95, q * 0.55);
+      const top = p.box(Fc, 0, wingH * 1.2, shade(stone, 0.03));
+      // parapet band
+      fillPoly(g, [top.W, top.S, up(top.S, q * 0.08), up(top.W, q * 0.08)], css(shade(stone, -0.08)));
+      // colonnade on the SE face of the centre block
       if (p.detail >= 1) {
-        const [, E, S] = Fp;
+        const [, E, S] = Fc;
         g.beginPath();
-        for (let k = 1; k < 6; k++) {
-          const t = k / 6;
+        for (let k = 1; k < 8; k++) {
+          const t = k / 8;
           const bx = S[0] + (E[0] - S[0]) * t, by = S[1] + (E[1] - S[1]) * t;
           g.moveTo(bx, by - q * 0.05);
-          g.lineTo(bx, by - wingH * 1.0);
+          g.lineTo(bx, by - wingH * 0.95);
         }
-        g.strokeStyle = "rgba(255,255,250,.85)";
+        g.strokeStyle = "rgba(255,255,250,.8)";
+        g.lineWidth = Math.max(p.px(0.6), q * 0.06);
+        g.stroke();
+        // window rows on the long SW face
+        const [, , S2, W2] = F;
+        g.beginPath();
+        for (const f of [0.3, 0.65]) {
+          g.moveTo(W2[0], W2[1] - wingH * f);
+          g.lineTo(S2[0], S2[1] - wingH * f);
+        }
+        g.strokeStyle = "rgba(70,74,84,.5)";
         g.lineWidth = Math.max(p.px(0.6), q * 0.05);
         g.stroke();
       }
-      // drum (a short cylinder) on the centre block
-      const z = wingH * 1.25;
-      const rx = q * 0.78, ry = rx * 0.5, dh = q * 0.55;
-      const cy = -z;
-      const drum = g.createLinearGradient(-rx, 0, rx, 0);
-      drum.addColorStop(0, css(shade(P.dome, 0.0)));
-      drum.addColorStop(0.45, css(shade(P.dome, -0.08)));
-      drum.addColorStop(1, css(shade(P.dome, -0.4)));
+    },
+  });
+  // the Beehive: a round executive wing behind and to the side of Parliament House
+  const [bx, by] = iso(-q * 0.2, -q * 1.65);
+  items.push({
+    y: by,
+    draw: () => {
+      const g = p.g;
+      const r0 = q * 1.15, tiers = 10, th = q * 0.24;
+      p.shadow(foot(bx, by, r0 * 0.8, r0 * 0.8), tiers * th + q * 0.5);
+      for (let k = 0; k < tiers; k++) {
+        const rx = r0 * (1 - (k / tiers) * 0.22);
+        const z = k * th;
+        drum(g, bx, by, z, th * 0.55, rx, "#3e4650", "#1c2026"); // glass band
+        drum(g, bx, by, z + th * 0.55, th * 0.45, rx * 1.02, "#f2eee4", "#a4a097"); // pale fin band
+      }
+      const z = tiers * th, rx = r0 * 0.76, ry = rx * 0.5, cy = by - z;
+      // shallow bronze cone roof and a flagpole
       g.beginPath();
-      g.ellipse(0, cy, rx, ry, 0, 0, Math.PI);
-      g.lineTo(-rx, cy - dh);
-      g.ellipse(0, cy - dh, rx, ry, 0, Math.PI, 2 * Math.PI);
-      g.closePath();
-      g.fillStyle = drum;
+      g.ellipse(bx, cy, rx, ry, 0, 0, Math.PI * 2);
+      g.fillStyle = "#6e5a3a";
       g.fill();
-      g.beginPath();
-      g.ellipse(0, cy - dh, rx, ry, 0, 0, Math.PI * 2);
-      g.fillStyle = css(shade(P.dome, -0.12));
-      g.fill();
+      const tip = [bx, cy - q * 0.45];
+      fillPoly(g, [[bx - rx, cy], tip, [bx, cy + ry]], "#b08a52");
+      fillPoly(g, [[bx, cy + ry], tip, [bx + rx, cy]], "#7a5e36");
       if (p.detail >= 1) {
         g.beginPath();
-        for (let k = 1; k < 10; k++) {
-          const a = Math.PI - (k * Math.PI) / 10;
-          const cx = Math.cos(a) * rx;
-          g.moveTo(cx, cy + Math.sin(a) * ry - q * 0.04);
-          g.lineTo(cx, cy + Math.sin(a) * ry - dh + q * 0.04);
-        }
-        g.strokeStyle = "rgba(120,110,95,.45)";
-        g.lineWidth = Math.max(p.px(0.5), q * 0.035);
+        g.moveTo(tip[0], tip[1]);
+        g.lineTo(tip[0], tip[1] - q * 0.7);
+        g.strokeStyle = "rgba(230,230,225,.9)";
+        g.lineWidth = p.px(0.6);
         g.stroke();
       }
-      // dome: a tall half-ellipse with a highlight from the upper left
-      const dy = cy - dh, dr = rx * 0.9, dhh = q * 1.05;
-      const dome = g.createRadialGradient(-dr * 0.35, dy - dhh * 0.6, dr * 0.05, 0, dy - dhh * 0.3, dr * 1.25);
-      dome.addColorStop(0, "#ffffff");
-      dome.addColorStop(0.5, css(P.dome));
-      dome.addColorStop(1, css(shade(P.dome, -0.42)));
-      g.beginPath();
-      g.ellipse(0, dy, dr, ry * 0.9, 0, 0, Math.PI);
-      g.ellipse(0, dy, dr, dhh, 0, Math.PI, 0);
-      g.closePath();
-      g.fillStyle = dome;
-      g.fill();
-      g.strokeStyle = "rgba(60,50,40,.4)";
-      g.lineWidth = p.px(0.6);
-      g.stroke();
-      if (p.detail >= 1) {
-        // ribs
-        g.beginPath();
-        for (const f of [-0.55, 0, 0.55]) {
-          g.moveTo(dr * f, dy + ry * 0.9 * Math.sqrt(1 - f * f) * 0.9);
-          g.quadraticCurveTo(dr * f * 0.95, dy - dhh * 0.7, 0, dy - dhh);
-        }
-        g.strokeStyle = "rgba(150,140,120,.45)";
-        g.lineWidth = p.px(0.5);
-        g.stroke();
-      }
-      // lantern and statue
-      const lw = Math.max(q * 0.16, p.px(1.2)), lh = q * 0.36;
-      g.fillStyle = css(shade(P.dome, -0.05));
-      g.fillRect(-lw, dy - dhh - lh, lw * 2, lh + q * 0.04);
-      g.fillStyle = css(shade(P.dome, -0.35));
-      g.fillRect(0, dy - dhh - lh, lw, lh + q * 0.04);
-      g.beginPath();
-      g.arc(0, dy - dhh - lh - lw * 0.5, lw * 0.75, 0, Math.PI * 2);
-      g.fillStyle = "#c9a45c";
-      g.fill();
     },
   });
   return items;
@@ -853,7 +799,7 @@ function paintTile(g, city, R, Rpx, dev, detail, col, seed, capital) {
   for (const it of items) it.draw();
 
   // No hex rim: the built-up area fades into the land around it, and the region shows only through accents (roof
-  // trims, crowns, steeples, water-tower bands). Up close a faint hairline keeps the city hex findable.
+  // trims, crowns, steeples, clock-tower roofs). Up close a faint hairline keeps the city hex findable.
   if (detail >= 2 && !cls.village) {
     hexPath(g, 0, 0, R, 0.95);
     g.lineJoin = "round";
@@ -1631,7 +1577,7 @@ export function drawCityDot(ctx, x, y, R, { Rpx, s, capital = false, population 
   if (capital) drawCapitalLandmark(ctx, x, y - r * 0.05, r * 4.2, { s });
 }
 
-/** The capital marker used with dots: a small gold star (the full tile has the domed capitol instead). */
+/** The capital marker used with dots: a small gold star (the full tile has the Parliament buildings instead). */
 export function drawCapitalLandmark(ctx, x, y, R, { s = 1 } = {}) {
   ctx.beginPath();
   star(ctx, x, y, Math.max(R * 0.2, 3.2 / s));

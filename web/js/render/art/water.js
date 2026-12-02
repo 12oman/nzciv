@@ -21,10 +21,13 @@
 //     drawShore(ctx, w, cells, {s, Rpx, lod, lens})  AFTER the land tiles: the smoothed shoreline (Chaikin through
 //                                               the hex-edge midpoints), shallows, foam, sand and surf; world transform
 //     drawRivers(ctx, w, {s, Rpx, lod, lens})   world.json rivers, tapered from source to mouth; world transform.
+//                                               The braided gravel rivers of Canterbury, the Mackenzie and North
+//                                               Otago get a shingle bed with wandering channels (Rpx 8 and up).
 //                                               Runs a queued drawShore first. map.js draws it after the land and
 //                                               the terrain glyphs, with the borders, clipped to the world.
 //     shoreRegions(w) → {water, land}          the smoothed regions (Path2D, even-odd), for clipping other layers
 //
+// Fiordland's narrow inlets (drawFiordWater) are darkened: deep water between the walls.
 // LOD: far = colour, texture, smoothed shore, shallows and foam; mid adds the river centre line; near adds wave
 // crests and surf lines; close adds a second surf line, glints and lake ripples. Everything is deterministic.
 //
@@ -54,7 +57,50 @@ export function drawWater(ctx, vp, w, cells, opts = {}) {
   drawOceanTexture(ctx, vp, o);
   worldT(ctx, vp);
   drawWaterGlyphs(ctx, cells, w, o);
+  drawFiordWater(ctx, w, cells, o);
   pendingShore = { w, cells, opts: o };
+}
+
+// Fiord water: the narrow, deep inlets of Fiordland (water hexes south-west of 168.1° E and 44.4° S with at least two
+// land neighbours) are darker than the open coast: deep, tannin-stained water in the shadow of the walls.
+const fiordCache = new WeakMap();
+function fiordCells(w) {
+  let set = fiordCache.get(w);
+  if (set) return set;
+  set = new Set();
+  const p = w.projection, grid = w.grid;
+  if (p && grid && w.water) {
+    for (let i = 0; i < grid.size; i++) {
+      if (!w.water[i] || w.water[i] === WATER_LAKE) continue;
+      let land = 0;
+      for (let d = 0; d < 6; d++) {
+        const j = grid.neighbour(i, d);
+        if (j >= 0 && !w.water[j]) land++;
+      }
+      if (land < 2) continue;
+      const [lon, lat] = p.inverse(grid.cx(i), grid.cy(i));
+      if (lon < 168.1 && lat < -44.4 && lat > -46.4) set.add(i);
+    }
+  }
+  fiordCache.set(w, set);
+  return set;
+}
+
+function drawFiordWater(ctx, w, cells, o) {
+  if (o.Rpx < 4) return;
+  const set = fiordCells(w);
+  if (!set.size) return;
+  const R = w.grid.R;
+  for (const i of cells) {
+    if (!set.has(i)) continue;
+    const x = w.grid.cx(i), y = w.grid.cy(i);
+    const gr = ctx.createRadialGradient(x, y, 0, x, y, R * 1.15);
+    gr.addColorStop(0, "rgba(8,30,34,.55)");
+    gr.addColorStop(0.7, "rgba(8,30,34,.35)");
+    gr.addColorStop(1, "rgba(8,30,34,0)");
+    ctx.fillStyle = gr;
+    ctx.fillRect(x - R * 1.2, y - R * 1.2, R * 2.4, R * 2.4);
+  }
 }
 
 /** Soften the steps between sea tiles of different depth: each sea cell whose colour differs from a sea neighbour
@@ -753,10 +799,74 @@ function prepRivers(w) {
       x0 = Math.min(x0, p[k]); x1 = Math.max(x1, p[k]);
       y0 = Math.min(y0, p[k + 1]); y1 = Math.max(y1, p[k + 1]);
     }
-    prep.push({ pts: p, cum, len: cum[cum.length - 1], bbox: [x0, y0, x1, y1], rank: rv.rank });
+    prep.push({ pts: p, cum, len: cum[cum.length - 1], bbox: [x0, y0, x1, y1], rank: rv.rank, braids: braidRuns(w, rv.name, p) });
   }
   riverCache.set(rivers, prep);
   return prep;
+}
+
+// Braided rivers: the big gravel rivers of the Canterbury Plains, the Mackenzie and North Otago (and Marlborough's
+// Clarence) spread over a wide grey shingle bed in many interlacing channels. Where such a river crosses flat or
+// low hill country in CAN, OTA or MBH below 900 m, it is drawn over a shingle bed with extra wandering channels.
+const BRAIDED = new Set(["Waimakariri", "Rakaia", "Rangitata", "Waitaki", "Hurunui", "Waiau", "Orari", "Tekapo",
+  "Pukaki", "Ahuriri", "Ōhau", "Waiau Toa / Clarence"]);
+const BRAID_REGIONS = new Set(["CAN", "OTA", "MBH"]);
+
+/** Runs [k0, k1] (vertex indices) of a river's polyline that are braided; [] for most rivers. */
+function braidRuns(w, name, p) {
+  const grid = w.grid, raw = w.raw;
+  if (!BRAIDED.has(name) || !grid || !raw?.owner || !raw.regions || !w.relief) return [];
+  const runs = [];
+  let start = -1;
+  const n = p.length / 2;
+  for (let k = 0; k <= n; k++) {
+    let ok = false;
+    if (k < n) {
+      const c = grid.cellAt(p[k * 2], p[k * 2 + 1]);
+      const o = c >= 0 ? raw.owner[c] : -1;
+      ok = o >= 0 && !w.water[c] && w.relief[c] <= 1 && raw.elev[c] < 900 && BRAID_REGIONS.has(raw.regions[o]?.abbr);
+    }
+    if (ok && start < 0) start = k;
+    if (!ok && start >= 0) {
+      if (k - start >= 3) runs.push([start, k - 1]);
+      start = -1;
+    }
+  }
+  return runs;
+}
+
+/** The shingle bed and the extra channels of a braided run (world transform; widths in css px over s). */
+function drawBraids(ctx, rv, s, Rpx, bedPx, chanPx) {
+  const p = rv.pts;
+  for (const [k0, k1] of rv.braids) {
+    const sub = p.slice(k0 * 2, k1 * 2 + 2);
+    const bed = new Path2D();
+    ribbon(bed, sub, () => bedPx / s);
+    ctx.fillStyle = "rgba(120,112,96,.35)";
+    ctx.lineWidth = 1.2 / s;
+    ctx.strokeStyle = "rgba(120,112,96,.35)";
+    ctx.stroke(bed);
+    ctx.fillStyle = "rgba(208,202,186,.9)";
+    ctx.fill(bed);
+    // channels: polylines wandering across the bed, out of phase so they cross and rejoin
+    const n = sub.length / 2;
+    ctx.strokeStyle = "rgba(78,150,200,.95)";
+    ctx.lineWidth = chanPx / s;
+    for (let q = 0; q < 3; q++) {
+      ctx.beginPath();
+      for (let k = 0; k < n; k++) {
+        const i0 = Math.max(0, k - 1) * 2, i1 = Math.min(n - 1, k + 1) * 2;
+        let dx = sub[i1] - sub[i0], dy = sub[i1 + 1] - sub[i0 + 1];
+        const dl = Math.hypot(dx, dy) || 1;
+        dx /= dl; dy /= dl;
+        const t = rv.cum[k0 + k] / Math.max(0.5, (Rpx / s) * 0.9);
+        const off = Math.sin(t * (1.3 + q * 0.4) + q * 2.1) * 0.72 * (bedPx / s);
+        const x = sub[k * 2] - dy * off, y = sub[k * 2 + 1] + dx * off;
+        k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }
 }
 
 /** The world rectangle the canvas shows under ctx's current (axis-aligned) transform, or null if unknown. */
@@ -862,6 +972,10 @@ export function drawRivers(ctx, w, { s, Rpx, lod, lens = false }) {
   }
   ctx.fillStyle = "rgba(38,52,30,.42)";
   for (const P of banks) ctx.fill(P);
+  // Braided rivers (mid zoom and closer): the shingle bed first, so the main channel runs over it.
+  const braided = Rpx >= 8 ? rivers.filter((rv) => rv.braids.length && visible(rv, Rpx / s)) : [];
+  const bedPx = Math.min(Rpx * 0.22, 3 + Rpx * 0.12), chanPx = Math.max(0.7, Math.min(1.8, Rpx * 0.035));
+  for (const rv of braided) drawBraids(ctx, rv, s, Rpx, bedPx, chanPx);
   ctx.fillStyle = "#3f8cc4";
   for (const P of bodies) ctx.fill(P);
   if (nCentre) {

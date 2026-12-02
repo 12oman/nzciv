@@ -8,7 +8,8 @@ top-left, y **down** (see `pipeline/core/geo.py`). Per-cell arrays have length `
 
 v3 is the Aotearoa New Zealand contract (nzciv, a port of usaciv by Andrej Karpathy). The plan behind it is
 `PORT_PLAN.md` §2, §5 and §6; the calls already made are in `DECISIONS.md`. Anything not yet decided is marked
-**TBD (gate …)** or **TBD (M…)**: fill it in here when it is decided, then build both sides.
+**TBD (gate …)** or **TBD (M…)**: fill it in here when it is decided, then build both sides. As of M6 nothing is TBD:
+every gate is decided and this document matches the built `web/data` files.
 
 ## Hex radius
 
@@ -21,7 +22,7 @@ lenses or browser port at M2); they are re-measured at M4 and in the browser M2 
 
 | R | land hexes | grid (cols × rows) | world.json raw / gzip | lenses.json raw / gzip | smallest region (Nelson) hexes | home Rpx 1440 × 900 / 390 × 844 | home frame (ms) |
 |---|---|---|---|---|---|---|---|
-| **5 km** | **4,081** | 140 × 225 (31,500 cells) | 1,181 kB / 125 kB | 3,631 kB / 116 kB (M4, 23 lenses, unit SA3) | 6 | not measured | not measured |
+| **5 km** | **4,081** | 140 × 225 (31,500 cells) | 1,181 kB / 125 kB | 3,631 kB / 116 kB (M4, 23 lenses, unit SA3); 479 kB / 79 kB from M5 (land cells only) | 6 | not measured | not measured |
 | 6 km | 2,840 | 117 × 188 (21,996 cells) | 840 kB / 96 kB | not built (M4) | 3 | not measured | not measured |
 | 8 km | 1,589 | 88 × 141 (12,408 cells) | 496 kB / 65 kB | not built (M4) | 2 | not measured | not measured |
 
@@ -35,7 +36,8 @@ DECISIONS D2a.
 
 After the M2 review fixes (DECISIONS D2b: lake arms, sound and fiord channels, retuned relief, named summits, TA
 minimum) the R 5 build has **4,054** land hexes (relief flat 1,493 / hills 1,404 / mountains 1,132 / peaks 25), 67
-lake hexes, Nelson 6, and world.json is 1,181 kB raw / 126 kB gzip.
+lake hexes, Nelson 6, and world.json is 1,181 kB raw / 126 kB gzip. The current build (M5) has **4,053** land hexes
+(hills 1,403; the rest as above), 67 lake hexes and 25 urban hexes; world.json is 1,182 kB raw / 126 kB gzip.
 
 ## Units of geography
 
@@ -62,6 +64,9 @@ lake hexes, Nelson 6, and world.json is 1,181 kB raw / 126 kB gzip.
 * Names are the official names, with macrons, as the source publishes them (LINZ NZ Gazetteer for places, with dual
   names such as "Aoraki / Mount Cook"; Stats NZ area names exactly as Stats NZ publishes them, even where it drops a
   macron, e.g. "Whangarei District"). `check` compares names in regions, TAs and cities with the source strings.
+  Exception (M6-fix): cities.json `name` takes a display name from `DISPLAY_NAMES` in `pipeline/build/cities.py`
+  where the FUA name drops an official macron or names a statistical part ("Kapiti Coast" → "Kāpiti Coast",
+  "Waiheke West" → "Waiheke Island"); `full` keeps Stats NZ's name.
 * Search and hash lookups by name are case- and macron-insensitive: NFD-normalise, strip U+0304 (combining macron),
   lower-case, and fold the "/" of dual names (either half matches).
 
@@ -312,7 +317,7 @@ lake hexes, Nelson 6, and world.json is 1,181 kB raw / 126 kB gzip.
   "pct": {           // share of the cell's land samples, 0..100 ints (NZ land cells; 0 elsewhere)
     "forest": [int], "crop": [int], "pasture": [int], "grass": [int], "shrub": [int],
     "wetland": [int], "developed": [int],
-    "indigenous": [int]   // native forest and bush; a subset of forest (+ shrub classes if M4 agrees), so keys need not sum to 100
+    "indigenous": [int]   // native forest (LCDB 54, 69); a subset of forest, so keys need not sum to 100
   },
   "tables": {
     "water":  [{"id": 0, "name": "Land", "rule": "…"}, {"id": 1, "name": "Ocean", "color": "#1b4266", "rule": "..."}, ...],
@@ -395,8 +400,8 @@ Dunedin, Palmerston North, Rotorua (exactly 30%) and one Richmond hex in Tasman 
 the airport) read urban, 25 hexes. Timaru reads 26%, and towns under 10,000 at most 12%. The hex under a city's
 gazetteer point need not be urban (Wellington's CBD point falls in a 28% hex next to the urban one).
 `pct` keys: forest = 54, 64, 68, 69, 71 · crop = 30, 33 · pasture = 40, 41 · grass = 2, 15, 43, 44 · shrub = 50, 51,
-52, 55, 56, 58, 81 · wetland = 45, 46, 47, 70, 80 · developed = 1, 5 · **indigenous** = 54, 69 (+ 50, 52, 55: TBD (M4
-lens review)).
+52, 55, 56, 58, 81 · wetland = 45, 46, 47, 70, 80 · developed = 1, 5 · **indigenous** = 54, 69 (the shrub classes 50, 52, 55 are
+not added: `indigenous` is native forest only).
 
 **Chatham Islands inset.** The Chathams are drawn in an inset: the same projection, moved by a fixed offset
 (`insets[0].dx`, `dy`) into open ocean inside the frame. The inset adds no cells. Map → lon/lat applies the inverse
@@ -524,7 +529,11 @@ and the nation use the published census counts on the same basis, so every growt
 ## regions.json
 
 A list in the same order as world.json `regions` (17 entries), each with the same economic fields as a city
-(`population`, `employed`, `yields`, `jobs`, medians, `unemployment`, `gdp`, …) plus `code`, `abbr`, `name`, `full`
+(`population`, `employed`, `yields`, `jobs`, `median_income`, `median_rent`, `median_basis`, `home_value`,
+`rent_burden`, `unemployment`, `gdp`, `gdp_year`, `gdp_by_industry`, `gdp_undisclosed`, `gdp_estimated`, `growth`,
+`growth_years`, `growth_note`, `pop_series`, `ranks`; not the city-only `id`, `regions`, `fua_class`,
+`fua_class_name`, `capital`, `x`, `y`, `cell`, `median_core`, `population_note`, `gdp_basis`, `tas`, `footprint`,
+`peers`) plus `code`, `abbr`, `name`, `full`
 (world.json's name, except "Auckland Region" and "Chatham Islands (Area Outside Region)" for display: D8a),
 `ranked`, `growth`/`growth_years` (as above), `pop_series` (`statsnz_spe` 30 June estimates, keyless, 2023 base; the
 2025 and 2026 releases stitched after checking both are "2023-base"; Stats NZ has no Chathams region row, so the
@@ -639,7 +648,7 @@ Produced by `pipeline/build/lenses.py`.
 ```
 
 * **Land cells only** (M5, `values_rule`). `values` has exactly one entry per NZ land cell (world.json `owner[i] >= 0`),
-  in world.json cell order, so `values.length` = the number of land cells (4,054 at R 5); a null is a land cell with
+  in world.json cell order, so `values.length` = the number of land cells (4,053 in the current R 5 build); a null is a land cell with
   no value. Cells off land have no entry (they are null). The browser expands every lens once at load
   (`web/js/world.js` `expandLensValues`, called by `main.js` and the trailer stage) to one entry per grid cell, null off
   land, so in memory `lens.values[cell]` is unchanged for every reader (map, tooltip, legend, advisors). Builders use
@@ -725,7 +734,7 @@ of this.
   `pipeline.check` also FAILs a values length other than the land-cell count, a lens value on a water cell
   (`water != 0`, on an owned cell) and checks the density lens's conservation
   with the samples of the file's `unit`.
-* **Size**: 478 kB raw / 80 kB gzip at R 5 (M5: 23 lenses × 4,054 land cells). It was 3.6 MB raw / 116 kB gzip
+* **Size**: 479 kB raw / 79 kB gzip at R 5 (M5: 23 lenses × 4,053 land cells). It was 3.6 MB raw / 116 kB gzip
   in M4 with one entry per cell (87% of the bytes were the `null`s of water cells); the land-cells-only encoding
   (the M7 option of DECISIONS D6a, brought forward) cut it by 87%, with identical values after expansion.
 
@@ -927,7 +936,8 @@ exactly to its `figures` count), so the frontend only draws icons.
 {
   "workforce": {"total": …, "counts": {"executive": …, …}, "shares": {"executive": 0.2, …},
                 "figures": {"executive": 4, …}} | null,
-  "age": {"total": …, "counts": {…}, "shares": {…}, "figures": {…}, "median": 38.1 /* published only, else null */} | null,
+  "age": {"total": …, "counts": {…}, "shares": {…}, "figures": {…}, "median": 38.1 /* published only, else null */,
+          "median_core": {"area": "Wellington", "share": 0.482, "value": 34.9} /* only when median is null by the rule */} | null,
   "commute": {"total": …, "counts": {…}, "shares": {…}, "figures": {…}} | null,
   "education": {"total": …, "counts": {…}, "shares": {…}, "degree_plus": 0.27} | null,
   "nativity": {"total": …, "counts": {…}, "shares": {…}, "overseas_born": 0.29} | null,
@@ -943,7 +953,9 @@ exactly to its `figures` count), so the frontend only draws icons.
 * Age (5-year groups `VAR_1_49..67`): `child` 0–14, `young` 15–34, `midlife` 35–64, `elder` 65+. `median` is Stats NZ's
   published median age (place_summaries): for NZ the national value; for a city its principal urban area's value
   (largest Urban Rural area of the urban core) when that area holds ≥ `median_min_share` (60%) of the FUA's people,
-  else null (DECISIONS D5.9, the cities.json rule). Never computed from bands.
+  else null (DECISIONS D5.9, the cities.json rule). Never computed from bands. When `median` is null by that rule and
+  the principal urban area has a published median, `median_core` (`{area, share, value}`) keeps it apart, for the UI
+  to show labelled as that urban area's; otherwise the key is absent.
 * Commute (main means of travel to work on census day, by usual residence, `VAR_2_773..783`): `drove` (private +
   company car, truck or van), `passenger`, `transit` (public bus + train + ferry), `walk_cycle` (walk or jog +
   bicycle), `home` (worked at home), `other`. "Did not go to work today" (`VAR_2_774`) and "not elsewhere included"
@@ -1464,10 +1476,14 @@ out if the page cannot be parsed: DECISIONS D5.3). It also reads `_world`, world
 
 ## sources.json
 
-A list of `{id, title, publisher, homepage, license, description, used_for, vintage, files: [{file, url, retrieved, sha256, bytes}]}`.
-`files` lists only files the latest `process()` used (`_files`), or every manifest entry if the source didn't say. A file
-saved by `download_prefix()` has a `partial` note in the manifest, and its `sha256`/`bytes` describe the saved part. A
-manual or archived file records its original URL (and the snapshot URL, if any).
+A list of `{id, title, publisher, homepage, license, description, used_for, vintage, files: [{file, url, retrieved,
+sha256, bytes, original_url?, snapshot?}]}`, written by `pipeline/build/catalog.py` for the sources some builder
+`REQUIRES` (37 in the current build). `used_for` is a list of strings. `files` lists only files the latest `process()`
+used (`_files`), or every manifest entry if the source didn't say. A file saved by `download_prefix()` has a `partial`
+note in its manifest (not copied here), and its `sha256`/`bytes` describe the saved part. When `url` is an Internet
+Archive copy (`web.archive.org/web/<timestamp>…/<url>`, DECISIONS D5.5), the entry also has `original_url` (the
+publisher's own URL) and `snapshot` (the timestamp); otherwise both keys are absent (4 files in the current build:
+`mot_freight`, `nzdf_personnel`, `nzhs_regional`, `universities`).
 
 ## Browser module boundaries (web/js)
 

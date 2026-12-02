@@ -757,7 +757,8 @@ export function prepareRoutes(w, trade) {
 
 /** Route line width in css px at a zoom. */
 export function routeWidth(rt, Rpx) {
-  const base = clamp(1.3 + Rpx * 0.04, 1.4, 3.8);
+  // Screen px, so the national view's routes (short at NZ's scale) still read as bold arcs: 2.4 px at the home view.
+  const base = clamp(2.3 + Rpx * 0.04, 2.4, 3.8);
   return base * (rt.top ? 1.1 + 1.0 * rt.weight : 0.55 + 0.5 * rt.weight);
 }
 

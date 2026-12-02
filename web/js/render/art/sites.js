@@ -1,4 +1,4 @@
-// Sites on hexes: NZ Defence Force camps and bases as forts, restricted ground (a training area, when a boundary
+// Sites on hexes: NZ Defence Force camps and bases (on an octagonal parade ground, never a round plinth), restricted ground (a training area, when a boundary
 // exists), wonder tiles (national parks, Great Walks, universities, heritage landmarks), protected land (the national
 // parks' hexes), and wonder plaques.
 // All original art drawn in code; painted once per (kind, size bucket) into sprites (render/art/sprites.js) and
@@ -82,7 +82,7 @@ export function fortKind(component) {
 }
 
 /**
- * A fort glyph by component: Army = a star fort with bastions; Navy = a sea wall and quay with an anchor; Air Force =
+ * A fort glyph by component: Army = a camp of barracks huts round a parade ground; Navy = a sea wall and quay with an anchor; Air Force =
  * a hangar and airstrip with a winged roundel and a red kiwi (the RNZAF roundel); Joint = a headquarters block with the
  * three Services' flags; other = a small blockhouse. tier "major" adds a keep and a flag, "site" is a small outpost.
  * joint = a gold ring at the base. Presence and capability, never conquest.
@@ -106,15 +106,28 @@ function paintFort(g, upx, kind, tier, joint, muted, sea, air = false) {
   const k = small ? 0.72 : 1;
   if (muted) g.globalAlpha = 0.85;
   groundShadow(g, 0.62, 1.0 * k, 0.26 * k);
-  // a component-tinted ground pad, so the fort reads on any terrain (like a district plate)
-  g.beginPath();
-  g.ellipse(0, 0.42, 1.04 * k, 0.4 * k, 0, 0, TAU);
+  // A component-tinted parade ground: a chamfered square seen at an angle (an octagon), so a defence site never
+  // reads as a wonder's round plinth; a hairline in the component colour runs round it.
+  const oct = (sc) => {
+    const rx = 1.06 * k * sc, ry = 0.42 * k * sc, cy = 0.42, c = 0.42;
+    g.beginPath();
+    g.moveTo(-rx * (1 - c), cy - ry); g.lineTo(rx * (1 - c), cy - ry); g.lineTo(rx, cy - ry * (1 - c));
+    g.lineTo(rx, cy + ry * (1 - c)); g.lineTo(rx * (1 - c), cy + ry); g.lineTo(-rx * (1 - c), cy + ry);
+    g.lineTo(-rx, cy + ry * (1 - c)); g.lineTo(-rx, cy - ry * (1 - c));
+    g.closePath();
+  };
+  oct(1);
   g.fillStyle = pal.pad;
   g.fill();
-  ink(g, upx, 0.9, "rgba(30,20,10,.55)");
+  ink(g, upx, 0.9, "rgba(30,20,10,.6)");
+  oct(0.86);
+  g.lineWidth = Math.max(1 / upx, 0.04);
+  g.strokeStyle = pal.flag;
+  g.globalAlpha *= 0.7;
+  g.stroke();
+  g.globalAlpha = muted ? 0.85 : 1;
   if (joint) {
-    g.beginPath();
-    g.ellipse(0, 0.45, 1.08 * k, 0.42 * k, 0, 0, TAU);
+    oct(1.07);
     g.lineWidth = Math.max(1.6 / upx, 0.1);
     g.strokeStyle = "#e6c46a";
     g.stroke();
@@ -123,7 +136,7 @@ function paintFort(g, upx, kind, tier, joint, muted, sea, air = false) {
   g.save();
   g.scale(k, k);
   if (air) paintAirBase(g, upx / k, pal, tier, "anchor");
-  else if (kind === "army") paintStarFort(g, upx / k, pal, tier);
+  else if (kind === "army") paintArmyCamp(g, upx / k, pal, tier);
   else if (kind === "navy") paintNavalFort(g, upx / k, pal, tier, sea);
   else if (kind === "air") paintAirBase(g, upx / k, pal, tier, "kiwi");
   else if (kind === "joint") paintHeadquarters(g, upx / k, pal, tier);
@@ -132,50 +145,35 @@ function paintFort(g, upx, kind, tier, joint, muted, sea, air = false) {
   g.globalAlpha = 1;
 }
 
-function paintStarFort(g, upx, pal, tier) {
-  // a five-bastion star fort seen at an angle (squashed vertically)
-  g.save();
-  g.translate(0, 0.25);
-  g.scale(1, 0.62);
+function paintArmyCamp(g, upx, pal, tier) {
+  // an army camp (Linton, Burnham, Waiouru): a gravel parade ground seen at an angle, ringed by rows of long
+  // barracks huts with pitched roofs, and a flagpole on the parade ground
   g.beginPath();
-  star(g, 0, 0, 1.0, 5, 0.62, -Math.PI / 2);
+  g.moveTo(-1.0, 0.2); g.lineTo(0.2, -0.36); g.lineTo(1.0, 0.1); g.lineTo(-0.2, 0.7); g.closePath();
   g.fillStyle = "#6f6248";
   g.fill();
-  g.restore();
-  g.save();
-  g.translate(0, 0.12);
-  g.scale(1, 0.62);
   g.beginPath();
-  star(g, 0, 0, 1.0, 5, 0.62, -Math.PI / 2);
-  g.fillStyle = pal.wall;
-  g.fill();
-  ink(g, upx / 0.62 * 0.8, 1.1);
-  // inner parade ground
-  g.beginPath();
-  star(g, 0, 0, 0.6, 5, 0.7, -Math.PI / 2);
+  g.moveTo(-0.9, 0.14); g.lineTo(0.2, -0.28); g.lineTo(0.9, 0.08); g.lineTo(-0.2, 0.6); g.closePath();
   g.fillStyle = "#b9a878";
   g.fill();
-  g.restore();
-  // barracks blocks
-  g.fillStyle = pal.accent;
-  for (const [bx, by] of [[-0.3, 0.02], [0.08, 0.18]]) {
-    g.beginPath();
-    g.rect(bx, by - 0.14, 0.26, 0.14);
-    g.fill();
-    ink(g, upx, 0.8);
-  }
-  if (tier === "major") {
-    // keep
+  ink(g, upx, 0.9);
+  const hut = (x, y) => {
     g.fillStyle = pal.wall;
-    g.beginPath();
-    g.rect(-0.18, -0.42, 0.36, 0.42);
-    g.fill();
-    ink(g, upx, 1);
+    g.beginPath(); g.rect(x - 0.2, y - 0.1, 0.4, 0.14); g.fill(); ink(g, upx, 0.7);
+    g.fillStyle = pal.accent;
+    g.beginPath(); g.moveTo(x - 0.22, y - 0.1); g.lineTo(x - 0.16, y - 0.2); g.lineTo(x + 0.16, y - 0.2); g.lineTo(x + 0.22, y - 0.1); g.closePath(); g.fill(); ink(g, upx, 0.7);
+  };
+  const huts = tier === "site" ? [[-0.42, -0.02], [0.32, 0.34]] : [[-0.5, -0.06], [-0.04, -0.28], [0.5, 0.04], [0.32, 0.4], [-0.26, 0.44]];
+  for (const [x, y] of huts.sort((a, b) => a[1] - b[1])) hut(x, y);
+  if (tier === "major") {
+    // a two-storey headquarters block
+    g.fillStyle = pal.wall;
+    g.beginPath(); g.rect(-0.2, -0.52, 0.4, 0.3); g.fill(); ink(g, upx, 1);
     g.fillStyle = "#3a3020";
-    for (let c = 0; c < 3; c++) g.fillRect(-0.18 + c * 0.14, -0.5, 0.08, 0.08);
-    flag(g, upx, 0, -0.5, 0.7, pal.flag);
+    for (let c = 0; c < 3; c++) g.fillRect(-0.14 + c * 0.11, -0.44, 0.06, 0.07);
+    flag(g, upx, 0.06, 0.16, 0.78, pal.flag);
   } else {
-    flag(g, upx, 0.05, 0.0, 0.62, pal.flag);
+    flag(g, upx, 0.05, 0.16, 0.62, pal.flag);
   }
 }
 
@@ -512,7 +510,7 @@ export const WONDER_MOTIFS = {
 };
 export const MOTIF_LABELS = {
   peak: "Snow peak", fiord: "Fiord", volcano: "Volcano", river: "River & lake", forest: "Forest", geyser: "Hot springs & geysers",
-  coast: "Coast & lighthouse", track: "Great Walk track & hut", bridge: "Suspension bridge", dam: "Dam", obelisk: "Obelisk",
+  coast: "Coast & lighthouse", track: "Great Walk track & hut", bridge: "Gorge suspension bridge", dam: "Dam", obelisk: "Obelisk",
   hall: "Domed hall", redhall: "Domed hall (red)", spire: "Clock tower", brickhall: "Brick hall", rotunda: "Rotunda",
   memorial: "Memorial arch", portico: "Neoclassical front", chapel: "Gothic church", cottage: "Colonial house",
   castle: "Castle", hull: "Ship's hull", incline: "Coal incline",
@@ -819,35 +817,38 @@ function paintCoast(g, upx) {
 }
 
 function paintBridge(g, upx) {
+  // A Central Otago gorge bridge (Kawarau Gorge style): schist gorge walls, squat stone towers, one steel-cable span.
   water(g, upx, 0.12);
-  // headlands
-  poly(g, [-0.96, 0.36, -0.96, -0.12, -0.7, -0.2, -0.5, 0.2, -0.5, 0.36]);
-  fillInk(g, upx, "#6f8a4a", 0.9);
-  poly(g, [0.96, 0.36, 0.96, -0.06, 0.72, -0.14, 0.52, 0.2, 0.52, 0.36]);
-  fillInk(g, upx, "#6f8a4a", 0.9);
-  const red = "#c0462e";
-  // main cable and hangers
-  g.strokeStyle = red;
-  g.lineWidth = Math.max(1.2 / upx, 0.05);
+  poly(g, [-0.96, 0.36, -0.96, -0.34, -0.62, -0.38, -0.5, 0.36]);
+  fillInk(g, upx, "#8a7a5c", 0.9);
+  poly(g, [0.96, 0.36, 0.96, -0.3, 0.62, -0.36, 0.5, 0.36]);
+  fillInk(g, upx, "#7d6e52", 0.9);
+  const steel = "#4f5a63";
+  // towers: schist piers with an arched opening
+  for (const tx of [-0.66, 0.66]) {
+    g.beginPath(); g.rect(tx - 0.12, -0.82, 0.24, 0.46);
+    fillInk(g, upx, "#b9ab8c", 0.9);
+    g.beginPath(); g.moveTo(tx - 0.06, -0.36); g.lineTo(tx - 0.06, -0.6); g.quadraticCurveTo(tx, -0.7, tx + 0.06, -0.6); g.lineTo(tx + 0.06, -0.36); g.closePath();
+    g.fillStyle = "rgba(30,24,16,.55)"; g.fill();
+  }
+  // main cable sagging between the towers, anchored back into the rock, and its hangers
+  g.strokeStyle = steel;
+  g.lineWidth = Math.max(1.1 / upx, 0.045);
   g.beginPath();
-  g.moveTo(-0.96, -0.02); g.quadraticCurveTo(-0.66, -0.35, -0.44, -0.92); g.quadraticCurveTo(0, 0.0, 0.44, -0.92); g.quadraticCurveTo(0.66, -0.35, 0.96, -0.02);
+  g.moveTo(-0.96, -0.36); g.lineTo(-0.66, -0.8); g.quadraticCurveTo(0, -0.02, 0.66, -0.8); g.lineTo(0.96, -0.36);
   g.stroke();
-  g.lineWidth = Math.max(0.7 / upx, 0.025);
+  g.lineWidth = Math.max(0.6 / upx, 0.022);
   g.beginPath();
-  for (let k = -3; k <= 3; k++) {
-    const x = k * 0.11, t = (x + 0.44) / 0.88, yc = (1 - t) * (1 - t) * -0.92 + 2 * (1 - t) * t * 0 + t * t * -0.92;
-    g.moveTo(x, yc); g.lineTo(x, 0.04);
+  for (let k = -4; k <= 4; k++) {
+    const x = k * 0.13, t = (x + 0.66) / 1.32, yc = (1 - t) * (1 - t) * -0.8 + 2 * (1 - t) * t * -0.02 + t * t * -0.8;
+    g.moveTo(x, yc); g.lineTo(x, -0.38);
   }
   g.stroke();
-  // deck
-  g.beginPath(); g.rect(-0.96, 0.02, 1.92, 0.08);
-  fillInk(g, upx, red, 0.9);
-  // towers
-  for (const tx of [-0.44, 0.44]) {
-    g.beginPath(); g.rect(tx - 0.08, -1.02, 0.05, 1.24); g.rect(tx + 0.03, -1.02, 0.05, 1.24);
-    g.rect(tx - 0.08, -0.98, 0.16, 0.05); g.rect(tx - 0.08, -0.62, 0.16, 0.05); g.rect(tx - 0.08, -0.28, 0.16, 0.05);
-    fillInk(g, upx, red, 0.8);
-  }
+  // timber deck with a steel truss edge
+  g.beginPath(); g.rect(-0.78, -0.4, 1.56, 0.06);
+  fillInk(g, upx, "#8a6a44", 0.9);
+  g.beginPath(); g.rect(-0.78, -0.34, 1.56, 0.03);
+  fillInk(g, upx, steel, 0.6);
 }
 
 function paintDam(g, upx) {

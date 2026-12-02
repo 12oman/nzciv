@@ -29,6 +29,9 @@ export const SIZE = Object.freeze({
   // 1440 × 900 and 390 × 844; zooming in adds the large regional centres, then from 14 Rpx towns of 8 k (most of
   // the 23 small regional centres), then every town. [maxRpx (exclusive), pop].
   bannerFloor: Object.freeze([[5, 100000], [8, 80000], [14, 40000], [24, 8000], [40, 5000], [Infinity, 0]]),
+  // On a wide screen (≥ 1000 css px) the national view has room to spare (half the frame is ocean), so below 14 Rpx
+  // the floor is this instead: every urban area of 40 k or more, Palmerston North to Gisborne (17 banners).
+  bannerFloorWide: 40000,
 
   // Map layers' own banner floor (ext/layers/layers.js; usaciv `Rpx < 40 ? 1e5 : Rpx < 70 ? 4e4 : 0`) and the
   // population above which a city's banner is assumed to cover its sites (ext/layers/model.js BANNER_POP, usaciv

@@ -1,13 +1,16 @@
 // Art gallery: every piece of tile art side by side, drawn by the REAL art modules (render/art/*, icons.js,
 // banners.js), so an artist's change shows up on reload. Open http://127.0.0.1:8765/dev/art.html.
 //
-// Sections: terrain specimens (cover × relief at four zoom tiers), a synthetic landscape rendered by map.js
-// drawStatic (coast, lake, river, borders, cities), city tiles by population, water pieces, the static map layers
-// (roads, rail, ports, airports, forts, ranges, wonders, trade) on the landscape, every site glyph, citizen figures,
-// every icon, banners.
-// Everything here is synthetic except the banners, which use real urban areas from data/cities.json. The synthetic
-// worlds use the NZ hex radius (5 km, world.json grid.radius) and world.json v3 field names (regions, ta, tas); zoom
-// tiers are hex radii in css px, so they read the same at any radius (the NZ home view is about Rpx 2–4).
+// Sections: NZ places (the real world.json, cities.json and resources.json drawn by map.js drawStatic at named places:
+// Taranaki, the Central Plateau, Aoraki and the main divide, Fiordland, the Canterbury Plains' braided rivers,
+// Marlborough's vines, Bay of Plenty kiwifruit, Kaingaroa's pines beside Te Urewera's bush, Wellington and its
+// Parliament buildings), terrain specimens (cover × relief at the zoom tiers), a synthetic landscape, city tiles by
+// population, water pieces, the static map layers on the landscape, every site glyph, citizen figures, every icon,
+// banners.
+// The NZ places and the banners use the real data; the rest is synthetic, on the NZ hex radius (5 km, world.json
+// grid.radius) with world.json v3 field names (regions, ta, tas, pct.indigenous); zoom tiers are hex radii in css px,
+// so they read the same at any radius (the NZ home view is about Rpx 2–4). The synthetic worlds have no projection,
+// so the lon/lat art rules (volcanic cones, fiord walls, glaciers' latitude) show only in the NZ places.
 import { prepareWorld, applyLens, terrainColors } from "../js/world.js";
 import { resolveTables, COVER } from "../js/terrain.js";
 import { REGION_PALETTE } from "../js/color.js";
@@ -95,7 +98,7 @@ function hexPathAt(ctx, grid, i, f = 1) {
 function synthWorld(cols, rows, cell, { rivers = [], regions = 2 } = {}) {
   const n = cols * rows;
   const W = Math.sqrt(3) * R, H = 1.5 * R;
-  const keys = ["forest", "crop", "pasture", "grass", "shrub", "wetland", "developed"];
+  const keys = ["forest", "crop", "pasture", "grass", "shrub", "wetland", "developed", "indigenous"];
   const world = {
     version: 3, grid: { radius: R, cols, rows }, width: cols * W + W / 2, height: (rows - 1) * H + 2 * R, margin: 0,
     owner: new Array(n), ta: new Array(n).fill(-1), elev: new Array(n), water: new Array(n), relief: new Array(n),
@@ -123,13 +126,72 @@ function synthWorld(cols, rows, cell, { rivers = [], regions = 2 } = {}) {
 const PCT_KEY = { 1: "forest", 2: "forest", 3: "forest", 4: "shrub", 5: "grass", 6: "pasture", 7: "crop", 8: "wetland", 9: "developed" };
 const RELIEF_ELEV = [250, 650, 1900, 3200];
 
+// --- 0. NZ places (the real data) ------------------------------------------------------------------------------
+
+// [title, lon, lat, Rpx, note]: each is drawn by map.js drawStatic from the built web/data files, centred on the point.
+const PLACES = [
+  ["Te Papa-Kura-o-Taranaki", 174.064, -39.296, 40, "the cone over its flank hexes, its ring of bush, the ring plain's dairy farms"],
+  ["Central Plateau", 175.6, -39.22, 22, "Ruapehu (crater lake) and Ngauruhoe as cones; tussock on the Desert Road"],
+  ["Aoraki / Mount Cook and the main divide", 170.142, -43.595, 40, "snow from elev_max, glacier tongues, beech and bush to the west"],
+  ["Fiordland", 167.4, -45.3, 22, "sheer bush-clad fiord walls with waterfalls, dark fiord water"],
+  ["Canterbury Plains", 171.9, -43.75, 30, "braided rivers on shingle beds, centre pivots, woolsheds"],
+  ["Mackenzie Basin", 170.3, -44.1, 30, "tussock high country, scree ranges, the braided Tekapo and Pukaki"],
+  ["Marlborough (Wairau Plain)", 173.85, -41.52, 44, "vine rows where resources.json places vineyards"],
+  ["Bay of Plenty (Te Puke)", 176.32, -37.78, 44, "kiwifruit blocks behind shelterbelts"],
+  ["Waikato", 175.45, -37.9, 44, "dairy sheds and herds on pasture"],
+  ["Kaingaroa and Te Urewera", 176.75, -38.55, 30, "even rows of plantation pine beside native bush with podocarps and tree ferns"],
+  ["Northland (Waipoua)", 173.6, -35.62, 44, "native bush close up: broadleaf crowns, emergent podocarps, tree ferns"],
+  ["Wellington", 174.776, -41.28, 60, "the capital's tile: Parliament House and the Beehive-like round wing"],
+];
+
+async function renderPlaces() {
+  const sec = section("places", "NZ places",
+    "The real map: <code>web/data</code> world.json, cities.json and resources.json, prepared by <code>world.js prepareWorld</code> " +
+    "and drawn by <code>render/map.js drawStatic()</code> (terrain view, no map layers, no edge fog), centred on named places. " +
+    "Hex radius in css px is given per place.");
+  let world, cities, resources;
+  try {
+    [world, cities, resources] = await Promise.all(["world", "cities", "resources"].map((n) => fetch(`../data/${n}.json`).then((r) => {
+      if (!r.ok) throw new Error(`data/${n}.json: HTTP ${r.status}`);
+      return r.json();
+    })));
+  } catch (err) {
+    sec.insertAdjacentHTML("beforeend", `<p class="err">Could not load the data for the NZ places (${err.message}).</p>`);
+    return;
+  }
+  const w = prepareWorld(world, cities, { resources });
+  applyLens(w, null);
+  const R0 = w.grid.R;
+  const cssW = 560, cssH = 340;
+  const wrap = document.createElement("div");
+  wrap.style.cssText = "display:flex;flex-wrap:wrap;gap:12px";
+  sec.appendChild(wrap);
+  for (const [title, lon, lat, Rpx, note] of PLACES) {
+    const cell = document.createElement("div");
+    cell.className = "tier";
+    cell.style.margin = "0";
+    cell.innerHTML = `<h3>${title}<span class="muted">${tierName(Rpx)}</span></h3>`;
+    wrap.appendChild(cell);
+    const ctx = makeCanvas(cell, cssW, cssH);
+    const cap = document.createElement("p");
+    cap.style.cssText = "margin:4px 0 0;max-width:560px;color:var(--ink-dim)";
+    cap.textContent = note;
+    cell.appendChild(cap);
+    const [x, y] = w.projection.forward(lon, lat);
+    const s = Rpx / R0;
+    const vp = { x0: x - cssW / 2 / s, y0: y - cssH / 2 / s, x1: x + cssW / 2 / s, y1: y + cssH / 2 / s, s, dpr: DPR, cssW, cssH };
+    drawStatic(ctx, vp, w, { lens: null, showResources: false, edgeFog: false, labels: false });
+  }
+}
+
 // --- 1. terrain specimens --------------------------------------------------------------------------------------
 
 function renderTerrain() {
   const sec = section("terrain", "Terrain: cover × relief",
     "Each hex: the tile colour from world.js, then <code>drawTerrainGlyphs()</code> from <code>render/art/terrain.js</code>. " +
     "Columns are the land-cover ids of world.json (LCDB classes grouped as in docs/DATA_CONTRACTS.md); rows are relief, " +
-    "plus flat and hilly cells that are 35% forest. Hex shading is switched off so every specimen is lit the same.");
+    "plus flat and hilly cells that are 35% forest (native bush where the cover is native forest or the forest is " +
+    "mostly native, pine otherwise; tussock on grassland above 300 m). Hex shading is switched off so every specimen is lit the same.");
   const covers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
   const rowsSpec = [
     { name: "Flat", relief: 0 }, { name: "Hills", relief: 1 }, { name: "Mountains", relief: 2 }, { name: "Peaks", relief: 3 },
@@ -143,6 +205,8 @@ function renderTerrain() {
     if (PCT_KEY[cv]) pct[PCT_KEY[cv]] = rs.forest ? 55 : 85;
     if (rs.forest && PCT_KEY[cv] !== "forest") pct.forest = rs.forest;
     if (rs.forest && PCT_KEY[cv] === "forest") pct.forest = 90;
+    // native share of the forest (world.json pct.indigenous): native forest all native, plantation none, else half
+    if (pct.forest) pct.indigenous = cv === COVER.EVERGREEN ? pct.forest : cv === COVER.MIXED ? 0 : Math.round(pct.forest / 2);
     return { owner: 0, cover: cv, relief: rs.relief, elev: RELIEF_ELEV[rs.relief], pct };
   });
   const w = prepareWorld(world, []);
@@ -382,7 +446,9 @@ function renderWater() {
 // --- 5. icons ------------------------------------------------------------------------------------------------------
 
 function renderIcons() {
-  const ids = ICON_IDS.filter((id) => !(id in ALIASES)).sort();
+  // usaciv icons nzciv never draws (US-only lenses and services) stay in icons.js but are left out of the gallery.
+  const US_ONLY = new Set(["l-veterans", "l-poverty", "m-marines", "m-guard", "d-aqueduct"]);
+  const ids = ICON_IDS.filter((id) => !(id in ALIASES) && !US_ONLY.has(id)).sort();
   const sec = section("icons", `Icons (${ids.length})`,
     "Every icon in <code>icons.js</code> as drawn on the map by <code>drawIcon()</code>: medallions at 14, 20 and 32 px, then the bare glyph at 32 px. " +
     "Aliases are left out.");
@@ -605,7 +671,7 @@ function renderSites() {
   for (const Rpx of TIERS) {
     const block = tierBlock(sec, tierName(Rpx));
     for (const grp of groups) {
-      const colW = Math.max(Math.sqrt(3) * Rpx + 26, 84), rowH = Math.max(2.2 * Rpx + 30, 62);
+      const colW = Math.max(Math.sqrt(3) * Rpx + 26, 124), rowH = Math.max(2.2 * Rpx + 30, 62);
       const perRow = Math.max(1, Math.floor((Math.min(window.innerWidth, 1800) - 60) / colW));
       const rows = Math.ceil(grp.items.length / perRow);
       const ctx = makeCanvas(block, colW * Math.min(perRow, grp.items.length) + 10, rows * rowH + 8);
@@ -699,7 +765,7 @@ async function renderAll() {
   const main = document.getElementById("gallery");
   main.innerHTML = '<p class="muted" id="status">Rendering…</p>';
   const t0 = performance.now();
-  const steps = [renderTerrain, renderScene, renderCities, renderWater, renderLayers, renderSites, renderCitizens, renderIcons, renderBanners];
+  const steps = [renderPlaces, renderTerrain, renderScene, renderCities, renderWater, renderLayers, renderSites, renderCitizens, renderIcons, renderBanners];
   for (const step of steps) {
     try {
       await step();

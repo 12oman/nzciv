@@ -1,13 +1,15 @@
 // The trailer's storyboard: shots, camera moves and the words on screen. Every number shown comes from web/data at
-// render time (see `facts` below); nothing here is hard-coded data. Optional files that are not built yet
-// (infrastructure, defence, wonders, trade, districts, citizens, and lenses before M4) are left out of their shot,
-// which falls back to what cities.json, regions.json and nation.json say.
+// render time (see `gatherFacts` and each shot); the only fixed words are place names. Optional files that are not
+// built (infrastructure, defence, wonders, trade, districts, citizens, lenses) are left out of their shot, which
+// falls back to what cities.json, regions.json and nation.json say.
 //
-// To re-render with the site's name, edit CONFIG and press Render again.
+// nzciv is a port of usaciv by Andrej Karpathy (MIT). To re-render with another name or URL, edit CONFIG and press
+// Render again.
 export const SITE_URL = "https://12oman.github.io/nzciv/";
 export const CONFIG = {
-  title: "New Zealand",
-  subtitle: "Aotearoa as a strategy game — built from real public data",
+  title: "nzciv",
+  upper: false, // keep the brand in lower case on the title and end cards
+  subtitle: "Aotearoa New Zealand as a strategy game — built from real public data",
   url: SITE_URL.replace(/^https?:\/\//, "").replace(/\/$/, ""), // shown big on the end card ("" shows the cta line instead)
   cta: "Open source · link below", // shown on the end card instead while url is empty ("" hides the line)
 };
@@ -40,7 +42,7 @@ function oneIn(share) {
   if (share >= 0.3) return `${Math.round(share * 10)} in 10`;
   return `1 in ${Math.round(1 / share)}`;
 }
-const stripParen = (s) => String(s || "").replace(/\s*\(.*?\)\s*/g, " ").replace(/\s+/g, " ").trim();
+const stripParen = (s) => String(s || "").replace(/\s*\(.*?\)\s*/g, " ").replace(/\s+/g, " ").replace(/ ([,;.])/g, "$1").trim();
 /** A file's vintage: a string, or {part: string}. */
 const vintageOf = (v, part) => (v && typeof v === "object" ? v[part] || "" : v || "");
 // Short on-screen names for a few sources (the full titles are in sources.json and the app's Almanac); the year,
@@ -81,14 +83,23 @@ const easeOutQ = (k) => 1 - (1 - clamp01(k) ** 1.3) ** 4;
 function gatherFacts(stage) {
   const { data, w } = stage;
   const g = w.grid;
+  // elev_max carries the published summit height on the hexes under the named summits (DATA_CONTRACTS world.json)
   const elevTop = w.raw.elev_max || w.raw.elev;
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, peak = -1;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (let i = 0; i < g.size; i++) {
     if (w.raw.owner[i] < 0) continue;
     const x = g.cx(i), y = g.cy(i);
     x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-    if (peak < 0 || elevTop[i] > elevTop[peak]) peak = i; // the highest land hex (Aoraki / Mount Cook)
   }
+  /** The highest land hex passing `keep(x, y)`: {x, y, m} (m = metres), or null. */
+  const highest = (keep = () => true) => {
+    let best = -1;
+    for (let i = 0; i < g.size; i++) {
+      if (w.raw.owner[i] < 0 || !keep(g.cx(i), g.cy(i))) continue;
+      if (best < 0 || elevTop[i] > elevTop[best]) best = i;
+    }
+    return best < 0 ? null : { x: g.cx(best), y: g.cy(best), m: elevTop[best] };
+  };
   const land = { x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
   // whole-map zoom: the land fills the 1280×720 css frame with a little margin (NZ is tall: the height decides)
   const css = { w: W / stage.dpr, h: H / stage.dpr };
@@ -98,14 +109,50 @@ function gatherFacts(stage) {
   // by name, else the n-th largest urban area (so a renamed FUA never breaks the render)
   const city = (name, n = 0) => data.cities.find((c) => c.name === name) || byPop[n];
   const capital = data.cities.find((c) => c.capital) || city("Wellington", 2);
-  const peakXY = peak >= 0 ? { x: g.cx(peak), y: g.cy(peak) } : { x: land.cx, y: land.cy };
-  return { land, homeRpx, src, city, capital, byPop, css, peak: peakXY };
+  const wonders = data.wonders?.wonders || [];
+  const wonder = (name) => wonders.find((x) => x.name === name || x.short === name) || null;
+  // The highest hex on the map (Aoraki / Mount Cook), and the highest north of the capital: the volcanic plateau
+  // (Ruapehu), not Taranaki Maunga. Fallbacks keep the shots on land when a file is missing.
+  const peak = highest() || { x: land.cx, y: land.cy, m: null };
+  const plateau = highest((x, y) => y < capital.y - 60) || { x: capital.x, y: capital.y - 230, m: null };
+  const fiord = wonder("Fiordland National Park") || { x: land.x0 + 60, y: land.y1 - 200 };
+  return { land, homeRpx, src, city, capital, byPop, css, peak, plateau, fiord, wonders };
+}
+
+/** Squared distance in km² (for "nearest"). */
+const d2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+const nearest = (list, p) => (list || []).filter((o) => o && o.x != null).sort((a, b) => d2(a, p) - d2(b, p))[0] || null;
+
+/**
+ * A camera route through a list of stops: each stop is {a, b, tIn, tOut} (the camera arrives at view `a` at tIn,
+ * drifts to `b` by tOut); between stops it flies, rising mid-way by up to 1 + (the arriving stop's h, else h).
+ * Returns cam(t).
+ */
+function tour(stops, h = 3) {
+  return (t) => {
+    for (let i = 0; i < stops.length; i++) {
+      const s = stops[i], next = stops[i + 1];
+      if (t < s.tIn && i === 0) return s.a;
+      if (t <= s.tOut || !next) return s.tOut > s.tIn ? camAt(s.a, s.b, glide((t - s.tIn) / (s.tOut - s.tIn))) : s.b;
+      if (t < next.tIn) return camFly(s.b, next.a, smoother((t - s.tOut) / (next.tIn - s.tOut)), next.h ?? h);
+    }
+    return stops[stops.length - 1].b;
+  };
 }
 
 /**
  * Build the shot list. Each shot: {id, t0, t1, render(sec) → [{view, alpha}] (map layers to blend, in order),
  * overlay(ctx, sec, frame)} where sec is the shot's local time and frame = {toScreen(x, y) → output px}.
- * Shot ids are fixed (score.js hangs the music on them): title, terrain, cities, lenses, improvements, city, trade, end.
+ *
+ * The NZ storyboard, north to south and back: home (the whole map, title card) → Auckland → the Central Plateau
+ * volcanoes → Wellington → the Southern Alps and Aoraki / Mount Cook → Fiordland → Christchurch → a lens over the
+ * whole map → Wellington's City View → the freight routes pulling out → the end card (title and URL).
+ *
+ * Shot ids are fixed because score.js hangs the music on them (title, terrain, cities, lenses, improvements, city,
+ * trade, end); here they name musical sections rather than what is on screen:
+ *   title = home · terrain = Auckland · cities = plateau + Wellington (the big hit) · lenses = Southern Alps,
+ *   Fiordland, Christchurch (the horn; cues = each new place) · improvements = the lens (bells; cues = each lens)
+ *   · city = City View (quiet) · trade = freight routes · end = end card.
  */
 export function buildStoryboard(stage, cfg = CONFIG) {
   const { data } = stage;
@@ -114,69 +161,143 @@ export function buildStoryboard(stage, cfg = CONFIG) {
   const shots = [];
   const shot = (s) => { shots.push(s); return s; };
   const WIDE = { banners: false, resources: false, labels: false }; // whole-map look: no banners or region names
-  const nation = data.nation?.nation || {};
+  const etopo = src.get("etopo"), lcdb = src.get("lcdb"), census = src.get("census23");
+  const gdpSrc = src.get("statsnz_regional_gdp");
+  const censusLabel = data.nation?.vintage || (census ? srcLabel(census) : "Stats NZ 2023 Census");
+  const metres = (m) => `${int(m)} m`;
 
   // Transitions (`trans` on the incoming shot): "dip" = through dark (only out of the title), "punch" = a quick
   // zoom-through cut between places far apart, "cut" = the camera carries on from the previous shot's last frame
   // (one continuous move across the shot boundary). Times are absolute seconds.
-  const T_ALPS = 3.1, T_AKL = 5.8, T_LENS = 9.8, T_IMP = 15.3, T_CITY = 19.9, T_TRADE = 24.6, T_END = 27.4, T_OUT = 30;
+  const T_AKL = 3.0, T_PLAT = 6.0, T_SOUTH = 11.4, T_LENS = 19.2, T_CITY = 23.8, T_TRADE = 28.4, T_END = 30.6, T_OUT = 33.6;
 
-  // 1. Title over the whole map, slow push-in. The map is already half lit on frame 0. --------------------------
+  // 1. Home: the title over the whole map, slow push-in. The map is already half lit on frame 0. ------------------
   shot({
-    id: "title", t0: 0, t1: T_ALPS + 0.2,
-    render: (t) => [{ view: { ...camAt({ x: land.cx, y: land.cy, rpx: homeRpx * 0.98 }, { x: land.cx + 10, y: land.cy - 5, rpx: homeRpx * 1.1 }, t / 3.3), ...WIDE } }],
+    id: "title", t0: 0, t1: T_AKL + 0.2,
+    render: (t) => [{ view: { ...camAt({ x: land.cx, y: land.cy, rpx: homeRpx * 0.98 }, { x: land.cx + 6, y: land.cy - 10, rpx: homeRpx * 1.1 }, t / 3.2), ...WIDE } }],
     overlay(ctx, t) {
       darken(ctx, W, H, 0.42);
       vignette(ctx, W, H, 0.85);
-      titleCard(ctx, W, H, cfg, win(t, -0.5, T_ALPS + 0.15, 0.9, 0.4), clamp01((t + 0.4) / 1.6));
+      titleCard(ctx, W, H, cfg, win(t, -0.5, T_AKL + 0.15, 0.9, 0.4), clamp01((t + 0.4) / 1.6));
     },
   });
 
-  // 2. Terrain: down the Southern Alps from the north-east, past Aoraki / Mount Cook (a slow drift and push). ------
-  const etopo = src.get("etopo"), lcdb = src.get("lcdb");
-  const ALPS_T = T_AKL - T_ALPS;
-  const pk = F.peak;
-  shot({
-    id: "terrain", t0: T_ALPS, trans: "dip", t1: T_AKL,
-    render: (t) => [{ view: camAt({ x: pk.x + 55, y: pk.y - 40, rpx: 14 }, { x: pk.x - 15, y: pk.y + 12, rpx: 17 }, glide(t / (ALPS_T + 0.2))) }],
-    overlay(ctx, t) {
-      caption(ctx, W, H, {
-        kicker: "Terrain",
-        title: "Every hex from real data",
-        sub: "Elevation and land cover paint the map",
-        source: [etopo, lcdb].filter(Boolean).map(srcLabel).join(" · "),
-      }, win(t, 0.45, ALPS_T + 0.05, 0.45, 0.3), clamp01((t - 0.45) / 0.6));
-    },
-  });
-
-  // 3. Cities: down from Northland into Auckland, which ends on the right third, vertically centred. ---------------
+  // 2. Auckland: down from Northland into Tāmaki Makaurau, which ends on the right third. ----------------------------
   const akl = F.city("Auckland", 0);
-  const AKL_T = T_LENS - T_AKL;
+  const AKL_T = T_PLAT - T_AKL;
   const aklEnd = { x: akl.x - 19, y: akl.y + 1.5, rpx: 40 };
-  // a slow westward drift (km/s) under the whole Auckland move, so the camera never parks before the pull-out
-  const AKL_DRIFT = -7.5;
-  const aklCam = (t) => { const c = camAt({ x: akl.x - 70, y: akl.y - 120, rpx: 14 }, aklEnd, smooth(t / AKL_T)); return { ...c, x: c.x + AKL_DRIFT * (t - AKL_T) }; };
-  const gdpSrc = src.get("statsnz_regional_gdp");
+  const aklCam = (t) => { const c = camAt({ x: akl.x - 60, y: akl.y - 110, rpx: 15 }, aklEnd, smooth(t / AKL_T)); return { ...c, x: c.x - 7 * (t - AKL_T) }; };
   shot({
-    id: "cities", t0: T_AKL, trans: "punch", t1: T_LENS,
+    id: "terrain", t0: T_AKL, trans: "dip", t1: T_PLAT,
     render: (t) => [{ view: aklCam(t) }],
     overlay(ctx, t, frame) {
-      const a = win(t, 1.3, AKL_T - 0.05, 0.5, 0.4);
+      const a = win(t, 0.9, AKL_T + 0.1, 0.5, 0.3);
       const [sx, sy] = frame.toScreen(akl.x, akl.y);
       pulseRing(ctx, sx, sy, frame.cam.scale * stage.R * 1.5 * 2.2, a, t);
       caption(ctx, W, H, {
         kicker: "Cities",
         title: akl.name,
-        sub: [akl.gdp != null ? `${approx(isEst(akl), money(akl.gdp))} GDP` : "", `${people(akl.population)} people`].filter(Boolean).join(" · "),
-        source: `GDP: ${gdpSrc ? srcLabel(gdpSrc) : "Stats NZ regional GDP"}, YE March ${akl.gdp_year ?? ""} (apportioned) · population: ${data.nation?.vintage || "Stats NZ 2023 Census"}`,
-      }, a, clamp01((t - 1.3) / 0.6));
+        sub: [`${people(akl.population)} people`, akl.gdp != null ? `${approx(isEst(akl), money(akl.gdp))} GDP` : ""].filter(Boolean).join(" · "),
+        source: `Population: ${censusLabel} · GDP: ${gdpSrc ? srcLabel(gdpSrc) : "Stats NZ regional GDP"}, YE March ${akl.gdp_year ?? ""} (apportioned)`,
+      }, a, clamp01((t - 0.9) / 0.6));
     },
   });
 
-  // 4. Lenses: pull out of Auckland to the whole map as the first lens washes in, then two more while the camera
-  // drifts north to south. Without a lens yet (lenses.json is filled in M4) the shot shows the regions instead. -----
+  // 3. The Central Plateau volcanoes (a slow push past Ruapehu from Taupō's side), then south down the island to
+  // Wellington. -----------------------------------------------------------------------------------------------------
+  const pl = F.plateau, wlg = F.capital;
+  const PLAT_T = T_SOUTH - T_PLAT;
+  const wlgView = (dx, dy, rpx) => ({ x: wlg.x - 34 + dx, y: wlg.y - 4 + dy, rpx }); // the city on the right of centre
+  const platCam = tour([
+    { a: { x: pl.x + 34, y: pl.y - 40, rpx: 16 }, b: { x: pl.x + 6, y: pl.y - 6, rpx: 21 }, tIn: 0, tOut: 2.6 },
+    { a: wlgView(0, -10, 22), b: wlgView(-4, 0, 26), tIn: 3.6, tOut: PLAT_T + 0.3, h: 1.6 },
+  ]);
+  shot({
+    id: "cities", t0: T_PLAT, trans: "punch", t1: T_SOUTH,
+    render: (t) => [{ view: platCam(t) }],
+    overlay(ctx, t, frame) {
+      caption(ctx, W, H, {
+        kicker: "Terrain",
+        title: "The Central Plateau",
+        sub: pl.m != null ? `Ruapehu, Ngāuruhoe and Tongariro · ${metres(pl.m)} at the top` : "Ruapehu, Ngāuruhoe and Tongariro",
+        source: [etopo, lcdb].filter(Boolean).map(srcLabel).join(" · ") || "Elevation and land cover",
+      }, win(t, 0.45, 2.85, 0.45, 0.3), clamp01((t - 0.45) / 0.6));
+      const a = win(t, 3.5, PLAT_T + 0.1, 0.45, 0.3);
+      const [sx, sy] = frame.toScreen(wlg.x, wlg.y);
+      pulseRing(ctx, sx, sy, frame.cam.scale * stage.R * 1.5 * 2.2, a, t);
+      caption(ctx, W, H, {
+        kicker: "The capital",
+        title: wlg.name,
+        sub: `Te Whanganui-a-Tara · ${people(wlg.population)} people`,
+        source: `Population: ${censusLabel}`,
+      }, a, clamp01((t - 3.5) / 0.6));
+    },
+  });
+
+  // 4. South: over Cook Strait to the Southern Alps and Aoraki / Mount Cook, down to Fiordland, then across to
+  // Christchurch, where the roads, rail, ports and airports come in. ---------------------------------------------------
+  const pk = F.peak, fd = F.fiord;
+  const chc = F.city("Christchurch", 1);
+  const SOUTH_T = T_LENS - T_SOUTH;
+  const infra = data.infrastructure, won = data.wonders;
+  const chcPort = nearest(infra?.ports, chc), chcAir = nearest(infra?.airports, chc);
+  const chcLayers = infra ? { roads: true, rail: true, hubs: true } : {};
+  const ST = { alps: [1.1, 2.6], fiord: [3.4, 4.9], chc: [5.8, SOUTH_T + 0.4] };
+  const chcView = (dx, dy, rpx) => ({ x: chc.x - 30 + dx, y: chc.y + 2 + dy, rpx });
+  const southCam = tour([
+    { a: wlgView(-4, 0, 26), b: wlgView(-4, 0, 26), tIn: 0, tOut: 0 },
+    { a: { x: pk.x + 30, y: pk.y - 22, rpx: 19 }, b: { x: pk.x + 6, y: pk.y - 2, rpx: 22 }, tIn: ST.alps[0], tOut: ST.alps[1] },
+    // Fiordland left of centre and above the caption, its coast and Lake Te Anau in frame (not Queenstown)
+    { a: { x: fd.x + 16, y: fd.y + 4, rpx: 18 }, b: { x: fd.x + 4, y: fd.y + 16, rpx: 20 }, tIn: ST.fiord[0], tOut: ST.fiord[1] },
+    { a: chcView(16, -10, 26), b: chcView(0, 0, 32), tIn: ST.chc[0], tOut: ST.chc[1] },
+  ], 2.5);
+  // Fiordland's park (area from the DOC layer, "≈" when estimated) and the Great Walks starting inside its reach
+  const park = F.wonders.find((x) => x.name === "Fiordland National Park") || null;
+  const walks = F.wonders.filter((x) => x.kind === "recreation" && d2(x, fd) < 140 ** 2).map((x) => x.name.replace(/ Track$/, ""));
+  const fiordSub = [
+    park?.metrics?.area_km2 != null ? `${approx(!!park.metrics.area_estimated, int(Math.round(park.metrics.area_km2 / 10) * 10))} km² of national park` : "National park",
+    walks.length ? `${walks.slice(0, 3).join(", ")} tracks` : "",
+  ].filter(Boolean).join(" · ");
+  const vin = (part) => stripParen(vintageOf(infra?.vintage, part));
+  shot({
+    id: "lenses", t0: T_SOUTH, trans: "cut", t1: T_LENS,
+    // musical cues (shot-local seconds, read by score.js): arriving at the Alps, Fiordland, Christchurch
+    cues: [0.1, ST.fiord[0] - 0.2, ST.chc[0] - 0.2],
+    render(t) {
+      const cam = southCam(t);
+      const out = [{ view: { ...cam } }];
+      const on = smooth((t - ST.chc[0] - 0.2) / 0.6);
+      if (on > 0 && infra) out.push({ view: { ...cam, layers: chcLayers }, alpha: on });
+      return out;
+    },
+    overlay(ctx, t) {
+      caption(ctx, W, H, {
+        kicker: "Southern Alps",
+        title: "Aoraki / Mount Cook",
+        sub: pk.m != null ? `${metres(pk.m)}, the highest hex on the map` : "The highest hex on the map",
+        source: etopo ? srcLabel(etopo) : "Elevation",
+      }, win(t, ST.alps[0] - 0.2, ST.alps[1] + 0.15, 0.4, 0.3), clamp01((t - ST.alps[0] + 0.2) / 0.6));
+      caption(ctx, W, H, {
+        kicker: "Wonders",
+        title: "Fiordland",
+        sub: fiordSub,
+        source: won ? stripParen(vintageOf(won.vintage, "parks")) : "Department of Conservation",
+      }, win(t, ST.fiord[0] - 0.2, ST.fiord[1] + 0.15, 0.4, 0.3), clamp01((t - ST.fiord[0] + 0.2) / 0.6));
+      caption(ctx, W, H, {
+        kicker: infra ? "Tile improvements" : "Cities",
+        title: chc.name,
+        sub: infra && (chcPort || chcAir)
+          ? ["State highways and rail", chcPort ? `${chcPort.name} port` : "", chcAir ? chcAir.name.replace(/ International Airport$/, " Airport") : ""].filter(Boolean).join(" · ")
+          : `${people(chc.population)} people`,
+        source: infra ? [vin("roads"), vin("rail")].filter(Boolean).join(" · ") : `Population: ${censusLabel}`,
+      }, win(t, ST.chc[0] - 0.1, SOUTH_T + 0.1, 0.4, 0.3), clamp01((t - ST.chc[0] + 0.1) / 0.6));
+    },
+  });
+
+  // 5. A lens: pull out of Christchurch to the whole map as the first lens washes in, then two more while the camera
+  // drifts north to south. Without lenses the shot shows the regions instead. ----------------------------------------
   const lensList = data.lenses?.lenses || [];
-  const PREFER = ["income", "median_income", "degrees", "bachelors", "qualifications", "density", "pop_density"];
+  const PREFER = ["income", "indigenous_forest", "degree", "density"];
   const LENSES = [...PREFER.map((id) => stage.lensById.get(id)).filter(Boolean), ...lensList]
     .filter((l, i, arr) => arr.indexOf(l) === i).slice(0, 3);
   const nLens = lensList.length;
@@ -184,15 +305,11 @@ export function buildStoryboard(stage, cfg = CONFIG) {
   const nRegions = regions(stage.w).length;
   const lensFmt = stage.formatLensTick;
   const legendOf = (l) => ({ name: l.name, unit: l.unit, icon: l.icon, ramp: l.ramp, lo: lensFmt(l, 0, 0), hi: lensFmt(l, 1, 4) });
-  const LENS_T = T_IMP - T_LENS, ZO = 1.0, LD = (LENS_T - ZO) / Math.max(1, LENSES.length), LK = 0.4;
-  const lensA = { x: land.cx + 10, y: land.cy - 40, rpx: homeRpx * 1.04 };
-  const lensB = { x: land.cx - 10, y: land.cy + 40, rpx: homeRpx * 1.14 };
-  // the pull-out starts with Auckland's drift and hands it over to the zoom
-  const lensCam = (t) => {
-    if (t >= ZO) return camAt(lensA, lensB, clamp01((t - ZO) / (LENS_T - ZO)));
-    const c = camZoom(aklEnd, lensA, smooth(t / ZO));
-    return { ...c, x: c.x + AKL_DRIFT * t * (1 - smooth(t / ZO)) };
-  };
+  const LENS_T = T_CITY - T_LENS, ZO = 1.1, LD = (LENS_T - ZO) / Math.max(1, LENSES.length), LK = 0.4;
+  const lensA = { x: land.cx + 8, y: land.cy - 30, rpx: homeRpx * 1.04 };
+  const lensB = { x: land.cx - 8, y: land.cy + 30, rpx: homeRpx * 1.12 };
+  const chcEnd = southCam(SOUTH_T);
+  const lensCam = (t) => (t >= ZO ? camAt(lensA, lensB, clamp01((t - ZO) / (LENS_T - ZO))) : camZoom(chcEnd, lensA, smooth(t / ZO)));
   // which lens is up at shot time t, and how far the change to the next one has got (0..1)
   const lensAt = (t) => {
     const u = Math.max(0, t - ZO);
@@ -201,30 +318,32 @@ export function buildStoryboard(stage, cfg = CONFIG) {
     return { i, k };
   };
   const lastLens = LENSES.length ? LENSES[LENSES.length - 1].id : null;
+  // bells (score.js): the first lens settling, each change, and one last ring before the dive (kept before
+  // t1 - 0.6, where score.js changes chord)
+  const lensCues = LENSES.length
+    ? [ZO - 0.1, ...LENSES.slice(1).map((_, i) => ZO + (i + 1) * LD - LK / 2), LENS_T - 0.9].slice(0, 4)
+    : [0.4, 1.2, 2.0, 2.8];
   shot({
-    id: "lenses", t0: T_LENS, trans: "cut", t1: T_IMP,
-    // musical cues (shot-local seconds, read by score.js): each new lens
-    cues: LENSES.length ? LENSES.map((l, i) => (i === 0 ? 0.1 : ZO + i * LD - LK / 2)) : [0.1],
+    id: "improvements", t0: T_LENS, trans: "cut", t1: T_CITY,
+    cues: lensCues,
     render(t) {
       const cam = lensCam(t);
+      const lay = smooth(1 - t / (ZO * 0.7)); // Christchurch's layers fade as the camera pulls out
+      const base = [{ view: { ...cam } }];
+      if (lay > 0 && infra) base.push({ view: { ...cam, layers: chcLayers }, alpha: lay });
       if (!LENSES.length) {
         // regions: the plain map with the region names coming up as the camera settles
-        return [{ view: { ...cam, banners: false } }, { view: { ...cam, banners: false, labels: false }, alpha: 1 - smooth((t - 0.2) / ZO) }];
+        return [...base, { view: { ...cam, banners: false, labels: false }, alpha: 1 - smooth((t - 0.2) / ZO) }];
       }
-      if (t < ZO) {
-        return [
-          { view: { ...cam } },
-          { view: { ...cam, lens: LENSES[0].id, ...WIDE }, alpha: smooth((t - 0.1) / (ZO - 0.2)) },
-        ];
-      }
+      if (t < ZO) return [...base, { view: { ...cam, lens: LENSES[0].id, ...WIDE }, alpha: smooth((t - 0.1) / (ZO - 0.2)) }];
       const { i, k } = lensAt(t);
       const out = [{ view: { ...cam, lens: LENSES[i].id, ...WIDE } }];
       if (k > 0) out.push({ view: { ...cam, lens: LENSES[i + 1].id, ...WIDE }, alpha: k });
       return out;
     },
     overlay(ctx, t) {
-      vignette(ctx, W, H, 0.5 * smooth(t / ZO)); // carried on (fading) by the next shot
-      const whole = win(t, 0.55, LENS_T - 0.05, 0.4, 0.3);
+      vignette(ctx, W, H, 0.5 * smooth(t / ZO));
+      const whole = win(t, 0.6, LENS_T - 0.05, 0.4, 0.3);
       if (!LENSES.length) {
         const bnd = src.get("statsnz_boundaries");
         caption(ctx, W, H, {
@@ -232,7 +351,7 @@ export function buildStoryboard(stage, cfg = CONFIG) {
           title: `${nRegions} regions`,
           sub: "From Northland to Southland, with the Chatham Islands in an inset",
           source: bnd ? srcLabel(bnd) : "Stats NZ regional council boundaries",
-        }, whole, clamp01((t - 0.55) / 0.6));
+        }, whole, clamp01((t - 0.6) / 0.6));
         return;
       }
       const { i, k } = lensAt(t);
@@ -242,74 +361,13 @@ export function buildStoryboard(stage, cfg = CONFIG) {
       caption(ctx, W, H, {
         kicker: "Lenses",
         title: `${nLens} lenses`,
-        sub: "Colour the map by income, rent, qualifications, land cover…",
+        sub: "Colour the map by income, rent, degrees, native forest…",
         source: `${cur.name}: ${s ? srcLabel(s) : cur.source}`,
-      }, whole, clamp01((t - 0.55) / 0.6));
+      }, whole, clamp01((t - 0.6) / 0.6));
     },
   });
 
-  // 5. Tile improvements: dive from the whole map into the Bay of Plenty (Tauranga, the biggest port), then the
-  // layers come in one by one. A layer whose file is not built yet is left out; with none, the chips say what the
-  // urban-area data holds instead. ---------------------------------------------------------------------------------
-  const tga = F.city("Tauranga", 4);
-  const infra = data.infrastructure, def = data.defence, won = data.wonders;
-  const IMP_T = T_CITY - T_IMP, ZI = 1.0;
-  const layerStages = [];
-  if (infra) {
-    layerStages.push({ on: { roads: true, rail: true }, chip: { icon: "t-road", label: "State highways & rail", sub: stripParen(vintageOf(infra.vintage, "roads")) } });
-    layerStages.push({ on: { hubs: true }, chip: { icon: "d-harbor", label: `${(infra.ports || []).length} ports · ${(infra.airports || []).length} airports`, sub: "Ports by cargo tonnes, airports with scheduled flights" } });
-  }
-  if (def) layerStages.push({ on: { defence: true }, chip: { icon: "m-army", label: `${int((def.installations || []).length)} defence sites`, sub: stripParen(vintageOf(def.vintage, "sites")) } });
-  if (won) layerStages.push({ on: { wonders: true }, chip: { icon: "w-landmark", label: `${(won.wonders || []).length} wonders`, sub: "National parks, Great Walks, universities, landmarks" } });
-  if (!layerStages.length) {
-    const big = data.cities.filter((c) => c.population >= 1e5).length;
-    const urbanPop = data.cities.reduce((a, c) => a + (c.population || 0), 0);
-    layerStages.push(
-      { on: {}, chip: { icon: "pop", label: `${data.cities.length} urban areas`, sub: "Stats NZ functional urban areas, 2023 Census" } },
-      { on: {}, chip: { icon: "pop", label: `${big} with 100,000+ people`, sub: nation.population ? `${Math.round((urbanPop / nation.population) * 100)}% of New Zealanders live in one` : "" } },
-      ...(tga.gdp != null ? [{ on: {}, chip: { icon: "y-gold", label: `${tga.name}: ${approx(isEst(tga), moneyShort(tga.gdp))} GDP`, sub: `Apportioned from regional GDP, YE March ${tga.gdp_year ?? ""}` } }] : []),
-      { on: {}, chip: { icon: "d-government-plaza", label: `Capital: ${F.capital.name}`, sub: `${people(F.capital.population)} people` } },
-    );
-  }
-  const STAGES = layerStages.slice(0, 4).map((s, i) => ({ ...s, at: 1.05 + i * 0.7 }));
-  const layersAt = (n) => Object.assign({}, ...STAGES.slice(0, n).map((s) => s.on));
-  const bopA = { x: tga.x - 17, y: tga.y + 2, rpx: 40 };
-  const bopB = { x: tga.x - 14, y: tga.y - 2, rpx: 46 };
-  const lensV = { x: (lensB.x - lensA.x) / (LENS_T - ZO), y: (lensB.y - lensA.y) / (LENS_T - ZO) }; // the lens drift, km/s
-  const impCam = (t) => {
-    if (t >= ZI) return camAt(bopA, bopB, glide((t - ZI) / (IMP_T - ZI + 0.35)));
-    const c = camZoom(lensB, bopA, smooth(t / ZI)), d = t * (1 - smooth(t / ZI));
-    return { ...c, x: c.x + lensV.x * d, y: c.y + lensV.y * d };
-  };
-  shot({
-    id: "improvements", t0: T_IMP, trans: "cut", t1: T_CITY,
-    cues: STAGES.map((s) => s.at + 0.1), // each map layer appearing (score.js rings a bell)
-    render(t) {
-      const cam = impCam(t);
-      if (t < ZI) {
-        const out = [{ view: { ...cam } }];
-        if (lastLens) out.push({ view: { ...cam, lens: lastLens, ...WIDE }, alpha: 1 - smooth((t - 0.15) / (ZI - 0.3)) });
-        return out;
-      }
-      let n = 0;
-      while (n < STAGES.length && t >= STAGES[n].at + 0.45) n++;
-      const out = [{ view: { ...cam, layers: layersAt(n) } }];
-      if (n < STAGES.length && t > STAGES[n].at) out.push({ view: { ...cam, layers: layersAt(n + 1) }, alpha: smooth((t - STAGES[n].at) / 0.45) });
-      return out;
-    },
-    overlay(ctx, t) {
-      vignette(ctx, W, H, 0.5 * (1 - smooth(t / (ZI * 0.8))));
-      let y = 70;
-      for (const s of STAGES) {
-        const a = win(t, s.at, IMP_T - 0.1, 0.4, 0.3);
-        if (a > 0) chip(ctx, 80 - (1 - smooth((t - s.at) / 0.4)) * 40, y, s.chip, a, { size: 0.9 });
-        y += 86;
-      }
-    },
-  });
-
-  // 6. A city screen: fly south past the volcanic plateau to Wellington and open its City View. -----------------
-  const wlg = F.capital;
+  // 6. A city screen: dive from the whole map into Wellington and open its City View. ------------------------------
   const cv = stage.cityView(wlg.id);
   const bb = cv.model.bbox;
   const citz = data.citizens;
@@ -356,25 +414,20 @@ export function buildStoryboard(stage, cfg = CONFIG) {
     return { x: cx + (F.css.w / 2 - mapW / 2) / s, y: cy + 10 / s, rpx };
   };
   const wlgA = cityCam(fitRpx * 0.95), wlgB = cityCam(fitRpx * 1.07);
-  // the flight bows west (km at mid-way), over the central plateau and Ruapehu rather than the Hawke's Bay coast
-  const inland = (c, k) => ({ ...c, x: c.x - 45 * Math.sin(Math.PI * k) });
+  const lensEnd = lensCam(LENS_T);
   shot({
     id: "city", t0: T_CITY, trans: "cut", t1: T_TRADE,
     cues: [FLY - CITY_IN, 1.3], // the city screen opening, the panel coming up
     render(t) {
-      // after the flight the camera keeps pushing in, gathering speed into the cut
-      const cam = t < FLY ? inland(camFly(impCam(IMP_T), wlgA, smoother(t / FLY), 4), smoother(t / FLY)) : camAt(wlgA, wlgB, ((u) => 0.5 * u + 0.5 * u * u)(clamp01((t - FLY) / (CITY_T - FLY))));
+      // after the dive the camera keeps pushing in, gathering speed into the cut
+      const cam = t < FLY ? camZoom(lensEnd, wlgA, smoother(t / FLY)) : camAt(wlgA, wlgB, ((u) => 0.5 * u + 0.5 * u * u)(clamp01((t - FLY) / (CITY_T - FLY))));
       const on = smooth((t - (FLY - CITY_IN)) / CITY_IN);
       const cityAnimMs = Math.max(0, t - (FLY - CITY_IN)) * 1000;
       if (on >= 1) return [{ view: { ...cam, city: wlg.id, cityAnimMs } }];
-      // the Bay of Plenty layers (roads, ports, …) carry over the cut and fade during the climb
-      // (region names stay off during the climb: at mid-height they would fill the frame)
-      const out = [{ view: { ...cam, layers: layersAt(STAGES.length) } }];
-      const noNames = smooth(t / 0.35); // the region names fade out over the first frames (no pop at the cut)
-      if (noNames < 1) out.push({ view: { ...cam, labels: false, layers: layersAt(STAGES.length) }, alpha: noNames });
-      else out[0].view.labels = false;
-      const plain = smooth((t - 0.1) / 0.6);
-      if (plain > 0) out.push({ view: { ...cam, labels: false }, alpha: plain });
+      // the lens fades out over the first part of the dive; region names stay off (at mid-height they fill the frame)
+      const out = [{ view: { ...cam, labels: false } }];
+      const lensOn = lastLens ? 1 - smooth((t - 0.1) / 0.7) : 0;
+      if (lensOn > 0) out.push({ view: { ...cam, lens: lastLens, ...WIDE }, alpha: lensOn });
       if (on > 0) out.push({ view: { ...cam, city: wlg.id, cityAnimMs }, alpha: on });
       return out;
     },
@@ -384,7 +437,7 @@ export function buildStoryboard(stage, cfg = CONFIG) {
   });
 
   // 7. Trade routes: start on the #1 flow between regions, pull out to all of them. Without trade.json (built only
-  // when the freight study seed exists) the shot pulls out from Cook Strait over the regional economy instead. -------
+  // when the freight study seed exists) the shot pulls out over the regional economy instead. ------------------------
   const trade = data.trade;
   const TRADE_T = T_END - T_TRADE;
   const top = trade?.routes?.[0] || null;
@@ -417,7 +470,7 @@ export function buildStoryboard(stage, cfg = CONFIG) {
       ];
     },
     overlay(ctx, t, frame) {
-      const a = win(t, 0.45, TRADE_T - 0.05, 0.45, 0.3), p = clamp01((t - 0.45) / 0.6);
+      const a = win(t, 0.4, TRADE_T - 0.05, 0.4, 0.3), p = clamp01((t - 0.4) / 0.6);
       if (!trade || !top) {
         caption(ctx, W, H, {
           kicker: "Economy",
@@ -430,15 +483,15 @@ export function buildStoryboard(stage, cfg = CONFIG) {
       caravans(ctx, routes, frame.toScreen, t, smooth((t - 0.4) / 0.5), 1.3);
       routeGlow(ctx, topRt, frame.toScreen, t, win(t, 0.25, TRADE_T, 0.4, 0.4), 7);
       caption(ctx, W, H, {
-        kicker: "Trade routes",
+        kicker: "Freight",
         title: `${trade.routes.length} largest freight flows between regions`,
-        sub: `#1: ${za?.short || za?.name || top.a} ↔ ${zb?.short || zb?.name || top.b}${top.dist_km != null ? ` (${int(top.dist_km)} km)` : ""}, ${tk(top.tonnes_k)} a year`,
-        source: `Both directions summed · ${trade.vintage || "National Freight Demand Study"}`,
+        sub: `#1: ${za?.short || za?.name || top.a} ↔ ${zb?.short || zb?.name || top.b}${top.dist_km != null ? ` (${int(top.dist_km)} km)` : ""}, ${top.approx ? "≈" : ""}${tk(top.tonnes_k)} a year`,
+        source: `Both directions summed · ${stripParen(trade.vintage) || "National Freight Demand Study"}`,
       }, a, p);
     },
   });
 
-  // 8. End card: the camera keeps settling on the whole map as the trade arcs fade and the card comes up. ---------
+  // 8. End card: the camera keeps settling on the whole map as the freight arcs fade and the title comes up. ------
   shot({
     id: "end", t0: T_END, trans: "cut", t1: T_OUT,
     render(t) {
@@ -460,6 +513,7 @@ export function buildStoryboard(stage, cfg = CONFIG) {
   const duration = T_OUT;
   return { shots, duration, fps: FPS, frames: Math.round(duration * FPS), fade: FADE, cfg, facts: F, panel };
 }
+
 
 /** Shots visible at absolute time T, each with its transition progress `alpha` (0..1 over the incoming shot's fade).
  * A shot stays on screen until the next one is fully in (whatever its own t1 says), and everything under a fully

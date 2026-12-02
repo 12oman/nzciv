@@ -243,12 +243,17 @@ export function createMapLayer(app, { focusRect = () => null } = {}) {
       }
     }
 
-    const plaqueRects = plaques.map(([d, sx, sy, r, label]) => {
-      if (!label) return { x: sx - r, y: sy - r, w: 2 * r, h: 2 * r };
+    // A plaque whose caption would run into an earlier plaque (or its caption) keeps its icon and drops the caption.
+    const plaqueRects = [];
+    for (const q of plaques) {
+      const [d, sx, sy, r] = q;
+      const bare = { x: sx - r, y: sy - r, w: 2 * r, h: 2 * r };
+      if (!q[4]) { plaqueRects.push(bare); continue; }
       ctx.font = `600 ${Math.round(Math.min(11, Math.max(9, r * 0.32)))}px ${SANS}`;
       const tw = ctx.measureText(`${clip(d.short || "", 18)}${d.lq != null ? ` ×${d.lq.toFixed(1)}` : ""}`).width + 10;
-      return { x: Math.min(sx - r, sx - tw / 2), y: sy - r, w: Math.max(2 * r, tw), h: r * 0.98 + 7 + r };
-    });
+      const rect = { x: Math.min(sx - r, sx - tw / 2), y: sy - r, w: Math.max(2 * r, tw), h: r * 0.98 + 7 + r };
+      if (plaqueRects.some((o) => overlaps(o, rect))) { q[4] = false; plaqueRects.push(bare); } else plaqueRects.push(rect);
+    }
 
     // 1. Tile yields: [people ≈12K | land 41%] under each footprint hex (not the city's own hex: its banner). They
     //    give way to the plaques and to each other; only the most populous hexes get one (5 on phones, 12 on a
@@ -266,7 +271,8 @@ export function createMapLayer(app, { focusRect = () => null } = {}) {
         const W = pillWidth(ctx, t, full), h = full ? 16 : 13;
         if (!W) continue;
         const rect = { x: sx - W / 2 - 2, y: sy - h / 2 - 2, w: W + 4, h: h + 4 };
-        if (taken.some((o) => overlaps(o, rect)) || plaqueRects.some((o) => overlaps(o, rect))) continue;
+        if (taken.some((o) => overlaps(o, rect)) || plaqueRects.some((o) => overlaps(o, rect))
+          || (banner && overlaps(obstacles[0], rect))) continue;
         taken.push(rect);
         obstacles.push(rect);
         if (mine(rect)) pill(ctx, sx, sy, t, full);
@@ -289,8 +295,14 @@ export function createMapLayer(app, { focusRect = () => null } = {}) {
         if (!onScreen(sx, sy0, 160)) continue;
         const top = list[0];
         const isCity = cell === m.city.cell;
-        const name = clip(top.item.name || top.type?.name || "", Rpx >= 40 ? 26 : 16);
-        const val = Rpx >= 30 ? resourceValue(top.item, top.type, compact) : "";
+        // A long name drops its place suffix ("Kiwifruit orchards, Auckland" → "Kiwifruit orchards": the City View
+        // is already that place) and then its value, before the name itself is cut.
+        const lim = Rpx >= 40 ? 26 : 16;
+        let full = top.item.name || top.type?.name || "";
+        if (full.length > lim && full.includes(", ")) full = full.slice(0, full.indexOf(", "));
+        const fits = full.length <= lim;
+        const name = fits ? full : clip(full, lim + 10);
+        const val = Rpx >= 30 && fits ? resourceValue(top.item, top.type, compact) : "";
         const more = list.length > 1 ? ` +${list.length - 1}` : "";
         const W = siteLabelWidth(ctx, name, val, more), H = 17;
         const below = sy0 + Rpx * 0.56 + (pillH ? pillH / 2 + 2 : 0) + H / 2;

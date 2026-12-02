@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-NZ">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Trailer renderer — Aotearoa New Zealand atlas (dev)</title>
+  <title>Trailer renderer — nzciv (dev)</title>
   <meta name="robots" content="noindex">
   <link rel="icon" href="data:,">
   <style>
@@ -46,14 +46,15 @@
   <main>
     <canvas id="preview" width="1920" height="1080"></canvas>
     <div class="row">
-      <label>Scrub <input type="range" id="scrub" min="0" max="899" value="0" step="1"></label>
+      <label>Scrub <input type="range" id="scrub" min="0" max="1007" value="0" step="1"></label>
       <span id="time">0.00 s</span>
     </div>
     <div id="status">Loading data…</div>
-    <p class="note">Renders the 30-second announcement trailer frame by frame (1920×1080, 30 fps, H.264) with the app's own
+    <p class="note">Renders the 34-second nzciv trailer (home, Auckland, the Central Plateau, Wellington, Aoraki / Mount Cook,
+      Fiordland, Christchurch, a lens, Wellington's City View and the end card) frame by frame (1920×1080, 30 fps, H.264) with the app's own
       renderer and data, entirely in this tab (WebCodecs + a small MP4 writer, no installs). With Sound on, the score
       (<code>dev/trailer/score.js</code>, synthesised in code and timed to the storyboard) is mixed in as AAC. Rendering is not real time;
-      leave the tab open until it finishes. The title, tagline and URL are set at the top of <code>dev/trailer/storyboard.js</code>.
+      leave the tab open until it finishes. nzciv is a port of usaciv by Andrej Karpathy (MIT). The title, tagline and URL are set at the top of <code>dev/trailer/storyboard.js</code>.
       Map layers, lenses and City View sections whose data files are not built yet are left out of their shot.</p>
   </main>
   <script type="module" src="trailer/main.js"></script>

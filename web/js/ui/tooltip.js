@@ -25,9 +25,9 @@ export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
   }
   const o = raw.owner[i];
   if (o >= 0) {
-    // world.json v3: the territorial authority under the cell (`ta` → `tas`), then the region. (v2 worlds: county.)
-    const taIdx = (raw.ta || raw.county || [])[i];
-    const ta = taIdx >= 0 ? (raw.tas || raw.counties || [])[taIdx]?.name : null;
+    // The territorial authority under the cell (world.json `ta` → `tas`), then the region.
+    const taIdx = (raw.ta || [])[i];
+    const ta = taIdx >= 0 ? (raw.tas || [])[taIdx]?.name : null;
     lines.push(`${ta ? esc(ta) + ", " : ""}${esc(raw.regions[o]?.name ?? "")}`);
     if (lens) lines.push(`${glyph(lens, 13)} ${esc(lens.name)}: <b>${formatLensValue(lens, lens.values[i])}</b>`);
     // A Māori data lens shows its caveat in full wherever its values are shown (docs/DATA_CONTRACTS.md Global rules).

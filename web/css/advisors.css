@@ -254,6 +254,7 @@
   text-transform: uppercase; font-weight: 600; width: 100%; white-space: normal; hyphens: manual; overflow-wrap: normal;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
+.adv-thead .th button:disabled { cursor: default; }
 .adv-thead .th.r button { text-align: right; }
 .adv-thead .th.l button { text-align: left; }
 .adv-thead .th[aria-sort="ascending"] button, .adv-thead .th[aria-sort="descending"] button { color: var(--gold-bright); }

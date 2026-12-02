@@ -480,14 +480,14 @@ async function main() {
   }
 
   // Frame a km rectangle in the visible area, with extra css-px padding on each side. Returns the target scale.
-  function fitBounds(x0, y0, x1, y1, { padLeft = 24, padRight = 24, padTop = 24, padBottom = 24, maxScale = cam.maxScale, ms = 750 } = {}) {
+  function fitBounds(x0, y0, x1, y1, { padLeft = 24, padRight = 24, padTop = 24, padBottom = 24, maxScale = cam.maxScale, minScale = 0, ms = 750 } = {}) {
     hideTooltip();
     updateMinScale();
     const a = visibleArea();
     const ax0 = a.x0 + padLeft, ax1 = a.x1 - padRight, ay0 = a.y0 + padTop, ay1 = a.y1 - padBottom;
     const bw = Math.max(1e-6, x1 - x0), bh = Math.max(1e-6, y1 - y0);
     let s = Math.min(Math.max(20, ax1 - ax0) / bw, Math.max(20, ay1 - ay0) / bh);
-    s = cam.clampScale(Math.min(maxScale, s));
+    s = cam.clampScale(Math.max(minScale, Math.min(maxScale, s)));
     const vx = (ax0 + ax1) / 2, vy = (ay0 + ay1) / 2;
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     cam.flyTo(cx - (vx - cam.w / 2) / s, cy - (vy - cam.h / 2) / s, s, ms);

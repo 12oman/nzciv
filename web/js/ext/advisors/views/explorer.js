@@ -130,7 +130,13 @@ export async function mount(ctx) {
   const fmtF = (f, v) => fmtValue(f.format, v, f.unit);
   // Why an urban area's median is blank (DECISIONS D5.9): medians are never averaged, so an FUA shows its main urban
   // core's published median only when that core holds at least 60% of the FUA's people.
-  const blankTip = (r, k) => (st.level === "fuas" && (k === "median_income" || k === "median_rent") && !fin(val(r, k))
+  // A blank FUA median whose main urban area has its own (cities.json median_core): the cell shows that value marked
+  // with *, and the tooltip says whose median it is.
+  const coreOf = (r, k) => (st.level === "fuas" && (k === "median_income" || k === "median_rent") && !fin(val(r, k))
+    && fin(r.v.median_core?.[k]) ? r.v.median_core : null);
+  const blankTip = (r, k) => coreOf(r, k)
+    ? `* ${r.v.median_core.note || "The main urban area's own median, not the FUA's."} Not used for sorting or filters.`
+    : (st.level === "fuas" && (k === "median_income" || k === "median_rent") && !fin(val(r, k))
     ? "No published median for this urban area: its main urban core holds under 60% of its people (or Stats NZ published none), and medians are never averaged (DECISIONS D5.9). The Districts & cities level has the TA's own median."
     : null);
 
@@ -246,13 +252,16 @@ export async function mount(ctx) {
   function buildTable() {
     const lv = L();
     const keys = st.cols[st.level].filter((k) => lv.field(k));
-    const sortKey = keys.includes("population") ? "population" : keys[0] || "name";
+    // Māori data columns are never a sort order (no league tables of Māori data; Almanac, Lenses).
+    const sortable = (k) => !lv.field(k)?.maori_caveat;
+    const sortKey = keys.includes("population") ? "population" : keys.find(sortable) || "name";
     const maxOf = (k) => { const e = extent(lv.rows.map((r) => val(r, k))); return e ? Math.max(Math.abs(e[0]), Math.abs(e[1])) : 1; };
     const cols = [
       { key: "name", label: lv.field("name")?.label || "Name", align: "l", width: "minmax(92px,1.7fr)", value: (r) => r.name, html: (r) => `${esc(r.name)}${st.level !== "regions" && r.sub ? ` <span class="sub">${esc(r.sub)}</span>` : ""}` },
       ...keys.map((k) => {
         const f = lv.field(k);
-        const title = `${f.label}${f.unit ? ` (${f.unit})` : ""}. Click to sort.`;
+        const nosort = !sortable(k);
+        const title = `${f.label}${f.unit ? ` (${f.unit})` : ""}.${nosort ? " Māori data: not offered as a sort order." : " Click to sort."}`;
         // An estimate (label ending in ≈: apportioned GDP, roll-ups) keeps its ≈ in the short header and in every cell.
         const est = / ≈$/.test(f.label);
         const short0 = SHORT[k] || (k.startsWith("y_") ? esc(f.label.replace(/ workers$/, "")) : null);
@@ -260,8 +269,8 @@ export async function mount(ctx) {
         // The name column already carries the region as a suffix, so a region column goes first when space is short.
         const isRegion = k === "region" || k === "regions";
         return numeric(f)
-          ? { key: k, label: f.label, short, title, value: (r) => val(r, k), text: (r) => { const v = val(r, k); const t = fmtCell(f.format, v, f.unit); return est && fin(v) ? `≈${t}` : t; }, tip: (r) => blankTip(r, k) || fmtF(f, val(r, k)), bar: k === sortKey ? { max: maxOf(k), color: "rgba(154,123,201,.32)" } : null }
-          : { key: k, label: f.label, short, title, align: "l", width: isRegion ? "minmax(0,.55fr)" : "minmax(0,.8fr)", hideBelow: isRegion ? 480 : 0, value: (r) => val(r, k), text: (r) => val(r, k) ?? "–" };
+          ? { key: k, label: f.label, short, title, nosort, value: (r) => val(r, k), text: (r) => { const v = val(r, k); const c = coreOf(r, k); if (c) return `${fmtCell(f.format, c[k], f.unit)}*`; const t = fmtCell(f.format, v, f.unit); return est && fin(v) ? `≈${t}` : t; }, tip: (r) => blankTip(r, k) || fmtF(f, val(r, k)), bar: k === sortKey ? { max: maxOf(k), color: "rgba(154,123,201,.32)" } : null }
+          : { key: k, label: f.label, short, title, nosort, align: "l", width: isRegion ? "minmax(0,.55fr)" : "minmax(0,.8fr)", hideBelow: isRegion ? 480 : 0, value: (r) => val(r, k), text: (r) => val(r, k) ?? "–" };
       }),
     ];
     const maori = keys.map((k) => lv.field(k)).find((f) => f?.maori_caveat);
