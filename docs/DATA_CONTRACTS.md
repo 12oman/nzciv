@@ -21,7 +21,7 @@ lenses or browser port at M2); they are re-measured at M4 and in the browser M2 
 
 | R | land hexes | grid (cols × rows) | world.json raw / gzip | lenses.json raw / gzip | smallest region (Nelson) hexes | home Rpx 1440 × 900 / 390 × 844 | home frame (ms) |
 |---|---|---|---|---|---|---|---|
-| **5 km** | **4,081** | 140 × 225 (31,500 cells) | 1,181 kB / 125 kB | not built (M4) | 6 | not measured | not measured |
+| **5 km** | **4,081** | 140 × 225 (31,500 cells) | 1,181 kB / 125 kB | 3,631 kB / 116 kB (M4, 23 lenses, unit SA3) | 6 | not measured | not measured |
 | 6 km | 2,840 | 117 × 188 (21,996 cells) | 840 kB / 96 kB | not built (M4) | 3 | not measured | not measured |
 | 8 km | 1,589 | 88 × 141 (12,408 cells) | 496 kB / 65 kB | not built (M4) | 2 | not measured | not measured |
 
@@ -43,7 +43,7 @@ lake hexes, Nelson 6, and world.json is 1,181 kB raw / 126 kB gzip.
 |---|---|---|---|
 | state | **region**: the 16 regions of Stats NZ Regional Council 2025, plus the Chatham Islands as an unranked 17th map entry | `code` = REGC 2-digit (`"01"`…`"18"`, `"99"` for the Chathams); `abbr` = ISO 3166-2:NZ suffix (`AUK`, `BOP`, `CAN`, `CIT`, `GIS`, `HKB`, `MBH`, `MWT`, `NSN`, `NTL`, `OTA`, `STL`, `TAS`, `TKI`, `WGN`, `WKO`, `WTC`) | world.json `regions`, `owner`; regions.json |
 | county | **territorial authority (TA)**: 67, including the Chatham Islands Territory; Auckland is one TA (076) | `code` = TA 3-digit (`"001"`…`"076"`); Stats NZ's 999 (area outside TA) is not used | world.json `tas`, `ta`; tas.json |
-| (lens spreading unit: county) | **lens unit**: the unit lens values are spread from. **TBD (gate D6): SA3 (default), SA2 or TA** | the unit's Stats NZ code | `_world.unit_samples`; lenses.json `unit` |
+| (lens spreading unit: county) | **lens unit**: the unit lens values are spread from: **SA3 2026** (925 areas; gate D6, decided in M4, DECISIONS D6a) | the unit's Stats NZ code | `_world.unit_samples`; lenses.json `unit` (`"SA3"`) |
 | CBSA (metro/micro) | **functional urban area (FUA 2026)**: 55, in four classes | `id` = 4-digit FUA2026 code (`"1001"` Auckland … `"4024"`) | cities.json |
 | national capital (Washington) | **Wellington** (FUA `"1004"`) | | cities.json `capital` |
 | foreign land (Canada, Mexico) | none (`owner == -2` reserved, unused) | | world.json `owner` |
@@ -88,16 +88,28 @@ lake hexes, Nelson 6, and world.json is 1,181 kB raw / 126 kB gzip.
   | lenses.json | `maori_descent`, `te_reo` (both `maori_data: true`), `largest_religion` (its `maori_religions` category) |
   | tas.json | `maori_descent`, `te_reo`, `largest_religion` |
 
-  Each such lens has `"maori_data": true` and its `note` must contain this caveat (wording may be tightened in M6, but
-  it must keep the three points: aggregate published data, Māori data sovereignty with Te Kāhui Raraunga named, no
-  deficit framing):
+  Each such lens has `"maori_data": true` and a **`maori_caveat`** string: the caveat below, exactly as it also appears
+  inside the lens's `note` (wording may be tightened in M6, but it must keep the three points: aggregate published
+  data, Māori data sovereignty with Te Kāhui Raraunga named, no deficit framing). The matching tas.json `fields[]`
+  entries carry the same `maori_caveat`, also contained in their `description`. The browser renders `maori_caveat`
+  (legend box, tooltip, Explorer and advisor callouts) and removes that exact text from the note it prints beside it;
+  it never parses the note to find the caveat:
 
   > Māori data: aggregate counts published by Stats NZ from the 2023 Census. Māori data sovereignty applies; see
   > Te Kāhui Raraunga's Māori Data Governance model. Shown as a description of places, not of people or iwi.
 
-  `check` FAILs a `maori_data` lens whose `note` does not contain "Te Kāhui Raraunga". No other ethnicity lens exists
-  in v1. **Never** stored, mapped or drawn: iwi rohe, iwi affiliation, marae, wāhi tapu, wāhi tūpuna or Treaty
-  settlement areas. Source ids and Wikidata classes are grep-checked for them.
+  `check` FAILs a `maori_data` lens (or a tas.json Māori column) without a `maori_caveat` that names "Te Kāhui
+  Raraunga" and is contained in its `note` (`description`). Māori data lenses get their own **non-skin-tone** ramps,
+  different from each other (`te_reo` teal to green, `maori_descent` plum to lilac); no brown-to-peach ramp is used on
+  a people lens, and a people lens's emoji is never a plant or land glyph. A table that shows a Māori data column shows
+  the full caveat above it and does not number its rows as a ranking. No other ethnicity lens exists in v1.
+  **Never** stored, mapped or drawn: iwi rohe, iwi affiliation, marae, wāhi tapu, wāhi tūpuna, urupā, Treaty
+  settlement areas or iwi Māori partnership board (IMPB) areas. `pipeline/check.py` (`check_forbidden_geographies`)
+  FAILs when a source id, a sources.json `title` or `used_for` entry, an interim or web-data `feat_type`, or a
+  Wikidata class field (`wikidata_class`, `wikidata_classes`, `instance_of`, `p31`) matches `rohe`, `marae`,
+  `wāhi tapu`, `tūpuna`, `urupā`, `treaty settlement`, `iwi affiliation`, `iwi boundar…` or `IMPB` (macrons optional).
+  A publisher file cached unread in `data/raw` (the NZ Health Survey bundle also holds IMPB rows) is not ingested:
+  its source drops those rows in `process()` and no interim holds them (DECISIONS D6b).
 * **Estimates** are marked ≈ wherever they are shown. **Every lens** states its caveat (`note` is required). **Selections**
   (cities' positions, districts, wonders, routes, sites) follow rules that are published inside the data files as text.
 
@@ -111,11 +123,11 @@ lake hexes, Nelson 6, and world.json is 1,181 kB raw / 126 kB gzip.
   They run in dependency order (`world` → `cities` → `resources` → `regions`, `tas`, `lenses`, `disasters`, `citizens`,
   `districts`, `infrastructure` → `trade`, `defence` → `wonders` → `catalog`). Interims made by builders start with `_`.
   Helpers without `build()` (e.g. `yields.py`, `growth.py`) are fine. US builders not yet ported wait in `pipeline/build/_pending/`, which
-  discovery does not import; until M4/M5 `lenses.py` and `resources.py` are placeholders that write empty, valid
-  files. `catalog` cites only the sources some discovered builder `REQUIRES`.
+  discovery does not import; until M5 `resources.py` is a placeholder that writes an empty, valid file
+  (`lenses.py` and `tas.py` were ported in M4). `catalog` cites only the sources some discovered builder `REQUIRES`.
 * The **`_world` interim** (made by `world`) holds: `grid`, `projection` (`MapProjection` kwargs, insets included),
   `owner`, `ta`, `ta_samples` (7 TA indices per NZ land cell, `[]` for other cells; sample 0 = centre),
-  `unit` (the lens unit's name, `"sa3"` until gate D6 decides), `unit_samples` (7 lens-unit indices per NZ land cell,
+  `unit` (the lens unit's name, `"sa3"`: gate D6 chose SA3, DECISIONS D6a), `unit_samples` (7 lens-unit indices per NZ land cell,
   same points and order; `[]` elsewhere), `units` (the lens unit's codes, the list `unit_samples` index into; SA3 2026
   areas with geometry, sorted by code), `sa2_samples` (7 SA2 indices, same points, used for FUA footprints and for
   measuring gate D6), `sa2s` (the SA2 2026 codes `sa2_samples` index into), `regions` (code list, same order as
@@ -187,6 +199,80 @@ lake hexes, Nelson 6, and world.json is 1,181 kB raw / 126 kB gzip.
   Codes are zero-padded (RC 2, TALB 5, SA3 5, SA2 6, UR 4 digits). Two-variable sections use category
   `"<var1>|<var2>"`. Non-census series (`erp` by 30 June, `employee_count`, `businesses`, `life_expectancy`) keep every
   published period.
+* **Farm and health interims.** `statsnz_aps` (pipeline/sources/statsnz_aps.py) keeps the Agricultural Production
+  Statistics 2022 final (census year) values by region and TA, as published (perturbed for confidentiality; `S` → null),
+  plus the 2025 annual (survey) livestock by region. `nzhs_regional` (pipeline/sources/nzhs.py) keeps NZ Health Survey
+  adult age-standardised estimates by regional council with 95% CIs (fetched from a pinned Internet Archive copy when
+  health.govt.nz refuses; the manifest entry then carries `original_url` and `snapshot`). Never read: the release's
+  iwi Māori partnership board (IMPB) geography.
+
+  ```jsonc
+  // statsnz_aps
+  {"year": 2022, "release": "…", "url": "…", "basis": "agricultural census, year to June 2022; livestock at 30 June 2022",
+   "confidentiality": "In the 2022 tables confidentiality has been implemented using an input perturbation method …",
+   "confidentiality_note": "…", "symbols": {"S": "…"},
+   "measures": {"dairy": {"linecode": "lc7193", "description": "TOTAL dairy cattle", "unit": "head"},
+                "plantation": {"linecode": "lc6009", "unit": "ha", "note": "… undercounts corporate forests (≈)"}, "...": {}},
+                // dairy beef sheep deer pigs dairy_sheep dairy_goats (head); kiwifruit(+_green,_gold) vineyard apples
+                // avocados cherries potatoes onions vegetables_outdoor wheat_milling wheat_other barley maize_grain
+                // maize_silage plantation plantation_awaiting_restock grassland tussock horticultural_land
+                // grain_seed_fodder_land native_bush native_scrub total_land irrigated (ha)
+   "regions": {"01": {"name": "Northland Region", "values": {"dairy": 123, "sheep": null}, "suppressed": ["sheep"]},
+               "99": {"name": "Chatham Islands", "...": {}}},       // REGC codes; 99 = Chatham Islands
+   "tas": {"076": {"name": "Auckland", "values": {}}},               // 67 TA 2025 codes; names as APS publishes them
+   "islands": {"NI": {}, "SI": {}}, "nz": {"dairy": 5930033},        // published totals (values dicts)
+   "suppressed": {"regions": n, "tas": n, "by_measure": {}}, "checks": {"dairy": {"nz": …, "ta_sum_disclosed": …}},
+   "annual": {"release": "…Year to June 2025", "years": ["2024", "2025"], "unit": "head (published in thousands)",
+              "symbols": {"S": "…", "-": "nil or zero (0 here)"}, "notes": ["…"],
+              "regions": {"01": {"name": "Northland", "values": {"sheep": {"2024": 182000, "2025": 174000}}}},
+              "islands": {}, "nz": {"sheep": {}, "dairy": {}, "beef": {}, "deer": {}}} | null}
+
+  // nzhs_regional
+  {"release": "…", "citation": "…", "archived": true,
+   "urls": {"page": "…", "original": "https://www.health.govt.nz/…zip", "downloaded": "https://web.archive.org/…",
+            "snapshot": "20260416003548", "guide": "…"},
+   "population": "adults aged 15 years and over", "geography": "regional council (REGC; 16 regions) …",
+   "age_standardised": "WHO World Standard Population", "pooling": "…", "ci": "95% … [value, low, high]",
+   "quality": {"Suppress": "…", "Low Quality Flag": "…"}, "note": "…",
+   "periods": ["2011/12-2013/14", "…", "2022/23-2024/25"], "latest": "2022/23-2024/25",
+   "indicators": {"k10high": {"topic_file": "topic_mental_health.csv", "value_type": "Proportion", "scale": "0..1",
+                  "description": "Experienced high or very high levels of psychological distress …"}, "...": {}},
+                  // k10high k10 loneliness_mostly_always health_goodvgexc health_fairpoor life_as_whole
+                  // life_as_whole_hi_vhi life_as_whole_low fam_wellbeing_mean_exclu_no_fam
+                  // fam_wellbeing_7up_exclu_no_fam sufficient_sleep active adult_unmet_need_mh_care unmetneed_gp_costs
+   "regions": {"08": {"name": "Manawatū-Wanganui Region",
+                      "values": {"k10high": {"2022/23-2024/25": [0.183, 0.158, 0.21]}},   // [value, low, high]
+                      "flags": {"k10high/2011/12-2013/14": "Low Quality Flag"}}},      // only flagged values
+   "nz": {"name": "New Zealand", "values": {}}, "counts": {"kept": n, "suppressed": n, "low_quality": n}}
+  ```
+
+  Proportions are 0..1 as published (the `wellbeing` lens is `k10high`, latest period). A `Suppress`ed estimate is
+  `[null, null, null]`.
+* **GeoNet interims** (`pipeline/sources/geonet.py`). `geonet_quakes` keeps every FDSN event of preferred magnitude ≥ 4
+  since 2000-01-01 and ≥ 6 since 1900-01-01 in two boxes (lat −48…−34; lon 165…180 and −180…−175, the Chathams side),
+  all event types (builders filter, e.g. `type == "earthquake"`). FDSN `format=text` prints magnitudes rounded to one
+  decimal, so a "5.0" row may be a 4.95–4.999 event: the M ≥ 5 set is therefore fetched **server-side**
+  (`minmagnitude=5` since 2000-01-01, both boxes; the service filters on the unrounded preferred magnitude) and kept
+  as its own list, `m5`. Builders that count M ≥ 5 events use `m5`, never a `magnitude >= 5` test on the rounded
+  values. `geonet_volcanoes` keeps the current alert levels. Longitudes are in (−180, 180]; blanks are null.
+
+  ```jsonc
+  // geonet_quakes
+  {"as_of": "2026-12-02", "rule": "…",
+   "columns": ["id", "time", "lon", "lat", "depth_km", "magnitude", "mag_type", "type", "name"],  // time: UTC ISO
+   "boxes": [{"key": "nz", "min_lat": -48, "max_lat": -34, "min_lon": 165, "max_lon": 180}, {"key": "chathams", …}],
+   "events": {"min_magnitude": 4, "start": "2000-01-01", "rows": [["2016p858000", "2016-11-13T11:02:56", 173.022,
+              -42.693, 15.1, 7.8, "Mw(mB)", "earthquake", "15 km north-east of Culverden"]]},   // sorted by time
+   "m5":     {"min_magnitude": 5, "start": "2000-01-01", "rows": […]},   // server-side minmagnitude=5 (unrounded)
+   "large":  {"min_magnitude": 6, "start": "1900-01-01", "rows": […]},   // server-side minmagnitude=6
+   "summary": {"events": {"events": n, "by_band": {"4–4.9": n, "5–5.9": n, "6–6.9": n, "7+": n},
+                          "by_band_earthquake": {…}, "by_type": {"earthquake": n}, "by_year": {"2000": n}},
+               "large": {…, "largest": [{"id": …, "time": …, "magnitude": …, …}]}}}   // top 15 by magnitude
+  // geonet_volcanoes
+  {"as_of": "…", "levels": "0 no volcanic unrest … 5 major eruption",
+   "volcanoes": [{"id": "ruapehu", "title": "Ruapehu", "level": 1, "acc": "Green", "activity": "…", "hazards": "…",
+                  "lon": …, "lat": …}]}                                // titles as GeoNet publishes them; level 0 is real
+  ```
 
 ## world.json
 
@@ -525,7 +611,7 @@ Produced by `pipeline/build/lenses.py`.
 ```jsonc
 {
   "vintage": "2023 Census",
-  "unit": "SA3",                  // the lens unit: TBD (gate D6), one of "SA3" | "SA2" | "TA"
+  "unit": "SA3",                  // the lens unit (gate D6, DECISIONS D6a): "SA3"; "TA" | "SA2" only in trial builds
   "unit_rule": "…",               // how unit values are spread to hexes, quotable in the Almanac
   "groups": [{"id": "people", "name": "People"}, {"id": "prosperity", "name": "Prosperity"}, {"id": "knowledge", "name": "Knowledge"},
              {"id": "life", "name": "Daily life"}, {"id": "faith", "name": "Faith"}, {"id": "hazards", "name": "Hazards"},
@@ -533,11 +619,12 @@ Produced by `pipeline/build/lenses.py`.
   "lenses": [{
     "id": "density", "group": "people", "name": "Population", "icon": "l-people", "emoji": "👥",
     "unit": "people / km²", "format": "int|nzd|pct|float|years|category",   // pct values are 0..1 fractions
-    "scale": "log|linear", "domain": [1, 2000],   // 2nd-98th percentile of the hex values, computed at build time
+    "scale": "log|linear|sqrt", "domain": [1, 2000],   // 2nd-98th percentile of the hex values (or as the lens says)
     "ramp": ["#..", "..."], "higher_is": "good|bad|neutral",
     "source": "census23", "vintage": "2023 Census",   // per-lens vintage optional (defaults to the file's)
     "unit_level": "unit|TA|RC|hex",   // where the value comes from: the lens unit, TAs, regions, or the hex itself
     "maori_data": true,               // only on Māori data lenses (see Global rules)
+    "maori_caveat": "Māori data: …",  // only on Māori data lenses: the caveat text, also contained in `note`
     "description": "...",             // states the recipe and the spreading rule
     "values": [number|null],          // per cell; null on cells outside NZ land
     "note": "..."                     // required on every lens: the caveat the legend always shows
@@ -545,21 +632,45 @@ Produced by `pipeline/build/lenses.py`.
 }
 ```
 
-* **Spreading.** Each NZ land hex is sampled at 7 points (`_world.unit_samples`). A unit's population is spread over the
-  hexes in proportion to how many of all its sample points fall in each hex, so every unit's people are counted exactly
-  once; a unit that no sample hits is added in full to the hex holding its centroid (or the nearest land hex).
-  Density = people ÷ the hex's land area. Every other unit lens is the mean of the units in the hex, weighted by those
-  people; a median spread this way is a population-weighted mean of published medians (an approximation, and the
-  `description` says so). `unit_rule` and each lens's `description` state this, and the chosen unit, in words.
+* **Spreading** (`unit_rule`; gate D6 chose **SA3**, DECISIONS D6a). Census lenses read Stats NZ's published values
+  per lens unit (2023 Census place summaries, source `place_summaries`). Each NZ land hex is sampled at 7 points
+  (`_world.unit_samples`; `ta_samples`/`sa2_samples` for the trial units). A unit's usual residents are spread over the
+  hexes in proportion to how many of all its sample points fall in each hex, so every unit's people are counted
+  exactly once; a unit that no sample hits (450 of 925 SA3s: small urban ones) is added in full to the hex holding the
+  centroid of its largest polygon part (or the nearest land hex, if that is water). Then, per hex:
+  * density = the hex's people ÷ its land area (the share of its 7 samples inside a unit × the hex area);
+  * a **share** (`pct`) = the mean of the units' published percentages, weighted by the people each unit puts in the
+    hex; a **household** share (`homeownership`, `internet`, `no_vehicle`) is weighted by households instead: the
+    unit's published household count (`families_households` H, 2023) × the share of its people in the hex (people if
+    any unit in the hex lacks a household count);
+  * a **median** (`age`, `income`, `rent`) is **never averaged**: the hex shows the published median of its **majority
+    unit**, the unit with a published median that puts the most people in the hex (ties: more sample points). So
+    every median value in the file is a value Stats NZ published for one unit;
+  * `deprivation` and `largest_religion` sum the units' published counts (people by NZDep decile, people by
+    affiliation), each unit's counts scaled by the share of its people in the hex, and show the median decile / the
+    largest affiliation of that distribution.
+
+  `unit_rule` and each lens's `description` state this, and the chosen unit, in words. `unit_rule` also says that
+  2023 Census values for SA3 2023 areas are drawn on SA3 2026 polygons (same codes and names, minor boundary edits;
+  Inlets Southland District 62500 → 62501, so its 3 residents have no published row on the map). A median lens's note says a hex shows one area's median, so a mixed city hex
+  can hide neighbourhoods with very different medians. `NZCIV_LENS_UNIT=TA|SA3|SA2` rebuilds lenses at another unit
+  (trial only).
+* **`unit_level`** says where a lens value comes from: `unit` (the lens unit above), `TA` (`dairy_density`,
+  `sheep_density`), `RC` (`wellbeing`: every hex shows its region's value) or `hex` (land cover, `quakes`).
 * **Conservation**: the density lens's people sum to the census usually resident total within 0.5%
   (`CONSERVATION_TOLERANCE`).
 * **Nulls**: a lens's null share among land hexes stays under 5% (`LENS_NULL_WARN`), except where documented in the
   lens's `description` (e.g. `wellbeing` is regional; suppressed small units).
 * `format: "nzd"` replaces `usd`; `minutes` is gone (the census has no travel time). Weekly money says so in `unit`
   ("NZD per week").
+* **Scales and ramps.** `scale: "sqrt"` (new in M4-fix) maps `(√v − √d0) ÷ (√d1 − √d0)`; it is used for skewed
+  counts and shares whose mass sits near zero (`developed`, `quakes`, `dairy_density`, `sheep_density`). Every ramp's
+  first stop has CIE L* ≥ 20 (lifted off the navy basemap; `lenses.check` FAILs a darker floor), no ramp passes
+  through neutral grey (so it cannot be read as "no data"), and the browser draws null land hexes in a hatched cool
+  grey with a "no data" swatch in the legend whenever the lens has null land hexes.
 
 **Categorical lenses** (`"format": "category"`): each value is an integer index into `categories` (or null);
-`"categories": [{"id": "christian", "name": "Christian", "color": "#…", "description"?: "…"}]` (≥ 2), `ramp` = the
+`"categories": [{"id": "hindu", "name": "Hinduism", "color": "#…", "description"?: "…"}]` (≥ 2), `ramp` = the
 categories' colours in the same order, `"scale": "linear"`, `"domain": [0, n - 1]` (so the ramp stops land exactly on the
 colours). The legend shows swatches (click one to show only it) and tooltips show the category name. `check` enforces all
 of this.
@@ -575,26 +686,34 @@ of this.
 | `te_reo` | people | `pct` | people who can hold a conversation in te reo Māori ÷ total stated (`maori_data: true`) | the Māori data caveat; self-reported ability |
 | `income` | prosperity | `nzd`, NZD per year | published median household income per unit | before tax, annual; noise-protected median |
 | `rent` | prosperity | `nzd`, NZD per week | published median weekly rent per unit | census rents of all renting households, not market rents of new bonds (MBIE) |
-| `deprivation` | prosperity | `int` 1–10 or `category`: TBD (M4) | NZDep2023 decile (SA2 population-weighted, or SA1 aggregated: TBD (M4)) | ordinal deciles, area-level not individual, 10 = most deprived; describes areas, never people or iwi |
+| `deprivation` | prosperity | `int` 1–10, `domain: [1, 10]` | NZDep2023 decile of the hex's middle resident: the units' published counts of residents by the NZDep2023 decile of their SA1, taken in proportion, and the median decile of that distribution | ordinal deciles, area-level not individual, 10 = most deprived; describes areas, never people or iwi (`check` requires "ordinal" and "area" in the note) |
 | `homeownership` | prosperity | `pct` | owned + held in a family trust ÷ total stated tenure | household tenure |
 | `degree` | knowledge | `pct` | bachelor's degree or higher ÷ people 15+ who stated a qualification | |
 | `internet` | knowledge | `pct` | households with internet access ÷ stated | access of any kind, not speed |
 | `no_vehicle` | life | `pct` | households with no motor vehicle ÷ stated | |
 | `active_travel` | life | `pct` | walk/jog + bicycle + bus + train + ferry ÷ people who stated a main means of travel to work | census day; by usual residence |
-| `wellbeing` (optional) | life | `float` | NZ Health Survey K10 high/very high psychological distress, age-standardised, `unit_level: "RC"` | survey estimates with confidence intervals (≈); one value per region |
+| `wellbeing` (optional) | life | `pct` | NZ Health Survey K10 high/very high psychological distress (K10 ≥ 12), adults 15+, age-standardised, latest pooled period, `unit_level: "RC"`, source `nzhs_regional`; null on the Chathams (no estimate) | survey estimates with confidence intervals (≈); one value per region |
 | `religion` | faith | `pct` | any religious affiliation ÷ total stated | residents' self-reported affiliation |
-| `largest_religion` | faith | `category`: `christian`, `hindu`, `buddhist`, `islam`, `maori_religions`, `other` | the largest affiliation among the affiliated; null where none stated | Māori religions (Rātana, Ringatū …) are shown as Stats NZ classifies them; carries the Māori data caveat |
-| `quakes` | hazards | `int`, events | GeoNet M ≥ 5 events with an epicentre within 25 km of the hex centre since 2000-01-01, `unit_level: "hex"` | epicentres, not damage or shaking |
-| `forest`, `farmland`, `developed` | land | `pct` | LCDB shares (world.json `pct`), `unit_level: "hex"` | LCDB 2023 classes |
+| `largest_religion` | faith | `category`: `hindu`, `buddhist`, `islam`, `maori_religions`, `other` | the largest affiliation **other than Christian** (Christian is the largest affiliation on every hex and in every TA at SA3, so a "largest of all" lens drew one colour: DECISIONS D6b); null where no non-Christian affiliation is counted | Christian is the largest affiliation everywhere; Māori religions (Rātana, Ringatū …) are shown as Stats NZ classifies them; carries the Māori data caveat |
+| `quakes` | hazards | `int`, events, `scale: "sqrt"` | GeoNet events of type `earthquake`, preferred magnitude ≥ 5 as GeoNet's service selects it on the unrounded magnitude (the interim's `m5` list), since 2000-01-01 (UTC), both query boxes (mainland and Chathams), with an epicentre within 25 km (great circle) of the hex centre, any depth; `unit_level: "hex"`, source `geonet_quakes`; 0 = none (a real zero) | epicentres, not damage or shaking; a 0 is not low seismic hazard (Wellington sits on the Wellington Fault, near the Hikurangi margin) |
+| `forest`, `farmland`, `developed` | land | `pct` (`developed`: `scale: "sqrt"`) | LCDB shares (world.json `pct`), `unit_level: "hex"` | LCDB 2023 classes |
 | `indigenous_forest` | land | `pct` | LCDB 54 + 69 share, `unit_level: "hex"` | native bush, not exotic plantation |
-| `dairy_density`, `sheep_density` (M5) | land | `float`, head per km² of pasture | Agricultural Production Statistics 2022, by TA (`unit_level: "TA"`), spread over pasture hexes | 2022 values are perturbed for confidentiality; spread over pasture hexes |
+| `dairy_density`, `sheep_density` | land | `float`, ≈ head per km² of land, `scale: "sqrt"` | Agricultural Production Statistics 2022 total dairy cattle / total sheep by TA (`unit_level: "TA"`, source `statsnz_aps`), spread over the TA's hexes in proportion to their pasture (LCDB 40 + 41): TA total × the hex's share of the TA's pasture ÷ the land of the hex's sample points that fall in TAs with a value; hexes without pasture are 0 (≈); a hex whose samples are mostly in suppressed TAs is null | 2022 values are perturbed for confidentiality; spread over pasture hexes |
 
+* Census lenses (`density` … `largest_religion`, except `wellbeing`) have source `place_summaries` and
+  `unit_level: "unit"`; land lenses have source `lcdb` and `unit_level: "hex"`. A census `pct` lens's note mentions
+  random rounding. Medians of exactly 0 are a FAIL (missing is null).
 * Not in v1: `uninsured`, `veterans` (no NZ census question), `commute` minutes (no travel time in the census), any
-  other ethnicity lens.
+  other ethnicity lens. `check` FAILs a US lens id.
 * Icons fall back to the emoji until `web/js/icons.js` has them. Groups `faith` and `hazards` sit between `life` and
   `land`. New lenses are appended so existing lenses keep their array positions.
 * `lenses.py` defines `check(web_dir)` (presence, the NZ lens ids and their sources, a `note` on every lens, the Māori
-  data caveat, a short coverage summary).
+  data caveat, `unit`/`unit_rule`, deprivation deciles, religion categories, quake integers, a short coverage summary).
+  `pipeline.check` also FAILs a lens value on a water cell (`water != 0`) and checks the density lens's conservation
+  with the samples of the file's `unit`.
+* **Size**: 3.6 MB raw / 116 kB gzip at R 5 (23 lenses × 31,500 cells; 87% of the bytes are the `null`s of water
+  cells). Under the 5 MB per-file limit, over the 2.5 MB wish; a land-cells-only encoding would cut it to ≈ 0.5 MB raw
+  but changes the shape for the browser (M7 option, DECISIONS D6a).
 
 ## resources.json
 
@@ -669,20 +788,30 @@ One row per TA on the map (67, world.json `tas` order), **column-oriented**:
 `format` is one of the lens formats (`int`, `float`, `pct`, `nzd`, `years`) plus `text` and `km2`; as in lenses, `pct`
 values are **0..1 fractions**. Categorical columns (`largest_religion`) are `text` (the category id), not `category`.
 
-* Metrics are the **published TA values** (`place_summaries`, TALB rows; Auckland is TA 076) computed exactly as the
-  matching lenses (lens `age` → `median_age`, `rent` → weekly median rent). `land_km2` is Stats NZ `LAND_AREA_SQ_KM`;
+* Metrics come from the **published TA values** (`place_summaries`, TALB rows; Auckland is TA 076) computed exactly
+  as the matching lenses (lens `age` → `median_age`, `rent` → weekly median rent). A field read straight from one
+  published value (`population`, `income`, `rent`, `median_age`, `te_reo`, `maori_descent`, `homeownership`,
+  `internet`, `no_vehicle`) says "Stats NZ's published TA value"; a derived field (`deprivation`: the median decile of
+  the published counts; `overseas_born`, `degree`: sums of published percentages; `religion`: a ratio of published
+  percentages; `largest_religion`: the largest of the published counts) says "derived from Stats NZ's published TA
+  counts/percentages". Stats NZ publishes no TA NZDep decile. `land_km2` is Stats NZ `LAND_AREA_SQ_KM`;
   `density` = census usually resident population ÷ `land_km2` (people / km²).
 * `region` = the ISO abbr of the region holding the TA's largest land part; `regions` = every region the TA touches,
   largest land part first (format `text`, a list; a one-region TA has a one-item list).
 * Land shares (`forest`, `indigenous`, `crop`, `pasture`, `developed`, same groupings as world.json `pct`) are the mean of
   the hex shares over the TA's sample points (`_world.ta_samples`: a hex counts once per sample of the TA in it).
 * `fua` is the cities.json id of the FUA holding the largest share of the TA's population, or `null`.
-* `cell` (format `int`) is a representative NZ land cell: the one nearest the TA's centroid, in its own region where
-  possible, so a TA smaller than a hex can still be ringed and framed.
-* `te_reo`, `maori_descent` and `largest_religion` are Māori data (Global rules): their `fields[].description` carries
-  the caveat. `quakes` is the count of GeoNet M ≥ 5 epicentres since 2000 within the TA's land and 12 nmi sea (int,
-  0 = none, a real zero), from the same helper as the `quakes` lens and disasters.json. `deprivation` follows the lens's
-  format (TBD (M4)).
+* `cell` (format `int`) is a representative NZ land cell: the TA's own hex (world.json `ta`) nearest the centroid of
+  its largest polygon part (every TA owns at least one hex, DECISIONS D2b), so a TA smaller than a hex can still be
+  ringed and framed.
+* `te_reo`, `maori_descent` and `largest_religion` are Māori data (Global rules): their `fields[]` entry carries
+  `maori_caveat`, also contained in its `description`. `largest_religion` is the largest affiliation other than
+  Christian, as in the lens. `quakes` is the count of GeoNet M ≥ 5 epicentres (type `earthquake`) since 2000 inside the TA's full
+  Stats NZ polygon, i.e. its land and sea to 12 nmi (int, 0 = none, a real zero), from the same helper
+  (`lenses.quake_events`, `quakes_per_ta`) as the `quakes` lens and disasters.json. `deprivation` is the TA's median
+  NZDep2023 decile (`int` 1–10, same rule as the lens over the TA's published counts).
+* `tas.py` defines `check(web_dir)`: columns and fields, rows in world.json `tas` order, region abbrs, land cells,
+  pct fractions, deciles, religion ids, quake integers, the Māori data caveat in the three Māori columns.
 * A column whose source interim is missing is all null. `null` always means no data.
 
 ## Optional map-layer files
@@ -1213,7 +1342,9 @@ districts.json, defence.json `cities`, trade.json zones and infrastructure.json 
 **Lenses.** Legend ticks print numbers only (plus short units: %, $, /km²); a longer `unit` is printed once under the
 ticks, so keep `unit` a plain phrase ("NZD per week", "head per km² of pasture"), not part of the number. `lens.note` is
 shown in the legend (every lens has one); `format: "category"` lenses get a swatch legend (see lenses.json). A
-`maori_data` lens shows its caveat in full wherever it is shown.
+`maori_data` lens shows its caveat in full wherever it is shown (`maori_caveat`). Null land hexes are drawn hatched
+grey with a "no data" legend swatch; a browser-built advisor lens defined only on urban areas sets `nulls: "outside"`,
+and its other hexes are plain grey (out of scope, not missing).
 
 ## Changes from v2 (usaciv), in brief
 

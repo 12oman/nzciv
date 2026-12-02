@@ -38,9 +38,9 @@ async function loadJSON(name, optional = false) {
 const EAGER_DATA = ["infrastructure", "defence", "wonders", "trade"];
 // TEMPORARY (port): optional files whose NZ builders do not exist yet (their US builders wait in
 // pipeline/build/_pending/). loadData() answers null for them without a request, so the app does not log a 404 for
-// each. Remove a name when its builder lands: tas (M4); citizens, districts, disasters, infrastructure, defence,
-// wonders, trade (M5). As of M3 web/data holds world, cities, regions, nation, lenses, resources, sources.
-const PORT_PENDING = new Set(["tas", "citizens", "districts", "disasters", "infrastructure", "defence", "wonders", "trade"]);
+// each. Remove a name when its builder lands: citizens, districts, disasters, infrastructure, defence, wonders, trade
+// (M5). As of M4 web/data holds world, cities, regions, nation, lenses, tas, resources, sources.
+const PORT_PENDING = new Set(["citizens", "districts", "disasters", "infrastructure", "defence", "wonders", "trade"]);
 // usaciv file names that nzciv never builds (states → regions, counties → tas, military → defence): null, no request.
 const RETIRED_DATA = new Set(["states", "counties", "military"]);
 const DATA_NAME = /^[a-z0-9_-]+$/;

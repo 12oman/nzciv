@@ -5,7 +5,8 @@ The US resources summary and county fields are tested from build/_pending until 
 import unittest
 
 from pipeline.build import cities, regions
-from pipeline.build._pending import counties, resources
+from pipeline.build import tas
+from pipeline.build._pending import resources
 from pipeline.build.yields import GDP_LINES
 from pipeline.core.hexgrid import HexGrid
 
@@ -197,17 +198,19 @@ class ResourceSummaryTest(unittest.TestCase):
         self.assertTrue(s["note"])
 
 
-class CountyFieldsTest(unittest.TestCase):
-    """The US builder (build/_pending/counties.py; tas.py replaces it in M4)."""
+class TaFieldsTest(unittest.TestCase):
+    """The Explorer's TA table (build/tas.py, which replaced the US counties builder in M4)."""
 
     def test_fields_cover_requested_metrics(self):
-        keys = [f["key"] for f in counties.fields()]
-        for k in ("geoid", "name", "state", "population", "land_km2", "density", "bachelors", "median_age", "poverty",
-                  "broadband", "commute", "foreign_born", "homeownership", "uninsured", "income", "home_value",
-                  "forest", "crop", "pasture", "developed", "cbsa"):
+        keys = [f["key"] for f in tas.fields()]
+        self.assertEqual(keys, tas.COLUMNS)
+        for k in ("code", "name", "region", "regions", "population", "land_km2", "density", "degree", "median_age",
+                  "deprivation", "internet", "no_vehicle", "overseas_born", "homeownership", "te_reo", "maori_descent",
+                  "income", "rent", "forest", "indigenous", "crop", "pasture", "developed", "fua", "quakes"):
             self.assertIn(k, keys)
         self.assertEqual(len(keys), len(set(keys)))
-        self.assertTrue(all("hex" not in f["description"].lower() or f["key"] in counties.LAND or f["key"] == "cell" for f in counties.fields()))
+        self.assertTrue(all("hex" not in f["description"].lower() or f["key"] in tas.LAND or f["key"] == "cell"
+                            for f in tas.fields()))
 
 
 if __name__ == "__main__":

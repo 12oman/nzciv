@@ -69,7 +69,8 @@ export function buildData(app) {
   const yrs = (nation.growth_years || nat.growth_years || []).join("–");
 
   // --- fields ---------------------------------------------------------------------------------------------------
-  const F = (key, label, format, o = {}) => ({ key, label, format, unit: o.unit || null, higher_is: o.higher_is || "neutral", source: o.source || "", description: o.description || "", lens: o.lens || null, group: o.group || "Economy", derived: !!o.derived });
+  // maori_caveat: a Māori data field's caveat (tas.json fields, DATA_CONTRACTS Global rules), shown in full wherever it is.
+  const F = (key, label, format, o = {}) => ({ key, label, format, unit: o.unit || null, higher_is: o.higher_is || "neutral", source: o.source || "", description: o.description || "", lens: o.lens || null, group: o.group || "Economy", derived: !!o.derived, ...(o.maori_caveat ? { maori_caveat: o.maori_caveat } : {}) });
   // level: "regions" (published Stats NZ rows) | "fuas" (sums of SA2/SA1 counts; GDP apportioned)
   const econFields = (level) => {
     const fua = level === "fuas";
@@ -97,7 +98,7 @@ export function buildData(app) {
     const f = tas.fields.find((x) => x.key === k);
     if (!f) return null;
     return F(k, `${f.label} ≈`, f.format, {
-      unit: f.unit, higher_is: f.higher_is, source: f.source || "census23", group: groupOf(k), lens: TA_LENS[k], derived: true,
+      unit: f.unit, higher_is: f.higher_is, source: f.source || "census23", group: groupOf(k), lens: TA_LENS[k], derived: true, maori_caveat: f.maori_caveat,
       description: `${f.description || ""} Rolled up from territorial authorities as a population-weighted mean (an approximation, not the region's own figure; a TA that spans regions counts in the region holding most of its land) (${taVintage}).`,
     });
   }), F("density", "Density ≈", "float", { unit: "people / km²", source: "place_summaries", group: "People", lens: "density", derived: true, description: `Residents ÷ land area, summed over the territorial authorities whose largest land part is in the region (${taVintage}).` }),
@@ -240,7 +241,7 @@ export function buildData(app) {
     const cellsOfRow = (r) => taCells.get(r.ref) || (Number.isInteger(r.v.cell) ? [r.v.cell] : []);
     const skip = new Set(["fua", "code", "cell"]);
     const fields = tas.fields.filter((f) => !skip.has(f.key)).map((f) => ({
-      ...F(f.key, f.key === "name" ? "Territorial authority" : f.label, f.format, { unit: f.unit, higher_is: f.higher_is, source: f.source, description: f.description, lens: TA_LENS[f.key], group: groupOf(f.key) }),
+      ...F(f.key, f.key === "name" ? "Territorial authority" : f.label, f.format, { unit: f.unit, higher_is: f.higher_is, source: f.source, description: f.description, lens: TA_LENS[f.key], group: groupOf(f.key), maori_caveat: f.maori_caveat }),
     }));
     fields.splice(Math.min(2, fields.length), 0, F("urban", "Urban area", "text", { group: "Name", description: "The functional urban area holding the largest share of the TA's people, if any." }));
     tas_ = makeLevel({

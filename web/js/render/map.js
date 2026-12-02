@@ -162,6 +162,7 @@ export function drawStatic(ctx, vp, w, opts) {
   // 2. Land tiles.
   upTo(Z.LAND);
   for (const i of cells) if (!w.water[i]) tile(i);
+  if (w.nodata) drawNoDataHatch(ctx, w, cells, s);
   lap("land");
   if (w.dim) drawBandEdge(ctx, w, r0, r1, c0, c1, s);
 
@@ -226,6 +227,36 @@ export function drawStatic(ctx, vp, w, opts) {
   lap("labels");
   upTo(Infinity);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+// Lens cells with no value (world.js applyLens → w.nodata): a light diagonal hatch over the no-data grey, so a
+// missing value never reads as a low one (DATA_CONTRACTS lenses.json "Scales and ramps").
+function drawNoDataHatch(ctx, w, cells, s) {
+  const { grid } = w;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  ctx.save();
+  ctx.beginPath();
+  for (const i of cells) {
+    if (!w.nodata[i] || w.water[i]) continue;
+    const x = grid.cx(i), y = grid.cy(i);
+    ctx.moveTo(x + grid.corners[0][0], y + grid.corners[0][1]);
+    for (let k = 1; k < 6; k++) ctx.lineTo(x + grid.corners[k][0], y + grid.corners[k][1]);
+    ctx.closePath();
+    x0 = Math.min(x0, x - grid.R); x1 = Math.max(x1, x + grid.R);
+    y0 = Math.min(y0, y - grid.R); y1 = Math.max(y1, y + grid.R);
+  }
+  if (x0 === Infinity) return ctx.restore();
+  ctx.clip();
+  const gap = 6 / s; // 6 screen px between hatch lines at any zoom
+  ctx.beginPath();
+  for (let d = x0 - (y1 - y0); d <= x1; d += gap) {
+    ctx.moveTo(d, y1);
+    ctx.lineTo(d + (y1 - y0), y0);
+  }
+  ctx.strokeStyle = "rgba(214,220,230,0.55)";
+  ctx.lineWidth = 1.1 / s;
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawCityTiles(ctx, w, Rpx, s, lod, selectedCity, vp) {

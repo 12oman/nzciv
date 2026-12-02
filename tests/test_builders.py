@@ -37,7 +37,7 @@ class RealRegistryTest(unittest.TestCase):
         self.assertIn("catalog", BUILDERS)
         self.assertNotIn("yields", BUILDERS, "helpers without build() are not builders")
         self.assertNotIn("growth", BUILDERS)
-        for name in ("cities", "regions", "lenses", "resources"):  # M3 (lenses/resources: placeholders until M4/M5)
+        for name in ("cities", "regions", "lenses", "tas", "resources"):  # M3, M4 (resources: placeholder until M5)
             self.assertIn(name, BUILDERS)
         for name in ("states", "counties", "_pending", "citizens", "districts", "military", "wonders"):
             self.assertNotIn(name, BUILDERS, "US builders wait in build/_pending, which is not discovered")

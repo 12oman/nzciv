@@ -37,8 +37,9 @@ from .core.paths import INTERIM, WEB_DATA
 CONSERVATION_TOLERANCE = 0.005
 LENS_NULL_WARN = 0.05  # share of NZ land cells with a null lens value
 
-# M3 made cities, regions and nation required. lenses.json and resources.json are placeholders until M4/M5 (they must
-# still validate when present); tas.json lands in M4. A missing optional file is a NOTE.
+# M3 made cities, regions and nation required. lenses.json (M4) is checked here and by pipeline/build/lenses.py check();
+# tas.json (M4) by pipeline/build/tas.py check(); resources.json is a placeholder until M5. A missing optional file is
+# a NOTE.
 REQUIRED = ["world.json", "cities.json", "regions.json", "nation.json"]
 OPTIONAL = ["lenses.json", "sources.json", "resources.json"]
 
@@ -59,7 +60,18 @@ INSET_REGION = {"chathams": "CIT"}  # inset id → the region abbr it holds
 INSET_BUFFER_HEXES = 3
 YIELD_KEYS = ["food", "production", "gold", "science", "culture"]
 LENS_FORMATS = {"int", "nzd", "pct", "float", "years", "category"}
-LENS_SCALES = {"log", "linear"}
+LENS_UNITS = {"TA": "ta_samples", "SA3": "unit_samples", "SA2": "sa2_samples"}  # lenses.json unit → _world samples
+LENS_UNIT_LEVELS = {"unit", "TA", "RC", "hex"}
+MAORI_CAVEAT = "Te Kāhui Raraunga"  # a maori_data lens's note must name it (DATA_CONTRACTS Global rules)
+NO_ZERO_FORMATS = {"nzd", "years"}  # a median income, rent or age of exactly 0 is a stand-in for "suppressed"
+LENS_SCALES = {"log", "linear", "sqrt"}
+# DATA_CONTRACTS Global rules (Māori data): never stored, mapped or drawn. Matched against source ids, sources.json
+# titles and used_for entries, and every feat_type / Wikidata class field of the interims and web data files.
+FORBIDDEN_GEOGRAPHY = re.compile(
+    r"\brohe\b|\bmarae\b|w[āa]hi\s+tapu|w[āa]hi\s+t[ūu]puna|\bt[ūu]puna\b|\burup[āa]\b|treaty\s+settlement"
+    r"|iwi\s+affiliation|iwi\s+boundar|iwi\s+rohe|\bIMPB\b|iwi\s+m[āa]ori\s+partnership", re.I)
+FORBIDDEN_KEYS = {"feat_type", "wikidata_class", "wikidata_classes", "instance_of", "p31"}
+FORBIDDEN_SCAN_MAX_BYTES = 12_000_000  # interims larger than this are numeric grids (etopo, place summaries, …)
 HIGHER_IS = {"good", "bad", "neutral"}
 RESOURCE_CATEGORIES = {"energy", "mineral", "agri"}
 COLOR = re.compile(r"^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?([0-9a-fA-F]{2})?$")
@@ -405,6 +417,7 @@ def check_world(r: Report, w) -> dict | None:
     return {
         "n": n, "grid": g, "owner": owner if owner_ok else None, "regions": regions, "tas": tas,
         "width": w.get("width"), "height": w.get("height"), "rivers": rivers,
+        "water": water if isinstance(water, list) and len(water) == n else None,
     }
 
 
@@ -813,14 +826,21 @@ def check_lenses(r: Report, doc, ctx: dict | None, source_ids: set | None) -> No
         if lens["format"] not in LENS_FORMATS or lens["scale"] not in LENS_SCALES or lens["higher_is"] not in HIGHER_IS:
             r.fail(f"{what}: format/scale/higher_is must be one of {sorted(LENS_FORMATS)}/{sorted(LENS_SCALES)}/{sorted(HIGHER_IS)}")
         d = lens["domain"]
-        if not (isinstance(d, list) and len(d) == 2 and all(is_num(v) for v in d) and d[0] < d[1]) or (lens["scale"] == "log" and d[0] <= 0):
-            r.fail(f"{what}: domain must be [lo, hi] with lo < hi (lo > 0 for log): {d!r}")
+        if not (isinstance(d, list) and len(d) == 2 and all(is_num(v) for v in d) and d[0] < d[1]) \
+                or (lens["scale"] == "log" and d[0] <= 0) or (lens["scale"] == "sqrt" and d[0] < 0):
+            r.fail(f"{what}: domain must be [lo, hi] with lo < hi (lo > 0 for log, lo ≥ 0 for sqrt): {d!r}")
         if not (isinstance(lens["ramp"], list) and len(lens["ramp"]) >= 2 and all(COLOR.match(str(c)) for c in lens["ramp"])):
             r.fail(f"{what}: ramp must be ≥2 #hex colours")
         if source_ids is not None and lens["source"] not in source_ids:
             r.warn(f"{what}: source {lens['source']!r} is not in sources.json")
-        if "note" in lens and not (lens["note"] is None or isinstance(lens["note"], str)):
-            r.fail(f"{what}: note must be a string or null")
+        if not isinstance(lens.get("note"), str) or not lens["note"].strip():
+            r.fail(f"{what}: note (the legend caveat) is required on every lens")
+        if lens.get("maori_data") and MAORI_CAVEAT not in (lens.get("note") or ""):
+            r.fail(f"{what}: a maori_data lens's note must carry the Māori data caveat naming {MAORI_CAVEAT}")
+        if "maori_data" in lens and lens["maori_data"] is not True:
+            r.fail(f"{what}: maori_data is only written as true")
+        if "unit_level" in lens and lens["unit_level"] not in LENS_UNIT_LEVELS:
+            r.fail(f"{what}: unit_level must be one of {sorted(LENS_UNIT_LEVELS)}")
         if lens["format"] == "category":
             _check_categories(r, what, lens)
         elif "categories" in lens:
@@ -838,14 +858,29 @@ def check_lenses(r: Report, doc, ctx: dict | None, source_ids: set | None) -> No
             off = [i for i, v in enumerate(vals) if v is not None and ctx["owner"][i] < 0]
             if off:
                 r.fail(f"{what}: {len(off)} values on cells that are not NZ land (must be null)")
+        water = ctx.get("water")
+        if isinstance(water, list) and len(water) == len(vals):
+            wet = [i for i, v in enumerate(vals) if v is not None and water[i] != 0]
+            if wet:
+                r.fail(f"{what}: {len(wet)} values on water cells (ocean, coast or lake must be null; cells {_sample(wet)})")
+        if lens["format"] in NO_ZERO_FORMATS:
+            zeros = [i for i, v in enumerate(vals) if v == 0]
+            if zeros:
+                r.fail(f"{what}: {len(zeros)} values of exactly 0 for a {lens['format']} median (missing must be null)")
         if lens["format"] == "pct" and any(is_num(v) and not -1e-9 <= v <= 1 + 1e-9 for v in vals):
             r.fail(f"{what}: format pct but some values are outside 0..1 (pct lenses are fractions)")
         if lens["format"] == "category":
             n = len(lens["categories"]) if isinstance(lens.get("categories"), list) else 0
             if any(is_num(v) and not (is_int(v) and 0 <= v < n) for v in vals):
                 r.fail(f"{what}: category values must be integer indices into categories (0..{n - 1}) or null")
+    if doc["lenses"]:
+        if doc.get("unit") not in LENS_UNITS:
+            r.fail(f"lenses.json: unit must be one of {sorted(LENS_UNITS)} (gate D6), got {doc.get('unit')!r}")
+        if not isinstance(doc.get("unit_rule"), str) or not doc["unit_rule"].strip():
+            r.fail("lenses.json: unit_rule (the spreading rule, in words) is required")
     if r.count("FAIL") == fails_before:
-        r.ok(f"lenses.json: {len(doc['lenses'])} lenses in {len(groups)} groups ({doc['vintage']})")
+        r.ok(f"lenses.json: {len(doc['lenses'])} lenses in {len(groups)} groups ({doc['vintage']}"
+             + (f", unit {doc.get('unit')}" if doc["lenses"] else "") + ")")
 
 
 def _check_categories(r: Report, what: str, lens: dict) -> None:
@@ -972,6 +1007,67 @@ def check_sources(r: Report, doc) -> set | None:
     if r.count("FAIL") == fails_before:
         r.ok(f"sources.json: {len(doc)} sources, {sum(len(s['files']) for s in doc if isinstance(s, dict))} files")
     return ids
+
+
+def forbidden_hits(obj, path: str = "") -> list[tuple[str, str]]:
+    """[(path, value)] of every FORBIDDEN_KEYS field (at any depth) whose string value(s) match FORBIDDEN_GEOGRAPHY."""
+    out = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            p = f"{path}.{k}" if path else str(k)
+            if str(k).lower() in FORBIDDEN_KEYS:
+                for x in (v if isinstance(v, list) else [v]):
+                    if isinstance(x, str) and FORBIDDEN_GEOGRAPHY.search(x):
+                        out.append((p, x))
+            elif isinstance(v, (dict, list)):
+                out.extend(forbidden_hits(v, p))
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            if isinstance(v, (dict, list)):
+                out.extend(forbidden_hits(v, f"{path}[{i}]"))
+    return out
+
+
+def check_forbidden_geographies(r: Report, sources_doc, web_dir: Path, interim_dir: Path,
+                                registry_ids: list[str] | None = None) -> None:
+    """No iwi rohe, marae, wāhi tapu, urupā, Treaty settlement or IMPB data (DATA_CONTRACTS Global rules, Māori data):
+    source ids, sources.json titles and used_for, and feat_type / Wikidata class fields of interims and web data."""
+    fails_before = r.count("FAIL")
+    if registry_ids is None:
+        try:
+            from .sources import SOURCES
+            registry_ids = [s.id for s in SOURCES]
+        except Exception as e:  # pragma: no cover - a broken source module is reported elsewhere
+            r.warn(f"Māori data geographies: could not list the source registry ({e})")
+            registry_ids = []
+    words = lambda t: re.sub(r"[_\-./]+", " ", t)  # "iwi_rohe" → "iwi rohe", so \b matches inside ids
+    for sid in registry_ids:
+        if FORBIDDEN_GEOGRAPHY.search(words(sid)):
+            r.fail(f"Māori data geographies: source id {sid!r} names a geography that is never ingested")
+    for s in sources_doc if isinstance(sources_doc, list) else []:
+        if not isinstance(s, dict):
+            continue
+        texts = [("id", s.get("id")), ("title", s.get("title"))] + [("used_for", u) for u in s.get("used_for") or []]
+        for k, v in texts:
+            if isinstance(v, str) and FORBIDDEN_GEOGRAPHY.search(words(v)):
+                r.fail(f"Māori data geographies: sources.json {s.get('id')} {k} {v!r}")
+    scanned = 0
+    for d in (interim_dir, web_dir):
+        for p in sorted(Path(d).glob("*.json")) if Path(d).exists() else []:
+            if p.stat().st_size > FORBIDDEN_SCAN_MAX_BYTES:
+                continue
+            try:
+                doc = json.loads(p.read_text())
+            except ValueError:
+                continue
+            scanned += 1
+            hits = forbidden_hits(doc)
+            if hits:
+                r.fail(f"Māori data geographies: {p.name} has {len(hits)} forbidden feature/class values "
+                       f"(e.g. {hits[0][0]} = {hits[0][1]!r})")
+    if r.count("FAIL") == fails_before:
+        r.ok(f"Māori data geographies: no iwi rohe, marae, wāhi tapu, urupā, Treaty settlement or IMPB data in "
+             f"{len(registry_ids)} source ids, sources.json, or the feature/class fields of {scanned} data files")
 
 
 # ---------------------------------------------------------------- data quality
@@ -1215,6 +1311,7 @@ def run(web_dir: Path = WEB_DATA, interim_dir: Path = INTERIM, quiet: bool = Fal
     if docs["resources.json"] is not None:
         check_resources(r, docs["resources.json"], ctx, source_ids, city_ids)
     check_growth(r, docs)
+    check_forbidden_geographies(r, docs["sources.json"], web_dir, interim_dir)
 
     r.section("data quality")
     if ctx is None:
@@ -1223,7 +1320,11 @@ def run(web_dir: Path = WEB_DATA, interim_dir: Path = INTERIM, quiet: bool = Fal
         return r
     wi = _interim(interim_dir, "_world")
     world_interim = wi.get("data") if wi else None
-    samples = world_interim.get("unit_samples") if world_interim else None
+    samples = None
+    if world_interim and isinstance(docs["lenses.json"], dict):
+        # The density lens's land share comes from the samples of the unit it was spread from (gate D6).
+        samples = world_interim.get(LENS_UNITS.get(docs["lenses.json"].get("unit"), "unit_samples")) \
+            or world_interim.get("unit_samples")
     if isinstance(docs["lenses.json"], dict):
         quality_density(r, ctx, docs["lenses.json"], samples, census_total(_interim(interim_dir, "census23")))
         quality_lens_nulls(r, ctx, docs["lenses.json"])

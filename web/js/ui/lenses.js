@@ -1,7 +1,7 @@
 // Lens dock: a quick row (Terrain + the 3 most recent lenses), a grouped lens picker, and a rich legend with a
 // histogram of hex values whose ramp can be hovered or dragged to highlight a band of values on the map.
 import { compact, esc } from "../format.js";
-import { lensScale } from "../world.js";
+import { lensScale, NO_DATA_CSS } from "../world.js";
 import { rampColor, parseHex } from "../color.js";
 import { icon, glyph } from "./icon.js";
 
@@ -12,41 +12,116 @@ export { glyph };
 const intish = (v) =>
   Number.isInteger(v) || Math.abs(v) >= 10 ? compact(v) : Math.abs(v) < 1 ? String(+v.toPrecision(1)) : v.toFixed(1);
 
+// Short unit suffixes read from lens.unit (docs/DATA_CONTRACTS.md: `unit` is a plain phrase, printed once on the
+// legend): weekly money is "/wk", any "per km²" unit is " /km²", an NZDep unit is a decile. A long unit that is
+// none of these is left to the legend's unit line, so a tooltip reads "Earthquakes: 3", not the whole phrase.
+const unitOf = (lens) => String(lens?.unit || "");
+const isWeekly = (lens) => /\b(per week|weekly)\b/i.test(unitOf(lens));
+const isDecile = (lens) => /\bdecile\b/i.test(unitOf(lens));
+const perKm2 = (lens) => /(\/|per) ?km²/.test(unitOf(lens));
+const isApprox = (lens) => unitOf(lens).trim().startsWith("≈");
+const shortUnit = (lens) => {
+  const u = unitOf(lens).trim();
+  if (perKm2(lens)) return " /km²";
+  return u && u.length <= 12 ? " " + u : "";
+};
+
 export function formatLensValue(lens, v) {
   if (v == null || !Number.isFinite(v)) return "no data";
+  const ap = isApprox(lens) ? "≈" : "";
   switch (lens.format) {
     case "category": return lens.categories?.[Math.round(v)]?.name ?? "no data";
-    case "nzd": return "$" + compact(v); // NZD; "per week" / "per year" is in lens.unit, printed once
-    case "pct": return (v * 100).toFixed(v < 0.1 ? 1 : 0) + "%";
-    case "int": return intish(v) + (lens.unit?.startsWith("people") ? " /km²" : lens.unit ? " " + lens.unit : "");
+    // NZD: weekly money (rent) carries "/wk"; annual money is the default and its "per year" is on the unit line.
+    case "nzd": return ap + "$" + compact(v) + (isWeekly(lens) ? "/wk" : "");
+    case "pct": return ap + (v * 100).toFixed(v < 0.1 ? 1 : 0) + "%";
+    case "int":
+      if (isDecile(lens)) return "decile " + Math.round(v);
+      return ap + intish(v) + shortUnit(lens);
     case "years": return v.toFixed(1) + " yrs";
-    case "float": return (v < 10 ? v.toFixed(1) : compact(v)) + (lens.unit ? " " + lens.unit : "");
+    case "float": return ap + (v < 10 ? v.toFixed(1) : compact(v)) + shortUnit(lens);
   }
   if (lens.unit?.includes("$") || /\bNZD\b/.test(lens.unit || "")) return "$" + compact(v);
-  return (v < 10 ? v.toFixed(1) : compact(v)) + (lens.unit?.startsWith("people") ? " /km²" : "");
+  return (v < 10 ? v.toFixed(1) : compact(v)) + (perKm2(lens) ? " /km²" : "");
 }
 
 // A legend tick: the number alone (a long unit such as "adherents per 100 residents" is printed once on the legend's
 // unit line instead, so five ticks never overprint), "0" rather than "≤ 0.0" when the scale starts at zero, and
-// ≤ / ≥ on the ends because the ramp clamps values beyond its domain.
+// ≤ / ≥ on the ends because the ramp clamps values beyond its domain (not on a decile scale, whose ends are 1 and 10).
 export function formatLensTick(lens, t, k = -1) {
   const raw = lensValueAt(lens, t);
-  const v = lens.format === "int" && Number.isFinite(raw) ? Math.round(raw) : raw; // a count never reads "4.5"
-  const short = (lens.format === "int" || lens.format === "float") && lens.unit && lens.unit.length > 4
-    && !(lens.format === "int" && lens.unit.startsWith("people")) ? { ...lens, unit: null } : lens;
-  let s = formatLensValue(short, v);
+  // A count never reads "4.5", but a log scale's floor (density 0.2 /km²) keeps its decimals rather than reading "0".
+  const keepFrac = lens.scale === "log" && Math.abs(raw) < 1;
+  const v = (lens.format === "int" || isDecile(lens)) && Number.isFinite(raw) && !keepFrac ? Math.round(raw) : raw;
+  let s;
+  if (isDecile(lens)) s = String(v);
+  else if (lens.format === "pct" && Math.abs(lens.domain[1] - lens.domain[0]) < 0.1) {
+    // A narrow share domain (under 10 points, e.g. distress 12–19%) keeps one decimal so ticks look evenly spaced.
+    s = (isApprox(lens) && k < 0 ? "≈" : "") + (v * 100).toFixed(1) + "%";
+  }
+  else {
+    // Ticks drop the ≈ (the unit line carries it) and the long unit; "/km²" and "/wk" go on the last tick only, so
+    // five ticks fit side by side.
+    const last = k === 4 || k < 0;
+    const short = { ...lens, unit: !last ? null : perKm2(lens) ? "/km²" : isWeekly(lens) ? "per week" : null };
+    s = formatLensValue(short, v);
+  }
   const zero = Number.isFinite(v) && Math.abs(v) < 1e-9;
   if (zero) s = s.replace(/^(\$?)0\.0+(?!\d)/, (_, d) => d + "0");
+  if (isDecile(lens)) return s;
   if (k === 0 && !zero) s = "≤ " + s;
   else if (k === 4) s = "≥ " + s;
   return s;
+}
+
+// Where a lens value comes from (lens.unit_level, docs/DATA_CONTRACTS.md): the file's lens unit ("by SA3"), TAs,
+// regional councils or the hex itself. Returns {label, title} or null.
+const LEVEL_NAMES = {
+  SA3: "statistical area 3 (SA3)", SA2: "statistical area 2 (SA2)", TA: "territorial authority (district or city)",
+};
+export function lensLevel(lens, lensFile) {
+  const lv = lens?.unit_level;
+  if (!lv) return null;
+  if (lv === "unit") {
+    const u = lensFile?.unit || "area";
+    return { label: `by ${u}`, title: `Values come from Stats NZ's published figures for each ${LEVEL_NAMES[u] || u}. ${lensFile?.unit_rule || ""}`.trim() };
+  }
+  if (lv === "TA") return { label: "by TA", title: "One figure per territorial authority (district or city), spread over its hexes as the description says." };
+  if (lv === "RC") return { label: "by region", title: "One figure per region: every hex in a region shows the region's value." };
+  if (lv === "hex") return { label: "per hex", title: "Computed for each hex from its own area." };
+  return { label: `by ${lv}`, title: "" };
 }
 
 // Value at position t (0..1) along the lens ramp: the inverse of world.js lensScale().
 export function lensValueAt(lens, t) {
   const [d0, d1] = lens.domain;
   if (lens.scale === "log") return Math.exp(Math.log(d0) + t * (Math.log(d1) - Math.log(d0)));
+  if (lens.scale === "sqrt") {
+    const s0 = Math.sqrt(Math.max(d0, 0)), s1 = Math.sqrt(Math.max(d1, 0));
+    return (s0 + t * (s1 - s0)) ** 2;
+  }
   return d0 + t * (d1 - d0);
+}
+
+// Māori data caveat (lens.maori_caveat or a tas.json field's maori_caveat; DATA_CONTRACTS Global rules), in full.
+export function maoriCaveatHtml(l, cls = "lg-maori") {
+  const cav = l?.maori_caveat;
+  if (!cav) return "";
+  return `<div class="${cls}" role="note" aria-label="Māori data caveat"><b>Māori data · data sovereignty</b>
+        <span>${esc(cav.replace(/^Māori data:\s*/, "").replace(/^./, (c) => c.toUpperCase()))}</span></div>`;
+}
+// The note without the Māori data caveat it contains (removed by exact text: the caveat is shown on its own).
+export function noteWithoutCaveat(l) {
+  const note = l?.note || "";
+  return (l?.maori_caveat ? note.split(l.maori_caveat).join(" ") : note).replace(/\s+/g, " ").trim();
+}
+
+// Land hexes with no value under a lens (cached on the lens object).
+function nullLandCount(l, owner) {
+  if (l._nulls != null) return l._nulls;
+  let n = 0;
+  for (let i = 0; i < l.values.length; i++) if (owner[i] >= 0 && l.values[i] == null) n++;
+  Object.defineProperty(l, "_nulls", { value: n, enumerable: false });
+  return n;
 }
 
 const TERRAIN = { id: null, icon: "terrain", emoji: "🗺️", name: "Terrain" };
@@ -104,9 +179,17 @@ export function initLensDock(opts) {
     const inRow = !active || recent.includes(active.id);
     moreBtn.classList.toggle("active", !inRow);
     moreBtn.innerHTML = `${icon("layers", "▤", { size: 15 })}<span>${inRow ? "Lenses" : esc(active.name)}</span><span class="caret" aria-hidden="true">▾</span>`;
-    moreBtn.title = "All lenses (L cycles)";
+    moreBtn.title = inRow ? "All lenses (L cycles)" : `${active.name}: all lenses (L cycles)`;
     moreBtn.hidden = !lenses.length;
+    fitQuick();
   }
+  // Icons only for the inactive quick lenses when the row would overflow the dock (e.g. next to a long advisor lens
+  // name on the Lenses button), so no label is clipped mid-word.
+  function fitQuick() {
+    quick.classList.remove("compact");
+    if (quick.scrollWidth > quick.clientWidth + 1) quick.classList.add("compact");
+  }
+  window.addEventListener("resize", () => fitQuick());
 
   function renderPicker() {
     const groups = [...(lensFile?.groups || [])];
@@ -200,8 +283,14 @@ export function initLensDock(opts) {
 
   function sourceLine(lens) {
     const src = sources.find((s) => s.id === lens.source);
-    const name = src ? src.publisher && src.title.length > 44 ? src.publisher : src.title : lens.source;
-    const vintage = src?.vintage || lensFile?.vintage || "";
+    // A long title gives way to the publisher, cut before its first qualifier ("GeoNet, Aotearoa …" → "GeoNet").
+    const pub = src?.publisher ? src.publisher.split(/\s*[,;(]\s*/)[0] : "";
+    const name = src ? (src.title.length > 44 && pub ? pub : src.title) : lens.source;
+    // The lens's own vintage, a short source vintage (they are often long export notes), or the file's ("2023 Census"),
+    // which belongs to the census lenses only.
+    const sv = src?.vintage && src.vintage.length <= 32 ? src.vintage : "";
+    const vintage = lens.vintage || sv || (lens.unit_level === "unit" || !lens.unit_level ? lensFile?.vintage || "" : "");
+    if (vintage && name && String(name).includes(vintage)) return esc(name);
     return [name, vintage].filter(Boolean).map(esc).join(" · ");
   }
 
@@ -229,15 +318,35 @@ export function initLensDock(opts) {
     histCache.set(key, counts);
     return counts;
   };
-  const noteHtml = (l) => (l.note ? `<div class="lg-note">${esc(l.note)}</div>` : "");
+  // Every lens's caveat (lens.note). A Māori data lens (maori_data, DECISIONS D5.6) shows its caveat
+  // (lens.maori_caveat, DATA_CONTRACTS Global rules) in full, set apart in its own labelled box above the rest of the
+  // note, so it is never lost in the small print and stays visible on phones and beside a docked dashboard. The note
+  // contains the same text, which is removed from it here (exact text, never parsed).
+  function noteHtml(l) {
+    if (!l.note) return "";
+    if (!l.maori_data) return `<div class="lg-note">${esc(l.note)}</div>`;
+    return maoriCaveatHtml(l) + (noteWithoutCaveat(l) ? `<div class="lg-note">${esc(noteWithoutCaveat(l))}</div>` : "");
+  }
+  // A "no data" swatch (hatched grey, as world.js / render/map.js draw it) whenever the lens has null land hexes.
+  function noDataSwatch(l, cls) {
+    const n = l.nulls === "outside" ? 0 : nullLandCount(l, w.raw.owner);
+    if (!n) return "";
+    return `<span class="${cls}" title="${n} land hexes have no value (suppressed, not published or not estimated): drawn hatched grey"><i class="lg-nodata-sw" style="background-color:${NO_DATA_CSS}"></i><span>no data</span></span>`;
+  }
+  // "by SA3" / "by TA" / "by region" / "per hex" beside the lens name (lens.unit_level).
+  function levelHtml(l) {
+    const lv = lensLevel(l, lensFile);
+    return lv ? `<span class="lg-level" title="${esc(lv.title)}">${esc(lv.label)}</span>` : "";
+  }
 
   function renderCategoricalLegend(l) {
     const counts = catCounts(l);
     const sw = l.categories.map((c, k) => `<button type="button" class="lg-cat" data-k="${k}" aria-pressed="false"
-        title="${esc(c.description || c.name)} (${counts[k]} hexes)"><i style="background:${esc(c.color || l.ramp[k] || "#888")}"></i><span>${esc(c.name)}</span></button>`).join("");
+        title="${esc(c.description || c.name)} (${counts[k]} hexes)"><i style="background:${esc(c.color || l.ramp[k] || "#888")}"></i><span>${esc(c.name)}</span></button>`).join("")
+      + noDataSwatch(l, "lg-nodata lg-nodata-cat");
     legend.hidden = false;
     legend.innerHTML = `
-      <div class="lg-head"><span class="lg-ic">${glyph(l, 18)}</span><span class="title">${esc(l.name)}</span>
+      <div class="lg-head"><span class="lg-ic">${glyph(l, 18)}</span><span class="title">${esc(l.name)}</span>${levelHtml(l)}
         <button class="icon-btn lg-more" aria-expanded="${legendExpanded}" aria-label="Show the full legend" title="Details">${legendExpanded ? "−" : "+"}</button>
         <button class="icon-btn lg-close" aria-label="Turn the lens off (back to terrain)" title="Back to terrain">${icon("close", "✕", { size: 11 })}</button></div>
       <div class="desc">${esc(l.description || l.unit || "")}</div>
@@ -292,7 +401,7 @@ export function initLensDock(opts) {
       : l.higher_is === "bad" ? `<span class="hib bad">▲ Higher is worse</span>` : "";
     legend.hidden = false;
     legend.innerHTML = `
-      <div class="lg-head"><span class="lg-ic">${glyph(l, 18)}</span><span class="title">${esc(l.name)}</span>
+      <div class="lg-head"><span class="lg-ic">${glyph(l, 18)}</span><span class="title">${esc(l.name)}</span>${levelHtml(l)}
         <button class="icon-btn lg-more" aria-expanded="${legendExpanded}" aria-label="Show the full legend" title="Details">${legendExpanded ? "−" : "+"}</button>
         <button class="icon-btn lg-close" aria-label="Turn the lens off (back to terrain)" title="Back to terrain">${icon("close", "✕", { size: 11 })}</button></div>
       <div class="desc">${esc(l.description || l.unit || "")}</div>
@@ -304,7 +413,7 @@ export function initLensDock(opts) {
       </div>
       <div class="ticks">${ticks}</div>
       ${l.unit ? `<div class="lg-unit">${esc(l.unit)}</div>` : ""}
-      <div class="lg-meta">${hib}<span class="src">${l.unit ? esc(l.unit) + " · " : ""}${sourceLine(l)}</span></div>
+      <div class="lg-meta">${hib}${noDataSwatch(l, "lg-nodata")}<span class="src">${l.unit ? esc(l.unit) + " · " : ""}${sourceLine(l)}</span></div>
       <div class="lg-hint" aria-live="polite">Hover or drag the scale to show only that range</div>`;
     legend.querySelector(".lg-close").onclick = () => opts.onPick(null);
     legend.classList.toggle("expanded", legendExpanded);
@@ -340,6 +449,12 @@ export function initLensDock(opts) {
       const [r, g, bl] = rampColor(stops, tc);
       ctx.fillStyle = `rgba(${r | 0},${g | 0},${bl | 0},${inBand ? 1 : 0.22})`;
       ctx.fillRect(b * bw + 0.5, cssH - hh, Math.max(1, bw - 1), hh);
+      // A dark bar (the ramp's low end) still needs to read on the dark panel: a light outline.
+      if (0.2126 * r + 0.7152 * g + 0.0722 * bl < 90) {
+        ctx.strokeStyle = `rgba(226,220,200,${inBand ? 0.55 : 0.18})`;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(b * bw + 1, cssH - hh + 0.5, Math.max(1, bw - 1) - 1, hh - 0.5);
+      }
     }
     ctx.fillStyle = "rgba(201,164,92,.45)";
     ctx.fillRect(0, cssH - 1, cssW, 1);

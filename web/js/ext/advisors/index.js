@@ -337,7 +337,9 @@ export function install(app) {
     set(v) {
       if (v) {
         const id = advisorId(v);
-        if (app.mode !== "advisor" || (id || "council") !== current) app.setMode("advisor", { id });
+        // A deep link may name the Explorer's level (#advisor=explorer&level=tas): read on open, not written back.
+        const level = app.hash.value?.("level");
+        if (app.mode !== "advisor" || (id || "council") !== current) app.setMode("advisor", { id, ...(level ? { level } : {}) });
       } else if (app.mode === "advisor") app.setMode(null);
     },
   });

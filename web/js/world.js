@@ -177,7 +177,10 @@ export function terrainColors(w) {
   return rgb;
 }
 
-const NO_DATA = parseHex("#55534d");
+// No data: a cool mid grey, off every lens ramp (DATA_CONTRACTS lenses.json "Scales and ramps"); render/map.js also
+// hatches these cells (w.nodata) so they never read as a low value.
+export const NO_DATA_CSS = "#5d636d";
+const NO_DATA = parseHex(NO_DATA_CSS);
 const DIM_RGB = [36, 42, 52];
 
 export function lensScale(lens) {
@@ -185,6 +188,10 @@ export function lensScale(lens) {
   if (lens.scale === "log") {
     const l0 = Math.log(d0), l1 = Math.log(d1);
     return (v) => (Math.log(Math.max(v, 1e-9)) - l0) / (l1 - l0);
+  }
+  if (lens.scale === "sqrt") {
+    const s0 = Math.sqrt(Math.max(d0, 0)), s1 = Math.sqrt(Math.max(d1, 0));
+    return (v) => (Math.sqrt(Math.max(v, 0)) - s0) / (s1 - s0);
   }
   return (v) => (v - d0) / (d1 - d0);
 }
@@ -195,6 +202,7 @@ export function applyLens(w, lens, band = null) {
   const n = w.grid.size;
   const rgb = new Array(n);
   const dim = new Uint8Array(n);
+  let nodata = null;
   if (!lens) {
     for (let i = 0; i < n; i++) rgb[i] = w.terrainColors[i];
   } else {
@@ -209,6 +217,8 @@ export function applyLens(w, lens, band = null) {
       }
       const v = lens.values[i];
       const tv = v == null ? null : t(v);
+      // lens.nulls === "outside" (an advisor lens defined only on urban areas): null is out of scope, not missing data.
+      if (tv == null && lens.nulls !== "outside") (nodata ??= new Uint8Array(n))[i] = 1;
       let c = tv == null ? NO_DATA : rampColor(stops, tv);
       if (band && (tv == null || tv < band[0] || tv > band[1])) {
         // Out of band: mostly grey, pushed toward a cool slate so it recedes like fog rather than turning muddy.
@@ -220,6 +230,7 @@ export function applyLens(w, lens, band = null) {
   }
   w.rgb = rgb;
   w.dim = band ? dim : null;
+  w.nodata = nodata; // land cells with no lens value (hatched by render/map.js)
   w.colors = rgb.map((c) => css(c));
 }
 

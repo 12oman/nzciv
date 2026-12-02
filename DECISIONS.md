@@ -261,3 +261,117 @@ Each one, with the reason:
 - Not changed: the phone home view. The land box (the Chathams inset included) is 1,066 × 1,440 km, so fitting its
   width on a 390 px screen fills only about 505 of the 748 px of map height; filling the height would crop East Cape
   and Fiordland.
+
+## D6a — Lens unit: SA3 (gate D6, 2026-12-02, M4)
+
+**Decision.** Lenses are spread from **SA3 2026** areas (925), reading Stats NZ's published 2023 Census place
+summaries per SA3 (`DEFAULT_UNIT = "SA3"` in `pipeline/build/lenses.py`; lenses.json `"unit": "SA3"` and
+`unit_rule`; DATA_CONTRACTS lenses.json). The same 23 lenses were built at TA, SA3 and SA2 from the same inputs
+(`NZCIV_LENS_UNIT=<unit> … build lenses --force`; the override is for trials only), on the R 5 world (4,054 land hexes).
+Measurements (sizes of `web/data/lenses.json` as written, gzip level 9; density Σ = Σ density × hex land area, the
+`check` formula, against the census usually resident total 4,993,923; neighbour Δ = mean absolute difference between
+adjacent land hexes on the lens's colour scale, 0..1):
+
+| | TA | **SA3** | SA2 |
+|---|---|---|---|
+| areas / hit by a hex sample / unsampled | 67 / 67 / 0 | 925 / 475 / **450** | 2,380 / 924 / 1,456 |
+| people in unsampled areas (placed at their largest part's centroid hex) | 0 | 2,065,905 | 3,473,019 |
+| areas not placed at all | 0 | 0 | 0 |
+| lenses.json raw / gzip | 3,629 kB / 99 kB | 3,631 kB / 116 kB | 3,631 kB / 132 kB |
+| density Σ vs census total | +0.022% | −0.016% | −0.002% |
+| null share of land hexes, census lenses | 0% everywhere | 0% everywhere | rent, deprivation, internet, no_vehicle 4.6%; homeownership 0.5%; income 0.3%; te_reo, degree, active_travel 0.2% |
+| null share, other lenses (all units) | wellbeing 0.3% (Chathams), dairy 0.2%, sheep 0.5% (suppressed TAs) | same | same |
+| distinct income values on the map | 61 | 267 | 498 |
+| neighbour Δ: income / te_reo / density / age / deprivation | 0.030 / 0.014 / 0.032 / 0.035 / 0.025 | 0.055 / 0.020 / 0.050 / 0.057 / 0.050 | 0.047 / 0.025 / 0.066 / 0.082 / 0.073 |
+
+Shots of income, density and te reo Māori at the home view and over Auckland for each unit (1440 × 900, 0 console
+messages) are in `out/nz/m4/d6/` (`<unit>-<lens>-<home|auckland>.png`); the final SA3 build's are in `out/nz/m4/final/`.
+
+**Why SA3.** TA is too coarse: Auckland (1.66 M people) is one colour, the whole Hauraki Gulf and Waitākere fringe
+included, and the Explorer already shows TA values (tas.json). SA2 is the finest, but at R 5 most SA2s are smaller
+than a hex (1,456 of 2,380 are hit by no sample point and 70% of New Zealanders live in them), so the extra detail is
+mostly averaged away inside urban hexes, while large, near-empty rural SA2s (Kaimanawa, Fiordland) carry suppressed
+household medians and shares: four lenses reach 4.6% nulls, just under the 5% limit, and rural medians come from units
+of a few hundred people (age neighbour Δ 0.082 vs 0.057: visibly speckled). SA3 keeps urban structure (Auckland's
+income and density gradients show at the city zoom) with no nulls in any census lens, every published median coming
+from an area of typically 2,700–7,300 people (interquartile range of SA3 populations; median 4,665), and a gzip payload of 116 kB. Cost: half the SA3s (the small urban
+ones) are placed whole on the hex holding their centroid rather than spread, so a dense city hex can carry several
+SA3s; the people still land exactly once (density Σ −0.016%).
+
+**Other M4 lens calls.**
+
+- **Medians are never averaged** (D5.9). A hex shows the published median of its *majority unit*: the unit with a
+  published median that puts the most people in the hex (ties: more sample points). The v3 draft said "population-
+  weighted mean of published medians"; DATA_CONTRACTS now says majority unit. `tests/test_lenses.py` asserts that
+  every income value on the map is a value Stats NZ published for an SA3.
+- **Shares** are the people-weighted mean of the units' published percentages (several are sums of published
+  category percentages, each rounded to 0.1: overseas born = 8 regions, degree = 4 levels, active travel = 5 modes).
+  Religion = (100 − no religion − object to answering) ÷ (100 − object to answering).
+- **Deprivation** is an `int` decile 1–10: the median NZDep2023 decile of the hex's residents, from the published
+  counts of residents by the decile of their SA1 (place summaries `nzdep`), each unit's counts taken in proportion to
+  its people in the hex. Ordinal, never averaged as a number. tas.json uses the same rule per TA.
+- **Wellbeing** is `pct` (a proportion), not `float`: NZHS K10 high/very high distress, latest pooled period, by region.
+- **Dairy and sheep** are ≈ head per km² of *land*, not of pasture: the TA total (APS 2022) spread over the TA's hexes by
+  their pasture share, so a hex with no pasture is ≈ 0 and the colour shows where the herds can be. The per-km²-of-
+  pasture value would paint forest hexes the same colour as the farmland next to them.
+- **Quakes** count GeoNet events of type `earthquake` only (the interim also keeps "outside of network interest",
+  "other" and others), M ≥ 5 since 2000-01-01, both query boxes: 792 events. tas.json counts the epicentres inside each
+  TA's full Stats NZ polygon (land plus 12 nmi sea): 279 of the 792 fall in a TA (Southland 55, Marlborough 29,
+  Selwyn 23, Kaikōura 21, Hurunui 19).
+- **Largest religion is Christian on every hex at SA3** (4,054 of 4,054). At SA3 only Matapihi-Kairua (Tauranga) has
+  another largest affiliation (Māori religions), and its hex is outweighed; at SA2, 8 areas differ (Mount Roskill
+  Nirvana and Donegal Park East: Hinduism; 5 Bay of Plenty SA2s: Māori religions). The lens is kept as the contract
+  defines it; a "largest affiliation other than Christian" or "no religion vs affiliated" lens would say more, and is
+  left as an M6 copy/design question rather than changed here.
+- **Size.** lenses.json is 3.6 MB raw (116 kB gzip): under the 5 MB per-file cap but over the 2.5 MB wish. 87% of its
+  bytes are the `null`s of the 27,446 water cells (23 lenses × 31,500 cells). web/data is now ≈ 5.3 MB, so the M5
+  layers will push past the ≈ 6 MB budget unless lenses shrink. The fix is a shape change for the browser (values for
+  land cells only, in `world.json` land order: ≈ 0.5–0.6 MB raw, estimated, not built), proposed for M7, not done here.
+
+## D6b — M4 review fixes to the lenses and the TA table (2026-12-02, M4-fix)
+
+Supersedes the D6a bullets on quakes and largest religion. DATA_CONTRACTS was edited first.
+
+- **Quakes count GeoNet's own M ≥ 5 selection.** FDSN `format=text` prints magnitudes to one decimal, so the old
+  `magnitude >= 5` test on the M ≥ 4 list let in 111 events of preferred magnitude 4.95–4.999 (e.g. 1858571 = 4.973).
+  `geonet_quakes` now also fetches `minmagnitude=5` since 2000 for both boxes (the service filters on the unrounded
+  value) and keeps it as the `m5` list; `lenses.quake_events` reads only that list and fails without it. 681
+  earthquakes (was 792); 241 epicentres fall inside a TA's polygon (Southland 52, Marlborough 24, Kaikōura 20, Selwyn
+  19, Hurunui 14). The Christchurch hex 21486 now reads 22 (was 28).
+- **Wellington reads 0, and the rule stays** (25 km, M ≥ 5): the count is right for the rule, and widening it only for
+  the capital would be a different lens. The note now says a 0 is not low seismic hazard (Wellington Fault, Hikurangi
+  margin). A felt-shaking lens (M ≥ 4.5 or 50 km) is an M6 copy/design option.
+- **largest_religion = the largest affiliation other than Christian.** Christian led all 4,054 land hexes and all 67
+  TAs, so the lens drew one colour (and Christian blue read as sea). Same id, five categories (hindu, buddhist, islam,
+  maori_religions, other), no grey or water-blue colour; the note says Christian is the largest affiliation everywhere
+  and that the next one is often a fraction of a percent. Map: other 2,663 hexes, Māori religions 1,157, Hinduism 143,
+  Buddhism 90, Islam 1; TAs: other 38, Māori religions 22, Hinduism 7. Name: "Largest non-Christian faith".
+- **Ramps.** Every lens ramp's first stop has CIE L* ≥ 20 (checked by `lenses.check`), no ramp passes through neutral
+  grey (median age moved off cividis), and `developed`, `quakes`, `dairy_density` and `sheep_density` use the new
+  `sqrt` scale. Māori descent (plum to lilac) and te reo Māori (dark teal to pale lime) have their own ramps: the shared
+  brown-to-peach ramp read as skin tones on a descent lens. The Māori descent emoji is 👪, not the native-forest 🌿.
+- **No data is hatched.** Null land hexes are a cool grey (#5d636d) with a light diagonal hatch, and the legend shows a
+  "no data" swatch whenever a lens has null land hexes. Advisor lenses defined only on urban areas opt out
+  (`nulls: "outside"`): their other hexes are out of scope, not missing.
+- **Māori data caveat as a field.** Māori data lenses and tas.json fields carry `maori_caveat` (also inside the note /
+  description); the legend, tooltip (now the full caveat), Explorer and Culture advisor render the field rather than
+  parsing the note. The Explorer shows the caveat above a table or chart that holds a Māori data column, and such a
+  table has no rank numbers.
+- **Forbidden geographies are grep-checked.** `pipeline/check.py` `check_forbidden_geographies` FAILs on rohe, marae,
+  wāhi tapu/tūpuna, urupā, Treaty settlement, iwi affiliation/boundaries or IMPB in source ids, sources.json titles and
+  used_for, and any `feat_type` / Wikidata class field of the interims and web data files (none found: 37 source ids,
+  28 files). The NZ Health Survey zip cached in `data/raw/nzhs_regional/` is the publisher's bundle and also holds iwi
+  Māori partnership board (IMPB) rows; `nzhs.process()` keeps only the "Regional council" rows, so no interim
+  or web file holds them. That meets "no iwi-based data ingested": a raw cache is not ingestion. Stripping the cached
+  copy would break its checksum against the publisher's file.
+- **Household shares are household-weighted** (homeownership, internet, no car): each SA3's published household count
+  (`families_households` H) × the share of its people in the hex; people again if a unit lacks a count.
+- **Farm lenses** divide by the land of the hex's samples in TAs with a value, and a hex whose samples are mostly in
+  suppressed TAs is null (dairy 0.4%, sheep 0.8% of land hexes, up from 0.2% / 0.5%). Before, a hex straddling a
+  suppressed TA took only the known TA's head but divided it by all its land, so it read too low.
+- **tas.json wording.** Fields read straight from one published value say "Stats NZ's published TA value"; deprivation,
+  overseas_born, degree, religion and largest_religion say "derived from Stats NZ's published TA counts/percentages"
+  (Stats NZ publishes no TA NZDep decile). NZDep2023 is credited to the University of Otago; its note says deciles (not
+  shares) are approximate; the Prosperity advisor shows whole deciles and lists TAs alphabetically, without ranks.
+- **unit_rule** now says SA3 2023 values are drawn on SA3 2026 polygons (Inlets Southland 62500 → 62501), and the
+  median note says a city hex shows the median of the area with the most people in it.

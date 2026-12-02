@@ -7,6 +7,7 @@ import { createTable } from "../core/table.js";
 import { createScatter } from "../core/scatter.js";
 import { section, segmented, selectBox, sourcesHtml, frameBtn } from "../core/view.js";
 import { rowsHighlight, extendData } from "../core/data.js";
+import { maoriCaveatHtml } from "../../../ui/lenses.js";
 import { URBAN_MIN, BIG_URBAN_MIN, sizeLabel } from "../core/size.js";
 
 const DEFAULT_COLS = {
@@ -25,7 +26,7 @@ const SHORT = {
   rent_share: "Rent ÷ income", homeownership: "Home&shy;owners", land_km2: "Land area", energy_mw: "Mapped power",
   overseas_born: "Born overseas", median_age: "Median age", deprivation: "Depri&shy;vation", no_vehicle: "No vehicle", internet: "Inter&shy;net",
   // TA columns, defence, industry districts, citizens
-  largest_religion: "Largest religion", religion: "Reli&shy;gion", te_reo: "Te reo Māori", maori_descent: "Māori descent", quakes: "Quakes M5+",
+  largest_religion: "Largest non-Christian faith", religion: "Reli&shy;gion", te_reo: "Te reo Māori", maori_descent: "Māori descent", quakes: "Quakes M5+",
   installations: "Defence sites", encampment: "Encamp&shy;ment", defence_emp: "Defence staff", city_type: "City type", n_districts: "Districts (n)",
   bd_jobs: "Employees", top_industry: "Top industry", top_lq: "Top LQ", cz_median_age: "Median age",
   cz_degree: "Degree", cz_overseas: "Born overseas", cz_specialist: "Top citizen", cz_drove: "Drive", cz_transit: "Public transport", cz_home: "Work at home",
@@ -84,9 +85,13 @@ export async function mount(ctx) {
   const selRow = document.createElement("div");
   selRow.className = "adv-row";
   tBody.appendChild(selRow);
+  // Māori data columns (tas.json fields with maori_caveat: te reo, Māori descent, largest faith) show the caveat in
+  // full above the table, and the table then has no rank numbers (DATA_CONTRACTS Global rules: no league table).
+  const maoriHost = document.createElement("div");
+  tBody.appendChild(maoriHost);
   const tableHost = document.createElement("div");
   tBody.appendChild(tableHost);
-  let table = null;
+  let table = null, tableRanked = null;
 
   // --- chart ----------------------------------------------------------------------------------------------------
   const cBody = section(el, { title: "Chart" });
@@ -120,6 +125,11 @@ export async function mount(ctx) {
   const numeric = (f) => f && f.format !== "text";
   const val = (r, k) => r.v[k] ?? null;
   const fmtF = (f, v) => fmtValue(f.format, v, f.unit);
+  // Why an urban area's median is blank (DECISIONS D5.9): medians are never averaged, so an FUA shows its main urban
+  // core's published median only when that core holds at least 60% of the FUA's people.
+  const blankTip = (r, k) => (st.level === "fuas" && (k === "median_income" || k === "median_rent") && !fin(val(r, k))
+    ? "No published median for this urban area: its main urban core holds under 60% of its people (or Stats NZ published none), and medians are never averaged (DECISIONS D5.9). The Districts & cities level has the TA's own median."
+    : null);
 
   function passes(r) {
     for (const f of st.filters) {
@@ -247,13 +257,18 @@ export async function mount(ctx) {
         // The name column already carries the region as a suffix, so a region column goes first when space is short.
         const isRegion = k === "region" || k === "regions";
         return numeric(f)
-          ? { key: k, label: f.label, short, title, value: (r) => val(r, k), text: (r) => { const v = val(r, k); const t = fmtCell(f.format, v, f.unit); return est && fin(v) ? `≈${t}` : t; }, tip: (r) => fmtF(f, val(r, k)), bar: k === sortKey ? { max: maxOf(k), color: "rgba(154,123,201,.32)" } : null }
+          ? { key: k, label: f.label, short, title, value: (r) => val(r, k), text: (r) => { const v = val(r, k); const t = fmtCell(f.format, v, f.unit); return est && fin(v) ? `≈${t}` : t; }, tip: (r) => blankTip(r, k) || fmtF(f, val(r, k)), bar: k === sortKey ? { max: maxOf(k), color: "rgba(154,123,201,.32)" } : null }
           : { key: k, label: f.label, short, title, align: "l", width: isRegion ? "minmax(0,.55fr)" : "minmax(0,.8fr)", hideBelow: isRegion ? 480 : 0, value: (r) => val(r, k), text: (r) => val(r, k) ?? "–" };
       }),
     ];
+    const maori = keys.map((k) => lv.field(k)).find((f) => f?.maori_caveat);
+    maoriHost.innerHTML = maori ? maoriCaveatHtml(maori, "adv-callout adv-caveat adv-maori") : "";
+    const ranked = !maori;
+    if (table && tableRanked !== ranked) { table.destroy(); table = null; }
+    tableRanked = ranked;
     if (!table) {
       table = createTable(tableHost, {
-        caption: `${lv.label} table`, columns: cols, rows: [], sort: { key: sortKey, dir: "desc" }, rank: true, maxHeight: 360,
+        caption: `${lv.label} table`, columns: cols, rows: [], sort: { key: sortKey, dir: "desc" }, rank: ranked, maxHeight: 360,
         search: `Search ${lv.label.toLowerCase()}`,
         onHover: (r) => { link.hover(r ? rowsHighlight(L(), [r]) : null); scatter.setHot(r ? r.key : null); },
         onClick: (r) => L().focus(r),
@@ -352,7 +367,10 @@ export async function mount(ctx) {
       lensRow.appendChild(b);
     }
     if (!lensFields.length) lensRow.innerHTML = `<span class="adv-note">No map lens for these columns: hover and brush to see places on the map.</span>`;
-    fieldInfo.innerHTML = [fx, fy, fs, fc].filter((f, i, a) => f && a.indexOf(f) === i).map((f) => `<p><b>${esc(f.label)}</b>${f.unit ? ` <span class="sub">${esc(f.unit)}</span>` : ""}: ${esc(f.description || "")}</p>`).join("");
+    const plotted = [fx, fy, fs, fc].filter((f, i, a) => f && a.indexOf(f) === i);
+    const mf = plotted.find((f) => f.maori_caveat);
+    fieldInfo.innerHTML = (mf ? maoriCaveatHtml(mf, "adv-callout adv-caveat adv-maori") : "")
+      + plotted.map((f) => `<p><b>${esc(f.label)}</b>${f.unit ? ` <span class="sub">${esc(f.unit)}</span>` : ""}: ${esc(f.maori_caveat ? (f.description || "").split(f.maori_caveat).join(" ") : f.description || "")}</p>`).join("");
     const srcIds = [fx, fy, fs, fc].filter(Boolean).map((f) => f.source).filter(Boolean);
     srcEl.innerHTML = sourcesHtml(data, [...srcIds, "census23", "place_summaries"], [
       "Columns marked ≈ are estimates: urban-area GDP is apportioned from regional GDP, urban-area counts are sums of randomly rounded counts, and region columns rolled up from territorial authorities are population-weighted means.",

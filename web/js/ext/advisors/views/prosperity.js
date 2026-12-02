@@ -94,7 +94,7 @@ export function mount(ctx) {
   if (depRows.length) {
     const depField = tas.field("deprivation");
     const depLens = app.lensById?.get("deprivation");
-    const pBody = section(el, { title: "Deprivation", note: `Territorial authorities by their NZDep score (${esc(depField?.unit || "10 = most deprived")}). NZDep describes areas, not the people who live in them. Hover a bar to outline those districts and cities; the table lists them all.` });
+    const pBody = section(el, { title: "Deprivation", note: `Territorial authorities by the NZDep2023 decile of their middle resident (University of Otago; ${esc(depField?.unit || "10 = most deprived")}). NZDep describes areas, not the people who live in them, and a decile is a rank, not an amount. Hover a bar to outline those districts and cities; the table lists them all, alphabetically.` });
     if (depLens?.note) pBody.insertAdjacentHTML("beforeend", `<p class="adv-callout adv-caveat">${esc(depLens.note)}</p>`);
     const pCtl = document.createElement("div");
     pCtl.className = "adv-row";
@@ -104,20 +104,20 @@ export function mount(ctx) {
     const vals = depRows.map((r) => r.v.deprivation);
     const lo = Math.min(...vals), hi = Math.max(...vals);
     depHist = histogram(pBody, {
-      values: depRows.map((r) => ({ key: r.key, v: r.v.deprivation, w: r.v.population })), bins: 18, domain: [Math.min(1, lo), Math.max(10, hi)], height: 120,
-      fmt: (v) => v.toFixed(1), unitLabel: "districts & cities", label: "Histogram of territorial authority deprivation scores",
+      values: depRows.map((r) => ({ key: r.key, v: r.v.deprivation, w: r.v.population })), bins: 10, domain: [Math.min(0.5, lo - 0.5), Math.max(10.5, hi + 0.5)], height: 120,
+      fmt: (v) => String(Math.round(v)), unitLabel: "districts & cities", label: "Histogram of territorial authority NZDep2023 deciles",
       colorOf: (_, t) => colorScale({ type: "seq", domain: [0, 1], ramp: RAMPS.heat })(t),
       onHover: (bin) => link.hover(bin ? rowsHighlight(tas, bin.keys.map((k) => tas.byKey.get(k)), { dim: true }) : null),
     });
     const depTable = createTable(pBody, {
-      caption: "Deprivation by territorial authority", rank: true, maxHeight: 240, rows: depRows, search: "Search districts and cities",
+      caption: "Deprivation by territorial authority", rank: false, maxHeight: 240, rows: depRows, search: "Search districts and cities",
       columns: [
         { key: "name", label: "District or city", align: "l", value: (r) => r.name, html: (r) => `${esc(r.name)} <span class="sub">${esc(r.sub)}</span>` },
         { key: "population", label: "People", value: (r) => r.v.population, text: (r) => count3(r.v.population) },
-        { key: "deprivation", label: "NZDep", value: (r) => r.v.deprivation, text: (r) => (Number.isInteger(r.v.deprivation) ? String(r.v.deprivation) : r.v.deprivation.toFixed(1)), bar: { max: 10, color: "rgba(232,119,74,.4)" } },
+        { key: "deprivation", label: "NZDep decile", value: (r) => r.v.deprivation, text: (r) => String(Math.round(r.v.deprivation)), bar: { max: 10, color: "rgba(232,119,74,.4)" } },
         { key: "income", label: "Income", value: (r) => r.v.income, text: (r) => money(r.v.income) },
       ],
-      sort: { key: "deprivation", dir: "desc" },
+      sort: { key: "name", dir: "asc" }, // alphabetical by default: not a league table of deprived places
       onHover: (r) => link.hover(r ? rowsHighlight(tas, [r]) : null),
       onClick: (r) => tas.focus(r),
     });

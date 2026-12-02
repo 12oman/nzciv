@@ -76,6 +76,35 @@ def world_v3():
     }
 
 
+def nz_lenses() -> list[dict]:
+    """The rest of the required NZ lens set (pipeline/build/lenses.py REQUIRED_LENSES) on the 3×2 fixture: every lens
+    has a note and source; Māori data lenses carry the Te Kāhui Raraunga caveat; deprivation is a decile."""
+    from pipeline.build import lenses as L
+
+    out = []
+    for lid, src in L.REQUIRED_LENSES.items():
+        if lid == "density":
+            continue
+        kind = L.CENSUS[lid][0] if lid in L.CENSUS else "land"
+        lens = {"id": lid, "group": "people", "name": lid, "icon": "l-x", "emoji": "*", "unit": "", "format": "pct",
+                "scale": "linear", "domain": [0, 1], "ramp": ["#3e2b60", "#ffffff"], "higher_is": "neutral",
+                "source": src, "unit_level": "hex" if kind == "land" else "unit", "description": "d",
+                "note": "Census counts are randomly rounded to base 3.", "values": [0.5, 0.25, None, 0.5, 0.75, None]}
+        if lid in L.MAORI_LENSES:
+            lens.update(maori_data=True, maori_caveat=L.MAORI_DATA, note=L.MAORI_DATA + " Randomly rounded.",
+                        ramp=["#3e2b60", "#ffffff"] if lid == "te_reo" else ["#45285a", "#f3def2"])
+        if kind == "median":
+            lens.update(format="nzd", domain=[1, 100], values=[40, 50, None, 60, 70, None])
+        if kind == "decile":
+            lens.update(format="int", domain=[1, 10], values=[1, 5, None, 10, 7, None], note=L.DEPRIVATION_NOTE)
+        if kind == "category":
+            cats = [{k: c[k] for k in ("id", "name", "color")} for c in L.RELIGION_CATEGORIES]
+            lens.update(format="category", categories=cats, ramp=[c["color"] for c in cats], domain=[0, len(cats) - 1],
+                        values=[0, 4, None, 1, 0, None])
+        out.append(lens)
+    return out
+
+
 def dataset():
     """A v3 world plus every other v3 file: two cities in Northland (Wellington 1004, the capital, and Whangārei 2001),
     two regions (Northland with both FUAs, Auckland with none), the nation, one density lens, one resource."""
@@ -132,11 +161,14 @@ def dataset():
     lenses = {"vintage": "2023 Census", "unit": "SA3", "unit_rule": "r", "groups": [{"id": "people", "name": "People"}],
               "lenses": [{"id": "density", "group": "people", "name": "Population", "icon": "l-people", "emoji": "*",
                           "unit": "people / km²", "format": "float", "scale": "log", "domain": [1, 2000],
-                          "ramp": ["#000000", "#ffffff"], "higher_is": "neutral", "source": "census23", "description": "d",
-                          "note": "usual residents; randomly rounded counts", "values": [d0, d0, None, d1, d1, None]}]}
-    sources = [{"id": "census23", "title": "2023 Census", "publisher": "Stats NZ", "homepage": "h", "license": "CC BY 4.0",
+                          "ramp": ["#3e2b60", "#ffffff"], "higher_is": "neutral", "source": "place_summaries",
+                          "unit_level": "unit", "description": "d",
+                          "note": "usual residents; randomly rounded counts", "values": [d0, d0, None, d1, d1, None]}]
+              + nz_lenses()}
+    sources = [{"id": sid, "title": sid, "publisher": "Stats NZ", "homepage": "h", "license": "CC BY 4.0",
                 "description": "d", "used_for": ["cities"], "vintage": "2023",
-                "files": [{"file": "a", "url": "u", "retrieved": "t", "sha256": "s", "bytes": 1}]}]
+                "files": [{"file": "a", "url": "u", "retrieved": "t", "sha256": "s", "bytes": 1}]}
+               for sid in ("census23", "place_summaries", "lcdb")]
     resources = {"types": [{"id": "hydro", "name": "Hydro station", "category": "energy", "emoji": "*", "icon": "r-hydro",
                             "color": "#4fa3e0", "unit": "MW", "description": "≥ 30 MW", "source": "census23"}],
                  "items": [{"type": "hydro", "name": "P", "x": 5.0, "y": 5.0, "cell": 0, "value": 100, "detail": "",
@@ -189,14 +221,76 @@ class CheckTest(unittest.TestCase):
         self.assertIn("lenses.json", notes)
 
     def test_placeholders_validate(self):
-        """The M3 placeholders written by build/lenses.py and build/resources.py."""
-        from pipeline.build import lenses, resources
+        """The resources.json placeholder (build/resources.py, until M5) and an empty lenses.json validate."""
+        from pipeline.build import resources
 
         web, interim = dataset()
-        web["lenses.json"] = copy.deepcopy(lenses.PLACEHOLDER)
+        web["lenses.json"] = {"vintage": "2023 Census", "unit": None, "unit_rule": None, "groups": [], "lenses": []}
         web["resources.json"] = copy.deepcopy(resources.PLACEHOLDER)
         rep = self.run_check(web, interim)
         self.assertEqual(self.levels(rep, "FAIL"), [])
+
+    def test_lens_rules(self):
+        """Lens rules from DATA_CONTRACTS lenses.json: note required, Māori caveat, unit, no medians of 0, water."""
+        def lens(w, lid):
+            return next(l for l in w["lenses.json"]["lenses"] if l["id"] == lid)
+
+        cases = {
+            "no note": lambda w: lens(w, "age").pop("note"),
+            "empty note": lambda w: lens(w, "age").__setitem__("note", " "),
+            "maori caveat missing": lambda w: lens(w, "te_reo").__setitem__("note", "Self-reported. Randomly rounded."),
+            "maori flag missing": lambda w: lens(w, "maori_descent").pop("maori_data"),
+            "maori_caveat missing": lambda w: lens(w, "te_reo").pop("maori_caveat"),
+            "maori_caveat not in the note": lambda w: lens(w, "te_reo").__setitem__("maori_caveat",
+                                                                                   "Te Kāhui Raraunga."),
+            "same ramp for both Māori lenses": lambda w: lens(w, "te_reo").__setitem__(
+                "ramp", list(lens(w, "maori_descent")["ramp"])),
+            "near-black ramp floor": lambda w: lens(w, "degree").__setitem__("ramp", ["#0b0405", "#ffffff"]),
+            "negative sqrt domain": lambda w: lens(w, "degree").update(scale="sqrt", domain=[-1, 1]),
+            "IMPB source title": lambda w: w["sources.json"][0].__setitem__(
+                "title", "NZ Health Survey by iwi Māori partnership board"),
+            "bad unit": lambda w: w["lenses.json"].__setitem__("unit", "county"),
+            "no unit_rule": lambda w: w["lenses.json"].__setitem__("unit_rule", ""),
+            "median of 0": lambda w: lens(w, "income")["values"].__setitem__(0, 0),
+            "bad unit_level": lambda w: lens(w, "age").__setitem__("unit_level", "county"),
+            "deprivation not a decile": lambda w: lens(w, "deprivation")["values"].__setitem__(0, 11),
+            "wrong source": lambda w: lens(w, "degree").__setitem__("source", "acs_5yr"),
+            "US lens id": lambda w: w["lenses.json"]["lenses"].append({**lens(w, "degree"), "id": "veterans"}),
+            "missing required lens": lambda w: w["lenses.json"]["lenses"].remove(lens(w, "rent")),
+        }
+        for what, change in cases.items():
+            web, interim = dataset()
+            change(web)
+            with self.subTest(what):
+                self.assertTrue(self.run_check(web, interim).failed, what)
+
+    def test_forbidden_geographies(self):
+        """DATA_CONTRACTS Global rules (Māori data): rohe, marae, wāhi tapu, urupā, Treaty settlement and IMPB data
+        are grep-checked in source ids, sources.json titles/used_for and feat_type / Wikidata class fields."""
+        hit = check.FORBIDDEN_GEOGRAPHY.search
+        for bad in ("Marae", "iwi rohe", "Wāhi tapu", "wahi tapu", "Urupā", "Treaty settlement areas", "IMPB",
+                    "iwi affiliation", "Iwi boundaries", "wāhi tūpuna"):
+            self.assertTrue(hit(bad), bad)
+        for ok in ("Stream", "Locality", "Te reo Māori", "Rotorua", "Roherangi", "Māori descent"):
+            self.assertFalse(hit(ok), ok)
+        doc = {"names": [{"feat_type": "Stream"}, {"feat_type": "Marae"}], "rules": {"instance_of": ["Q1", "urupā"]}}
+        self.assertEqual([p for p, _ in check.forbidden_hits(doc)], ["names[1].feat_type", "rules.instance_of"])
+        self.assertEqual(check.forbidden_hits({"name": "Marae Road", "description": "never marae"}), [])
+        web, interim = dataset()
+        interim["linz_gazetteer"] = {"data": {"names": [{"name": "X", "feat_type": "Marae"}]}}
+        rep = self.run_check(web, interim)
+        self.assertTrue(any("Māori data geographies" in m for m in self.levels(rep, "FAIL")))
+        r = check.Report(quiet=True)
+        check.check_forbidden_geographies(r, [], Path("/nonexistent"), Path("/nonexistent"),
+                                          registry_ids=["iwi_rohe_boundaries", "census23"])
+        self.assertTrue(r.failed)
+
+    def test_lens_value_on_lake_fails(self):
+        """A lake cell owned by a region (should not happen, but water must stay null whatever the owner says)."""
+        web, interim = dataset()
+        web["world.json"]["water"][1] = 3
+        rep = self.run_check(web, interim)
+        self.assertTrue(any("water cells" in m for m in self.levels(rep, "FAIL")))
 
     def test_missing_m3_files_fail(self):
         for name in ("cities.json", "regions.json", "nation.json"):

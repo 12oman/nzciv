@@ -9,6 +9,7 @@ import { createTable } from "../core/table.js";
 import { section, tiles, segmented, mapPicker, sourcesHtml } from "../core/view.js";
 import { rowsHighlight } from "../core/data.js";
 import { frameBox, focusPoint, rpxScale } from "../core/frame.js";
+import { maoriCaveatHtml, noteWithoutCaveat } from "../../../ui/lenses.js";
 
 const KIND = {
   natural: { label: "Nature", color: "#6aa84f" },
@@ -58,8 +59,8 @@ export async function mount(ctx) {
     options: [
       { value: "terrain", label: "Terrain", lens: () => null },
       ...(lensRel ? [{ value: "religion", label: "Religion", lens: () => "religion" }] : []),
-      ...(lensLargest ? [{ value: "largest", label: "Largest religion", lens: () => "largest_religion" }] : []),
-      ...(lensWell ? [{ value: "well", label: "Wellbeing", lens: () => "wellbeing" }] : []),
+      ...(lensLargest ? [{ value: "largest", label: lensLargest.name, lens: () => "largest_religion" }] : []),
+      ...(lensWell ? [{ value: "well", label: lensWell.name, lens: () => "wellbeing" }] : []),
       ...(lensQuakes ? [{ value: "quakes", label: "Earthquakes", lens: () => "quakes" }] : []),
     ],
   });
@@ -119,12 +120,25 @@ export async function mount(ctx) {
 
   // --- faith ----------------------------------------------------------------------------------------------------
   let faithRegions = null;
+  // The two religion lenses' notes without the Māori data caveat (shown on its own), each sentence once: both end
+  // with the same random-rounding caveat.
+  const faithNote = (() => {
+    const seen = new Set(), out = [];
+    for (const n of [noteWithoutCaveat(lensLargest), noteWithoutCaveat(lensRel)]) {
+      for (const sent of n.match(/[^.]+(?:\.(?=\s|$)|$)/g) || []) {
+        const t = sent.trim();
+        if (t && !seen.has(t)) { seen.add(t); out.push(t); }
+      }
+    }
+    return out.join(" ");
+  })();
   const relCats = lensLargest?.categories || [];
   if (tas && (lensRel || lensLargest)) {
     const fBody = section(el, { title: "Faith", kicker: "2023 Census" });
-    // The religion lenses carry the Māori data caveat (Māori religions are one of the categories): show it in full.
-    const notes = [...new Set([lensLargest?.note, lensRel?.note].filter(Boolean))];
-    fBody.insertAdjacentHTML("beforeend", notes.map((t) => `<p class="adv-callout adv-caveat">${esc(t)}</p>`).join(""));
+    // The largest-faith lens carries the Māori data caveat (Māori religions are one of its categories): shown in full,
+    // in its own box; the rest of the two lenses' notes are merged into one, each sentence once.
+    fBody.insertAdjacentHTML("beforeend", maoriCaveatHtml(lensLargest, "adv-callout adv-caveat adv-maori")
+      + (faithNote ? `<p class="adv-callout adv-caveat">${esc(faithNote)}</p>` : ""));
     if (relCats.length) {
       const catByName = new Map(relCats.map((c) => [c.name, c]));
       const popBy = new Map();
@@ -132,14 +146,14 @@ export async function mount(ctx) {
         const c = catByName.get(r.v.largest_religion);
         if (c && fin(r.v.population)) popBy.set(c.id, (popBy.get(c.id) || 0) + r.v.population);
       }
-      fBody.insertAdjacentHTML("beforeend", `<h4 class="adv-h4">Residents of districts and cities where each religion is the largest</h4>`);
+      fBody.insertAdjacentHTML("beforeend", `<h4 class="adv-h4">Residents of districts and cities by their largest non-Christian faith</h4>`);
       const catRows = (id) => tas.rows.filter((r) => catByName.get(r.v.largest_religion)?.id === id);
       shareBar(fBody, {
         parts: relCats.map((c) => ({ key: c.id, label: c.name, value: popBy.get(c.id) || 0, color: c.color, text: `${count3(popBy.get(c.id) || 0)} people` })),
         onHover: (p) => link.hover(p ? rowsHighlight(tas, catRows(p.key), { dim: true, label: p.label }) : null),
         onClick: () => { if (lensLargest) picker.set("largest"); },
       });
-      fBody.insertAdjacentHTML("beforeend", `<p class="adv-note">"Largest" is the largest affiliation among people with a religion, and can be a small share of all residents. Click to colour the map by it.</p>`);
+      fBody.insertAdjacentHTML("beforeend", `<p class="adv-note">Christian is the largest affiliation in every district and city, so this shows the next one, often well under 1% of residents. Click to colour the map by it.</p>`);
     }
     const relRows = rgLevel.rows.filter((r) => r.ranked && fin(r.v.religion));
     if (relRows.length) {
@@ -192,7 +206,8 @@ export async function mount(ctx) {
   el.appendChild(srcEl);
   const drawSources = (dis) => {
     srcEl.innerHTML = sourcesHtml(data, [...(won?.sources || []), "census23", ...(dis?.sources || [])], [
-      ...[...new Set([lensLargest?.note, lensRel?.note].filter(Boolean))].map((t) => `Faith: ${esc(t)}`),
+      ...(lensLargest?.maori_caveat ? [`Faith: ${esc(lensLargest.maori_caveat)}`] : []),
+      ...(faithNote ? [`Faith: ${esc(faithNote)}`] : []),
       ...(lensWell?.note ? [`Wellbeing: ${esc(lensWell.note)}`] : []),
       "Census religion is what residents told the census about their own affiliation, not attendance or belief.",
       "Earthquakes are GeoNet events of magnitude 5 or more: epicentres, not damage or shaking. Offshore epicentres beyond the regions' coastal waters count nationally only.",

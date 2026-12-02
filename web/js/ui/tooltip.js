@@ -30,6 +30,8 @@ export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
     const ta = taIdx >= 0 ? (raw.tas || raw.counties || [])[taIdx]?.name : null;
     lines.push(`${ta ? esc(ta) + ", " : ""}${esc(raw.regions[o]?.name ?? "")}`);
     if (lens) lines.push(`${glyph(lens, 13)} ${esc(lens.name)}: <b>${formatLensValue(lens, lens.values[i])}</b>`);
+    // A Māori data lens shows its caveat in full wherever its values are shown (docs/DATA_CONTRACTS.md Global rules).
+    if (lens?.maori_data) lines.push(`<span class="muted tip-caveat">${esc(lens.maori_caveat || "Māori data: aggregate counts published by Stats NZ; Māori data sovereignty applies (Te Kāhui Raraunga). A description of places, not of people or iwi.")}</span>`);
   } else if (o === FOREIGN) {
     lines.push(`<span class="muted">Beyond the borders (not mapped)</span>`);
   }

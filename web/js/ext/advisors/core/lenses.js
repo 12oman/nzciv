@@ -47,6 +47,7 @@ export function growthLens(data, by = "fuas") {
       id: `adv-growth-${by}`, group: "people", name: by === "regions" ? "Growth by region" : "Growth by urban area",
       icon: "l-people", emoji: "📈", unit: "population change", format: "pct", scale: "linear",
       domain: symDomain(vals), ramp: GROWTH_RAMP, higher_is: "neutral", source: "census23",
+      ...(by === "regions" ? {} : { nulls: "outside" }), // hexes outside the urban areas are plain grey, not "no data"
       description: by === "regions"
         ? `Change in the census usually resident population ${yrs} by region (Stats NZ, both censuses on 2023 boundaries).`
         : `Change in the census usually resident population ${yrs} by functional urban area (Stats NZ, both censuses on 2023 SA2 boundaries). Grey hexes lie outside the urban areas.`,
@@ -68,7 +69,7 @@ export function scienceLens(data) {
     return {
       id: "adv-science-share", group: "knowledge", name: "Science jobs",
       icon: "l-degrees", emoji: "🔬", unit: "of employed residents", format: "pct", scale: "linear",
-      domain: robust(data.levels.fuas.rows.map((r) => share(r.ref))), ramp: SCIENCE_RAMP, higher_is: "neutral", source: "census23",
+      domain: robust(data.levels.fuas.rows.map((r) => share(r.ref))), ramp: SCIENCE_RAMP, higher_is: "neutral", source: "census23", nulls: "outside",
       description: `${sci?.label || "Science"} workers as a share of employed residents, by functional urban area (2023 Census, counted where they live). Grey hexes lie outside the urban areas.`,
       note: "Census counts by usual residence, randomly rounded to base 3; sums over an urban area are ≈.",
       values,

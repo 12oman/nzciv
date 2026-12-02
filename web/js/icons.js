@@ -838,6 +838,90 @@ const RAW = {
     ],
   },
 
+  // ---- NZ lenses (docs/DATA_CONTRACTS.md, the NZ lens set)
+  'l-te-reo': {
+    // a speech bubble in front of a second one: a conversation (people who can hold one in te reo Māori)
+    bg: '#2f5a6b',
+    paths: [
+      T('M9.4 2.2h11c1.4 0 2.4 1 2.4 2.4v6c0 1.4-1 2.4-2.4 2.4h-1v3l-3.4-3H9.4C8 13 7 12 7 10.6v-6c0-1.4 1-2.4 2.4-2.4Z'),
+      F('M3.6 7.4h11c1.4 0 2.4 1 2.4 2.4v6.6c0 1.4-1 2.4-2.4 2.4H8.4l-4 3.4v-3.4h-.8c-1.4 0-2.4-1-2.4-2.4V9.8c0-1.4 1-2.4 2.4-2.4Z'),
+      D('M4.6 11.4h9M4.6 14.6h6', 1.2),
+    ],
+  },
+  'l-maori-descent': {
+    // a line of descent: one forebear, two children, three grandchildren (ancestry, not ethnicity or iwi)
+    bg: '#3a5a2f',
+    paths: [
+      TS('M12 6.4v3.2M12 9.6H6.4v3M12 9.6h5.6v3M6.4 15.4v2.2M6.4 17.6H3.6v1.4M6.4 17.6h3v1.4M17.6 15.4v3.6', 1.6),
+      F(circle(12, 4, 2.6)),
+      F(circle(6.4, 13.4, 2.3)),
+      F(circle(17.6, 13.4, 2.3)),
+      F(circle(3.6, 20.4, 1.8)),
+      F(circle(9.4, 20.4, 1.8)),
+      F(circle(17.6, 20.4, 1.8)),
+    ],
+  },
+  'l-active-travel': {
+    // a bicycle
+    bg: '#2f6b5a',
+    paths: [
+      S(circle(5.6, 15.6, 4.2), 2),
+      S(circle(18.4, 15.6, 4.2), 2),
+      S('M5.6 15.6L9.4 8.2h7.4L18.4 15.6M9.4 8.2l3 7.4h-6.8M16.8 8.2l-4.4 7.4M8.4 5.6h3', 1.8),
+      TS('M16.8 8.2l-.8-3.2h2.6', 1.6),
+      F(circle(12.4, 15.6, 1.4)),
+    ],
+  },
+  'l-indigenous-forest': {
+    // a tree fern (ponga): a slender trunk and arching fronds, set against a rounded canopy
+    bg: '#24502e',
+    paths: [
+      T(circle(17.6, 10.4, 4.8)),
+      F('M11.1 8.6h1.8l.5 13.8h-2.8Z'),
+      S('M12 8.4C9.6 5.6 5.6 5 2 7.4', 1.9),
+      S('M12 8.4C14.4 5.6 18.4 5 22 7.4', 1.9),
+      S('M12 8.4C10.6 4.8 11 2.8 12 1.6', 1.9),
+      S('M12 8.4C9.4 8.4 5.6 10.4 3.4 13.6', 1.9),
+      S('M12 8.4C14.6 8.4 18.4 10.4 20.6 13.6', 1.9),
+      D('M11.4 12.6h1.2M11.4 15.8h1.2M11.4 19h1.2', 1),
+    ],
+  },
+  'l-dairy-density': {
+    // a dairy cow side-on; patches show through the body
+    bg: '#4a5a6b',
+    paths: [
+      T('M6.4 9.6h5.2v4.6H6.4Z'),
+      T(circle(14.6, 12.6, 1.8)),
+      F('M3.4 9.2c0-.9.7-1.6 1.6-1.6h11.6l2.6-2.4h2.2l1.4 2.4-.8 2.6h-2.4v4.4c0 .9-.7 1.6-1.6 1.6h-.6v4.6h-2.2v-4.6H8.2v4.6H6v-4.6h-.4c-1.2 0-2.2-1-2.2-2.2Z' +
+        'M6.4 9.6h5.2v4.6H6.4Z' + circle(14.6, 12.6, 1.8)),
+      S('M3.6 8.6C2.2 9.6 1.8 11.4 2.2 13.4', 1.4),
+      D('M12.2 17.4h3', 1),
+    ],
+  },
+  'l-sheep-density': {
+    // a sheep: a woolly body, a small face with an ear held apart from it, four legs
+    bg: '#6b5a3a',
+    paths: [
+      S('M9 16.6v4.4M11.8 16.8v4.2M15.6 16.8v4.2M18.4 16.6v4.4', 1.8),
+      F(circle(9.8, 10.8, 3.3)),
+      F(circle(13.8, 9.2, 3.6)),
+      F(circle(17.8, 11, 3.3)),
+      F(circle(11.4, 14.2, 3)),
+      F(circle(16.2, 14.4, 2.9)),
+      F(ellipse(3.9, 10.6, 2.1, 2.7, 25)),
+      T(ellipse(4.6, 7.4, 1.6, 0.8, -30)),
+      D(circle(3.4, 10, 0.3), 1),
+    ],
+  },
+  'l-quakes': {
+    // a seismograph trace over cracked ground
+    bg: '#6b3a3a',
+    paths: [
+      T('M1.6 18.6h8.2l1.6 1.8 1.4-1.8h9.6v3.6H1.6Z'),
+      S('M1.6 11.6h3.4l1.8-3.8 2.6 8.6 2.8-13.2 2.6 11.6 2-6.4 1.6 3.2h4', 2),
+    ],
+  },
+
   // ---- county lenses
   'l-faith': {
     bg: '#5a3a7a',
@@ -938,6 +1022,25 @@ export const ALIASES = {
   'm-fort': 'm-army',
   'w-natural': 'w-park',
   'l-faith_tradition': 'l-faith-tradition',
+  // lenses.json ids (the NZ lens set) as icon ids, both spellings, for code that looks an icon up by lens id
+  'l-te_reo': 'l-te-reo',
+  'l-maori_descent': 'l-maori-descent',
+  'l-deprivation': 'l-poverty',
+  'l-rent': 'l-home',
+  'l-no_vehicle': 'l-commute',
+  'l-no-vehicle': 'l-commute',
+  'l-active_travel': 'l-active-travel',
+  'l-religion': 'l-faith',
+  'l-largest_religion': 'l-faith-tradition',
+  'l-largest-religion': 'l-faith-tradition',
+  'l-earthquakes': 'l-quakes',
+  'l-indigenous_forest': 'l-indigenous-forest',
+  'l-indigenous': 'l-indigenous-forest',
+  'l-dairy_density': 'l-dairy-density',
+  'l-sheep_density': 'l-sheep-density',
+  'l-wellbeing': 'l-amenities',
+  'l-overseas_born': 'l-foreign-born',
+  'l-overseas-born': 'l-foreign-born',
   'd-commercial_hub': 'd-commercial-hub',
   'd-industrial_zone': 'd-industrial-zone',
   'd-theater_square': 'd-theater-square',
