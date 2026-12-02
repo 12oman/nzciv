@@ -33,11 +33,12 @@ const GLYPHS = {
     <path d="M32 11 36 28 53 32 36 36 32 53 28 36 11 32 28 28z" fill="#fff4d2" stroke="#2a1d08" stroke-width="1.4" stroke-linejoin="round"/>
     <path d="M32 11 36 28 32 32zM53 32 36 36 32 32zM32 53 28 36 32 32zM11 32 28 28 32 32z" fill="#c9a45c"/>
     <circle cx="32" cy="32" r="2.6" fill="#2a1d08"/>`,
-  // a heater shield with a star over two chevrons
-  military: `<path d="M32 11 49 16.5V30c0 11-7.5 18.5-17 23-9.5-4.5-17-12-17-23V16.5z" fill="#fff4d2" stroke="#2a1d08" stroke-width="1.6" stroke-linejoin="round"/>
+  // a heater shield bearing a plain roundel (a placeholder; the NZDF-style emblem is M6 art)
+  defence: `<path d="M32 11 49 16.5V30c0 11-7.5 18.5-17 23-9.5-4.5-17-12-17-23V16.5z" fill="#fff4d2" stroke="#2a1d08" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M32 15.5 45 19.6V30c0 8.6-5.6 14.6-13 18.6z" fill="#d9c79a" opacity=".55"/>
-    <path d="m32 18.5 2.1 4.4 4.8.5-3.6 3.2 1 4.7-4.3-2.5-4.3 2.5 1-4.7-3.6-3.2 4.8-.5z" fill="#b4872f" stroke="#2a1d08" stroke-width=".9" stroke-linejoin="round"/>
-    <path d="m22.5 36 9.5 5.5 9.5-5.5M22.5 41.5 32 47l9.5-5.5" fill="none" stroke="#2a1d08" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+    <circle cx="32" cy="31" r="10" fill="#3f6fc2" stroke="#2a1d08" stroke-width="1.3"/>
+    <circle cx="32" cy="31" r="6.4" fill="#fff4d2" stroke="#2a1d08" stroke-width=".9"/>
+    <circle cx="32" cy="31" r="3.2" fill="#c24a3e"/>`,
   // a merchant's balance with a coin on one pan
   commerce: `<path d="M32 15v32" stroke="#2a1d08" stroke-width="3.4" stroke-linecap="round"/><path d="M32 15v32" stroke="#fff4d2" stroke-width="1.6" stroke-linecap="round"/>
     <path d="M15 21h34" stroke="#2a1d08" stroke-width="3.6" stroke-linecap="round"/><path d="M15 21h34" stroke="#fff4d2" stroke-width="1.8" stroke-linecap="round"/>

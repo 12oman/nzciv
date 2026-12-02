@@ -1,12 +1,15 @@
-// Top-bar search over cities and states: prefix matches first, then word-prefix, then substring; ties by population.
+// Top-bar search over towns, cities and regions: prefix matches first, then word-prefix, then substring; ties by population.
 import { esc, popShort } from "../format.js";
 import { icon } from "../ui/icon.js";
 
+// Case- and macron-insensitive (NFD, combining marks stripped); punctuation, including the "/" of dual names, becomes
+// a space, so either half of "Aoraki / Mount Cook" matches as a word prefix.
 const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const MAX = 8;
 
 /**
- * opts: {cities, states (list of {name, abbr, population?}), onPick({kind:'city'|'state', city?, index?})}
+ * opts: {cities, regions (list of {name, full?, abbr, population?}; index = world.json regions index),
+ *        onPick({kind:'city'|'region', city?, index?})}
  */
 export function initSearch(opts) {
   const input = document.getElementById("search-input");
@@ -14,7 +17,7 @@ export function initSearch(opts) {
   if (!input || !box) return { focus() {}, close() {}, get isOpen() { return false; } };
   // The full placeholder only fits the wide search box; narrower ones say just "Search".
   const narrow = matchMedia("(max-width: 1120px)");
-  const setPlaceholder = () => (input.placeholder = narrow.matches ? "Search" : "Search towns & regions");
+  const setPlaceholder = () => (input.placeholder = narrow.matches ? "Search" : "Search towns, cities & regions");
   setPlaceholder();
   narrow.addEventListener?.("change", setPlaceholder);
 
@@ -23,10 +26,11 @@ export function initSearch(opts) {
     entries.push({ kind: "city", city: c, name: c.name, n: norm(c.name), full: norm(c.full), pop: c.population || 0,
       sub: c.full || "", label: c.name });
   }
-  (opts.states || []).forEach((s, index) => {
+  (opts.regions || []).forEach((s, index) => {
     if (!s) return;
-    entries.push({ kind: "state", index, name: s.name, n: norm(s.name), full: norm(s.abbr), abbr: (s.abbr || "").toLowerCase(),
-      pop: s.population || 0, sub: "Region", label: s.name });
+    // `full` holds the ISO abbr and Stats NZ's full name ("Northland Region", "Area Outside Region" for the Chathams).
+    entries.push({ kind: "region", index, name: s.name, n: norm(s.name), full: norm(`${s.abbr || ""} ${s.full || ""}`),
+      abbr: (s.abbr || "").toLowerCase(), pop: s.population || 0, sub: "Region", label: s.name });
   });
 
   let results = [];
@@ -64,7 +68,7 @@ export function initSearch(opts) {
 
   function render() {
     if (!results.length) {
-      box.innerHTML = input.value.trim() ? `<div class="sr-empty">No city or state matches “${esc(input.value.trim())}”</div>` : "";
+      box.innerHTML = input.value.trim() ? `<div class="sr-empty">No town, city or region matches “${esc(input.value.trim())}”</div>` : "";
       box.hidden = !input.value.trim();
       input.setAttribute("aria-expanded", String(!box.hidden));
       input.removeAttribute("aria-activedescendant");
@@ -73,7 +77,7 @@ export function initSearch(opts) {
     }
     box.innerHTML = results
       .map((e, i) => `<div class="sr-item ${i === sel ? "sel" : ""}" role="option" id="sr-${i}" aria-selected="${i === sel}" data-i="${i}">
-        <span class="sr-ic">${e.kind === "state" ? icon("terrain", "🗺️", { size: 16 }) : icon("pop", "🏙️", { size: 16 })}</span>
+        <span class="sr-ic">${e.kind === "region" ? icon("terrain", "🗺️", { size: 16 }) : icon("pop", "🏙️", { size: 16 })}</span>
         <span class="sr-main"><b>${esc(e.label)}</b><span class="sr-sub">${esc(e.sub)}</span></span>
         <span class="sr-pop">${e.pop ? popShort(e.pop) : ""}</span></div>`)
       .join("");
@@ -90,7 +94,7 @@ export function initSearch(opts) {
     close();
     input.value = "";
     input.blur();
-    opts.onPick(e.kind === "city" ? { kind: "city", city: e.city } : { kind: "state", index: e.index });
+    opts.onPick(e.kind === "city" ? { kind: "city", city: e.city } : { kind: "region", index: e.index });
   }
 
   function close() {

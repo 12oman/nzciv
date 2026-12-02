@@ -1,4 +1,4 @@
-// The map-art model: turns the optional map-layer files (infrastructure, military, wonders, trade) into what the layers
+// The map-art model: turns the optional map-layer files (infrastructure, defence, wonders, trade) into what the layers
 // draw, once per data arrival, and decides where each site stands inside its hex so sites never sit on a city tile
 // or on each other.
 //
@@ -6,43 +6,52 @@
 //   model fields: net, ports, airports, installations, ranges (cell sets), parks (cell sets), wonders, routes, data
 //   each site item: {kind, data, cell, x, y (km, where it is drawn), size(Rpx) → css px, minRpx, prio}
 //   visibleSites(model, layerId, Rpx) → items drawn at this zoom (decluttered, cached per zoom bucket)
-//   wonderMotif(wonder) → the sprite motif for a wonders.json row (WONDER_MOTIF_BY_ID, else a generic one by kind)
+//   wonderMotif(wonder) → the sprite motif for a wonders.json row (WONDER_MOTIF_BY_ID, then MOTIF_BY_NAME, else a
+//   generic one by kind)
 //
-// Sites whose true hex is a city tile (or a big metro's spill tile, or the hexes its banner covers) are drawn on the
-// nearest free hex one ring out, leaning toward their true point; item.cell stays the true hex and item.drawCell is
-// where the glyph stands (item.nudged = true). Tooltips always describe the true site.
+// Sites whose true hex is a city tile (or a big urban area's spill tile, or the hexes its banner covers) are drawn on
+// the nearest free hex one ring out, leaning toward their true point; item.cell stays the true hex and item.drawCell
+// is where the glyph stands (item.nudged = true). Tooltips always describe the true site.
+//
+// Zoom rules are in hex radius css px (Rpx). The NZ grid has 5 km hexes, so the whole-country view sits near Rpx 2–3
+// (usaciv's was 6–10): the site thresholds below are usaciv's scaled by about 0.4, so each kind appears at the same
+// zoom relative to the home view.
 import { prepareNetwork, prepareRoutes, portTier, airportTier } from "../../render/art/improvements.js";
 import { prepareCellSet, fortKind, isAirfieldName } from "../../render/art/sites.js";
-import { metroSpill } from "../../render/art/city.js";
+import { urbanSpill } from "../../render/art/city.js";
+import { SIZE } from "../../sizes.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /**
- * What each wonder looks like, by wonders.json id: the motif names a sprite in render/art/sites.js WONDER_MOTIFS.
- * Picked by hand from what the site is (a canyon, a forest, a statue, …); ids not listed get a generic motif for
- * their kind (see sites.js drawWonder).
+ * What each wonder looks like, by wonders.json id (`doc-<NaPALIS id>`, `gw-<slug>`, `uni-<slug>`, `hnz-<List no.>`):
+ * the motif names a sprite in render/art/sites.js WONDER_MOTIFS. Empty until wonders.json is built (M5): ids are
+ * only added here once they are read from the real file, never guessed. Until then MOTIF_BY_NAME picks by name.
  */
-export const WONDER_MOTIF_BY_ID = {
-  // national parks and park units
-  "nps-GRCA": "canyon", "nps-ZION": "canyon",
-  "nps-ROMO": "peak", "nps-GLAC": "peak", "nps-GRTE": "peak", "nps-YOSE": "peak",
-  "nps-GRSM": "forest", "nps-OLYM": "forest", "nps-ACAD": "forest", "nps-CUVA": "forest", "nps-INDU": "forest",
-  "nps-JOTR": "desert",
-  "nps-YELL": "geyser", "nps-HOSP": "geyser",
-  "nps-JEFF": "arch", "nps-MALL": "obelisk",
-  "nps-GOGA": "bridge", "nps-GATE": "coast", "nps-GUIS": "coast",
-  "nps-LAKE": "dam",
-  // landmarks
-  "nps-STLI": "statue", "nhl-66000808": "mission", "nhl-84003872": "gantry", "nhl-66000899": "mound",
-  "nhl-66000496": "adobe", "nhl-87002652": "ballpark", "nps-INDE": "brickhall", "nhl-66000826": "rotunda",
-  "nps-MORU": "carved", "nhl-66000377": "quarter", "nps-WRBR": "flight", "nps-GOSP": "spike",
-};
+export const WONDER_MOTIF_BY_ID = {};
+
+/** Motif by the wonder's name, first match wins (NZ art is M6: these reuse the existing sprites). */
+export const MOTIF_BY_NAME = [
+  [/Fiordland|Milford|Whanganui/i, "canyon"],
+  [/Tongariro|Egmont|Taranaki|Aoraki|Mount Cook|Aspiring|Arthur's Pass|Routeburn|Kepler/i, "peak"],
+  [/Abel Tasman|Paparoa|Hump Ridge|Lighthouse/i, "coast"],
+  [/Kahurangi|Nelson Lakes|Westland|Rakiura|Heaphy|Waikaremoana|Te Urewera/i, "forest"],
+  [/Rotorua|Whakarewarewa|Wai-O-Tapu|geotherm/i, "geyser"],
+  [/Bridge/i, "bridge"],
+  [/Dam\b/i, "dam"],
+  [/Church|Cathedral|Chapel|St\.? [A-Z]/, "mission"],
+  [/Parliament/i, "rotunda"],
+  [/Memorial|Cenotaph/i, "memorial"],
+  [/Castle|House|Station|Hall|Building/i, "brickhall"],
+];
 const UNI_MOTIFS = ["hall", "redhall", "spire"];
 
 export function wonderMotif(x) {
   const m = WONDER_MOTIF_BY_ID[x?.id];
   if (m) return m;
   if (x?.kind === "university") return UNI_MOTIFS[hashStr(x.id) % 3];
+  const name = `${x?.name || ""} ${x?.listed_as || ""}`;
+  for (const [re, motif] of MOTIF_BY_NAME) if (re.test(name)) return motif;
   return null; // drawWonder falls back to a generic motif by kind and variant
 }
 
@@ -55,19 +64,21 @@ const RING = ring(0.52), CITY_RING = ring(0.64);
 // Zoom rules (hex radius in css px) and sizes (css px), per site kind. Exported for the gallery and the docs.
 export const SITE_RULES = {
   port: {
-    minRpx: (p) => (p.rank <= 12 ? 10 : p.rank <= 50 ? 22 : 40),
+    // NZ has ~22 ports: the top 5 by tonnes show near the home view, the top 12 a step in, the rest close up
+    // (an unranked port, rank null, waits for the close-up)
+    minRpx: (p) => (p.rank != null && p.rank <= 5 ? 4 : p.rank != null && p.rank <= 12 ? 8 : 14),
     size: (tier, Rpx) => clamp(Rpx * [1.0, 0.86, 0.72][tier], 13, [66, 58, 50][tier]),
   },
   airport: {
-    minRpx: (tier) => [10, 15, 22, 36, 36][tier],
+    minRpx: (tier) => [4, 6, 9, 14, 14][tier] ?? 14,
     size: (tier, Rpx) => clamp(Rpx * [1.0, 0.86, 0.72, 0.62, 0.62][tier], 12, [62, 54, 46, 40, 40][tier]),
   },
   fort: {
-    minRpx: (f) => (f.tier === "major" ? 8 : f.tier === "base" ? 22 : 40),
+    minRpx: (f) => (f.tier === "major" ? 3.5 : f.tier === "base" ? 9 : 16),
     size: (tier, Rpx) => clamp(Rpx * (tier === "major" ? 1.0 : tier === "base" ? 0.8 : 0.62), 12, tier === "major" ? 66 : 52),
   },
   wonder: {
-    minRpx: () => 2.4,
+    minRpx: () => 1.5,
     size: (rank, Rpx) => clamp(Rpx * 1.3, rank <= 5 ? 15 : 13, 88),
   },
 };
@@ -91,19 +102,24 @@ export function createModel(w) {
         const tier = airportTier(a);
         return { kind: "airport", data: a, cell: a.cell, tier, prio: 400 + tier * 1000 + k, minRpx: SITE_RULES.airport.minRpx(tier), pref: towards(w, a, 30) };
       });
-    } else if (name === "military") {
+    } else if (name === "defence") {
       m.installations = (data?.installations || []).filter(okCell(w)).map((f, k) => ({
         kind: "fort", data: f, cell: f.cell, tier: f.tier, fort: fortKind(f.component), prio: 200 + k,
-        minRpx: SITE_RULES.fort.minRpx(f), pref: 150, muted: f.status && f.status !== "act", coastal: nearWater(w, f.cell), airfield: isAirfieldName(f.name),
+        minRpx: SITE_RULES.fort.minRpx(f), pref: 150, muted: !!f.status && f.status !== "act", coastal: nearWater(w, f.cell),
+        airfield: f.component === "air_force" || isAirfieldName(f.name),
       }));
-      m.ranges = (data?.ranges || []).filter((r) => Array.isArray(r.cells) && r.cells.length).map((r) => ({ range: r, ...prepareCellSet(w, r.cells) }));
+      // Restricted ground: an installation with a boundary polygon carries the hexes it covers (e.g. the Waiouru
+      // training area). defence.json has no separate ranges list; each set keeps its installation as `range`.
+      m.ranges = (data?.installations || []).filter((f) => Array.isArray(f.cells) && f.cells.length)
+        .map((f) => ({ range: f, ...prepareCellSet(w, f.cells) }));
       m.rangeById = new Map(m.ranges.map((r) => [r.range.id, r]));
     } else if (name === "wonders") {
       m.wonders = (data?.wonders || []).filter(okCell(w)).map((x, k) => ({
         kind: "wonder", data: x, cell: x.cell, wkind: x.kind, prio: (x.rank || 99) * 4 + k * 0.01, minRpx: SITE_RULES.wonder.minRpx(),
         pref: 90, variant: hashStr(x.id) % 3, motif: wonderMotif(x),
       }));
-      m.parks = (data?.wonders || []).filter((x) => x.kind === "natural" && Array.isArray(x.cells) && x.cells.length > 1)
+      // protected land: the national parks' hexes (readers key on the rule, not the kind: DATA_CONTRACTS wonders.json)
+      m.parks = (data?.wonders || []).filter((x) => x.rule === "national_park" && Array.isArray(x.cells) && x.cells.length > 1)
         .map((x) => ({ wonder: x, ...prepareCellSet(w, x.cells) }));
     } else if (name === "trade") {
       m.routes = data ? prepareRoutes(w, data) : [];
@@ -157,12 +173,13 @@ const angDist = (a, b) => {
   return Math.min(d, 360 - d);
 };
 
-// Hexes a site should not stand on: city tiles, big metros' spill tiles, and the two hexes above a sizeable city where
-// its banner plate sits (banners are drawn over the map every frame, so a site there would be hidden).
-const BANNER_POP = 2.5e5;
+// Hexes a site should not stand on: city tiles, big urban areas' spill tiles, and the two hexes above a sizeable city
+// where its banner plate sits (banners are drawn over the map every frame, so a site there would be hidden).
+// SIZE.layerBannerPop (web/js/sizes.js): 50,000 for NZ (usaciv: 250,000).
+const BANNER_POP = SIZE.layerBannerPop;
 function blockedCells(w) {
   const out = new Set(w.cityByCell.keys());
-  try { for (const c of metroSpill(w).keys()) out.add(c); } catch { /* no spill art: city tiles only */ }
+  try { for (const c of urbanSpill(w).keys()) out.add(c); } catch { /* no spill art: city tiles only */ }
   for (const [cell, city] of w.cityByCell) {
     if (!(city.population >= BANNER_POP)) continue;
     for (const d of [4, 5]) {
@@ -175,7 +192,7 @@ function blockedCells(w) {
 
 /**
  * The hex to draw a site on: its own, or for a blocked hex the best free one: its own footprint nearby or one ring out,
- * and only when that ring is all taken (a dense metro on a coast) two rings out. Null-safe for sites without x/y.
+ * and only when that ring is all taken (a dense urban area on a coast) two rings out. Null-safe for sites without x/y.
  */
 const WATER_OK = new Set(["coast", "bridge", "dam"]);
 function chooseCell(m, it, blocked, load) {

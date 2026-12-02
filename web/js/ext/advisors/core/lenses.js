@@ -27,90 +27,92 @@ const robust = (vals, q = 0.02) => {
   return s.length ? [quantile(s, q), quantile(s, 1 - q)] : [0, 1];
 };
 
-/** Population growth per hex: by metro / micro area (other hexes grey) or by state. */
-export function growthLens(data, by = "metros") {
+/** Population growth per hex: by functional urban area (other hexes grey) or by region. */
+export function growthLens(data, by = "fuas") {
   return memo(data, `growth-${by}`, () => {
-    const { app, cellMetro } = data;
+    const { app, cellFua } = data;
     const n = app.w.grid.size, owner = app.w.raw.owner;
     const values = new Array(n).fill(null);
-    const yrs = (data.nat.growth_years || []).join("–");
+    const yrs = (data.nat.growth_years || data.nation?.growth_years || []).join("–");
     let vals;
-    if (by === "states") {
-      const rows = data.levels.states.rows;
+    if (by === "regions") {
+      const rows = data.levels.regions.rows;
       for (let i = 0; i < n; i++) if (owner[i] >= 0) values[i] = rows[owner[i]]?.v.growth ?? null;
-      vals = rows.map((r) => r.v.growth);
+      vals = rows.filter((r) => r.ranked).map((r) => r.v.growth);
     } else {
-      for (const [cell, city] of cellMetro) if (owner[cell] >= 0 && fin(city.growth)) values[cell] = city.growth;
-      vals = data.levels.metros.rows.map((r) => r.v.growth);
+      for (const [cell, city] of cellFua) if (owner[cell] >= 0 && fin(city.growth)) values[cell] = city.growth;
+      vals = data.levels.fuas.rows.map((r) => r.v.growth);
     }
     return {
-      id: `adv-growth-${by}`, group: "people", name: by === "states" ? "Growth by state" : "Growth by metro",
+      id: `adv-growth-${by}`, group: "people", name: by === "regions" ? "Growth by region" : "Growth by urban area",
       icon: "l-people", emoji: "📈", unit: "population change", format: "pct", scale: "linear",
-      domain: symDomain(vals), ramp: GROWTH_RAMP, higher_is: "neutral", source: "pep_population",
-      description: by === "states"
-        ? `Population change ${yrs} by state (Census population estimates).`
-        : `Population change ${yrs} by metro and micro area (Census population estimates). Grey hexes lie outside them.`,
+      domain: symDomain(vals), ramp: GROWTH_RAMP, higher_is: "neutral", source: "census23",
+      description: by === "regions"
+        ? `Change in the census usually resident population ${yrs} by region (Stats NZ, both censuses on 2023 boundaries).`
+        : `Change in the census usually resident population ${yrs} by functional urban area (Stats NZ, both censuses on 2023 SA2 boundaries). Grey hexes lie outside the urban areas.`,
+      note: "Census counts are randomly rounded to base 3; an urban area's count is a sum of its areas' counts (≈).",
       values,
     };
   });
 }
 
-/** Science-yield workers as a share of employed residents, per metro / micro area (other hexes grey). */
+/** Science-yield workers as a share of employed residents, per functional urban area (other hexes grey). */
 export function scienceLens(data) {
   return memo(data, "science", () => {
-    const { app, cellMetro } = data;
+    const { app, cellFua } = data;
     const n = app.w.grid.size, owner = app.w.raw.owner;
     const values = new Array(n).fill(null);
     const share = (c) => (fin(c.yields?.science) && c.employed > 0 ? c.yields.science / c.employed : null);
-    for (const [cell, city] of cellMetro) if (owner[cell] >= 0) values[cell] = share(city);
+    for (const [cell, city] of cellFua) if (owner[cell] >= 0) values[cell] = share(city);
     const sci = app.data.nation?.yields?.find((y) => y.key === "science");
     return {
       id: "adv-science-share", group: "knowledge", name: "Science jobs",
       icon: "l-degrees", emoji: "🔬", unit: "of employed residents", format: "pct", scale: "linear",
-      domain: robust(data.levels.metros.rows.map((r) => share(r.ref))), ramp: SCIENCE_RAMP, higher_is: "neutral", source: "acs_1yr",
-      description: `${sci?.label || "Science"} workers as a share of employed residents, by metro and micro area (counted where they live). Grey hexes lie outside them.`,
+      domain: robust(data.levels.fuas.rows.map((r) => share(r.ref))), ramp: SCIENCE_RAMP, higher_is: "neutral", source: "census23",
+      description: `${sci?.label || "Science"} workers as a share of employed residents, by functional urban area (2023 Census, counted where they live). Grey hexes lie outside the urban areas.`,
+      note: "Census counts by usual residence, randomly rounded to base 3; sums over an urban area are ≈.",
       values,
     };
   });
 }
 
 /**
- * A county column as a map lens (each hex takes the value of the county at its centre). For counties.json columns
- * that have no lens in lenses.json (e.g. armed-forces share). opts: {name, ramp, format, unit, description, source,
- * emoji, icon, group, domain?}
+ * A territorial-authority column as a map lens (each hex takes the value of the TA it belongs to). For tas.json
+ * columns that have no lens in lenses.json. opts: {name, ramp, format, unit, description, note, source, emoji, icon,
+ * group, domain?}
  */
-export function countyLens(data, key, opts = {}) {
-  return memo(data, `county-${key}`, () => {
-    const lv = data.levels.counties;
+export function taLens(data, key, opts = {}) {
+  return memo(data, `ta-${key}`, () => {
+    const lv = data.levels.tas;
     const n = data.app.w.grid.size;
     const values = new Array(n).fill(null);
     if (lv) for (let i = 0; i < n; i++) { const r = lv.rowAtCell(i); const v = r ? r.v[key] : null; if (fin(v)) values[i] = v; }
     const f = lv?.field(key);
     return {
-      id: `adv-county-${key}`, group: opts.group || "people", name: opts.name || f?.label || key,
+      id: `adv-ta-${key}`, group: opts.group || "people", name: opts.name || f?.label || key,
       icon: opts.icon || "layers", emoji: opts.emoji || "🗺️", unit: opts.unit || f?.unit || "", format: opts.format || f?.format || "float",
       scale: "linear", domain: opts.domain || robust(lv ? lv.rows.map((r) => r.v[key]) : []), ramp: opts.ramp || SCIENCE_RAMP,
       higher_is: f?.higher_is || "neutral", source: opts.source || f?.source || "", description: opts.description || f?.description || "",
-      ...(opts.note ? { note: opts.note } : {}),
+      note: opts.note || "One value per territorial authority: every hex of a TA takes its value.",
       values,
     };
   });
 }
 
-/** A per-state value as a map lens. valueOf(abbr) → number | null. opts as countyLens plus id. */
-export function stateLens(data, id, valueOf, opts = {}) {
-  return memo(data, `state-${id}`, () => {
+/** A per-region value as a map lens. valueOf(abbr) → number | null. opts as taLens plus id. */
+export function regionLens(data, id, valueOf, opts = {}) {
+  return memo(data, `region-${id}`, () => {
     const app = data.app;
     const n = app.w.grid.size, owner = app.w.raw.owner;
-    const rows = data.levels.states.rows;
+    const rows = data.levels.regions.rows;
     const byIdx = rows.map((r) => valueOf(r.key));
     const values = new Array(n).fill(null);
     for (let i = 0; i < n; i++) if (owner[i] >= 0 && fin(byIdx[owner[i]])) values[i] = byIdx[owner[i]];
     return {
-      id: `adv-state-${id}`, group: opts.group || "people", name: opts.name || id, icon: opts.icon || "layers", emoji: opts.emoji || "🗺️",
+      id: `adv-region-${id}`, group: opts.group || "people", name: opts.name || id, icon: opts.icon || "layers", emoji: opts.emoji || "🗺️",
       unit: opts.unit || "", format: opts.format || "float", scale: "linear", domain: opts.domain || robust(byIdx, 0),
       ramp: opts.ramp || SCIENCE_RAMP, higher_is: opts.higher_is || "neutral", source: opts.source || "", description: opts.description || "",
-      ...(opts.note ? { note: opts.note } : {}),
+      note: opts.note || "One value per region: every hex of a region takes its value.",
       values,
     };
   });

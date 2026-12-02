@@ -4,7 +4,8 @@
 // of the screen that is really free (whether or not app.visibleArea() already accounts for docks) and fit world
 // boxes into it:
 //   mapArea(app)                  → {x0, y0, x1, y1} css px of map not under the top bar, docks or a sheet
-//   landBox(app)                  → km bbox of the lower 48 (cached)
+//   landBox(app)                  → km bbox of every land hex, the Chatham Islands inset included (cached)
+//   rpxScale(app, rpx)            → the camera scale (css px per km) at which a hex's radius is `rpx` css px
 //   frameBox(app, box, opts)      fly so the km box fits the free area (opts: pad, maxScale, ms)
 //   frameNation(app)              the whole country beside the dock
 //   focusPoint(app, x, y, scale)  centre a km point in the free area
@@ -50,8 +51,14 @@ export function landBox(app) {
   return box;
 }
 
+// Zoom caps are relative to the hex radius (Rpx = R × scale), not absolute px per km, so they frame the same number
+// of hexes whatever R is. FRAME_RPX is frameBox's default cap: a framed place is never drawn with hexes bigger than
+// 60 css px across their radius (2.4 px/km at R 25 in usaciv, 12 px/km at R 5).
+export const FRAME_RPX = 60;
+export const rpxScale = (app, rpx) => rpx / (app.w?.grid?.R || 5);
+
 /** Fly so that the km box fills the free map area (with `pad` css px around it). Returns the target scale. */
-export function frameBox(app, box, { pad = 28, maxScale = 2.4, ms = 750 } = {}) {
+export function frameBox(app, box, { pad = 28, maxScale = rpxScale(app, FRAME_RPX), ms = 750 } = {}) {
   if (!box || !app.fitBounds) return null;
   const a = app.visibleArea?.() || { x0: 0, y0: 0, x1: app.cam.w, y1: app.cam.h };
   const m = mapArea(app);

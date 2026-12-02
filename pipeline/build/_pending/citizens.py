@@ -19,8 +19,8 @@ import json
 import math
 from pathlib import Path
 
-from ..core.paths import WEB_DATA
-from ..core.store import load_interim, write_web
+from ...core.paths import WEB_DATA
+from ...core.store import load_interim, write_web
 
 REQUIRES = ["acs_1yr", "cities.json"]
 PRODUCES = ["citizens.json"]

@@ -1,5 +1,5 @@
 /* City View (web/js/ext/cityView): the city screen dock, the map legend and the quick panel's "Open City View"
-   button. Uses the palette in style.css (--gold, --gold-bright, --ink, --panel, --serif …). --sc = state colour. */
+   button. Uses the palette in style.css (--gold, --gold-bright, --ink, --panel, --serif …). --sc = region colour. */
 
 /* ---------- "Open City View" on the quick city panel ---------- */
 .cv-open {
@@ -129,7 +129,7 @@
 .cv-meter > i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #8a6d34, #ecd08e); }
 .cv-meter.good > i { background: linear-gradient(90deg, #4f7a2a, #9fd76a); }
 .cv-meter.bad > i { background: linear-gradient(90deg, #8a3a2a, #f08a6a); }
-.cv-meter .us { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #f8f0d8; box-shadow: 0 0 0 1px rgba(0,0,0,.6); border-radius: 1px; }
+.cv-meter .nz { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #f8f0d8; box-shadow: 0 0 0 1px rgba(0,0,0,.6); border-radius: 1px; }
 
 .cv-legend-tiles { margin-top: 12px; padding: 8px 10px; border-radius: 6px; border: 1px dashed rgba(201,164,92,.3); font-size: 11px; color: var(--ink-dim); }
 .cv-legend-tiles p { margin: 6px 0 0; line-height: 1.45; }
@@ -140,6 +140,7 @@
 .cv-tl-i small { color: var(--ink-dim); }
 
 .cv-ctable { font-size: 12px; }
+.cv-tas-l { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
 .cv-cr { display: grid; grid-template-columns: 1fr 52px 48px 56px; gap: 6px; align-items: center; padding: 4px 0; border-bottom: 1px dashed rgba(201,164,92,.14); font-variant-numeric: tabular-nums; }
 .cv-cr > span:not(:first-child) { text-align: right; }
 .cv-cr-h { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-dim); border-bottom: 1px solid rgba(201,164,92,.3); }
@@ -256,9 +257,9 @@
 .cv-fig.down::after { content: "▼"; color: #ff9a8a; }
 .cv-cz-row.focus .cv-fig:not(.lit) { opacity: .32; filter: grayscale(.7); }
 .cv-cz-row.focus .cv-fig.lit { transform: translateY(-2px); }
-.cv-cz-us { display: flex; align-items: center; gap: 5px; max-width: calc(var(--n, 10) * 24px); margin-top: 3px; font-size: 8.5px; letter-spacing: .1em; color: var(--ink-dim); }
-.cv-cz-us > div { flex: 1; display: flex; height: 4px; border-radius: 2px; overflow: hidden; opacity: .8; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
-.cv-cz-us i { display: block; height: 100%; }
+.cv-cz-nz { display: flex; align-items: center; gap: 5px; max-width: calc(var(--n, 10) * 24px); margin-top: 3px; font-size: 8.5px; letter-spacing: .1em; color: var(--ink-dim); }
+.cv-cz-nz > div { flex: 1; display: flex; height: 4px; border-radius: 2px; overflow: hidden; opacity: .8; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
+.cv-cz-nz i { display: block; height: 100%; }
 .cv-cz-out { min-height: 30px; margin-top: 4px; font-size: 11px; color: var(--ink-dim); line-height: 1.35; }
 .cv-cz-out.on { color: var(--ink); }
 .cv-cz-out small { display: block; color: var(--ink-dim); font-size: 10.5px; font-variant-numeric: tabular-nums; }
@@ -302,7 +303,7 @@
 .cv-dc-inst span { padding: 0 6px; border-radius: 8px; font-size: 10.5px; color: var(--ink); background: rgba(138,74,58,.3); border: 1px solid rgba(201,164,92,.3); }
 .cv-dc-cav { font-style: italic; }
 .cv-top { font-size: 11.5px; }
-.cv-top-r { display: grid; grid-template-columns: minmax(0, 1fr) 46px 40px 46px 46px; gap: 6px; align-items: center; padding: 4px 0; border-bottom: 1px dashed rgba(201,164,92,.14); font-variant-numeric: tabular-nums; }
+.cv-top-r { display: grid; grid-template-columns: minmax(0, 1fr) 52px 40px 46px; gap: 6px; align-items: center; padding: 4px 0; border-bottom: 1px dashed rgba(201,164,92,.14); font-variant-numeric: tabular-nums; }
 .cv-top-r > span:not(:first-child) { text-align: right; }
 .cv-top-hd { font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-dim); border-bottom: 1px solid rgba(201,164,92,.3); }
 .cv-top-n { position: relative; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: 3px; }
@@ -413,7 +414,7 @@ button.cv-cmp-n:hover { color: #fff3cf; text-decoration-color: var(--gold); }
   .cv-gdp b { font-size: 15px; }
   .cv-blds { grid-template-columns: 1fr; }
   .cv-dc-f, .cv-dc-sub, .cv-dc-mil p, .cv-dc-cav { margin-left: 0; }
-  .cv-top-r { grid-template-columns: minmax(0, 1fr) 42px 36px 42px 42px; gap: 4px; font-size: 11px; }
+  .cv-top-r { grid-template-columns: minmax(0, 1fr) 48px 36px 42px; gap: 4px; font-size: 11px; }
   .cv-cz-chip b { font-size: 15px; }
   .cv-cmp-r { grid-template-columns: minmax(0, 1.1fr) repeat(4, minmax(0, 1fr)); gap: 5px; font-size: 11px; }
   .cv-maplegend { top: calc(var(--topbar-h) + 6px); left: 6px; max-width: calc(100vw - 12px); padding: 4px 5px 4px 8px; }

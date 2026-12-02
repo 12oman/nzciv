@@ -12,6 +12,7 @@
 //   height = 300, ariaLabel
 //   onHover(point|null), onClick(point), onBrush(Set<key>|null)
 import { esc, fin, clamp, scale, ticks, logTicks, pad, extent, sizeCanvas, onWidth } from "./util.js";
+import { LOCALE } from "./fmt.js";
 
 const M = { l: 52, r: 12, t: 10, b: 38 };
 
@@ -45,7 +46,8 @@ export function createScatter(host, opts) {
     const yd = o.y?.domain || extent(valid.map((p) => p.y)) || [0, 1];
     const fix = (d, log) => (d[1] > d[0] ? d : log ? [d[0] / 2, d[0] * 2] : [d[0] - 1, d[0] + 1]);
     sx = scale(o.x?.domain ? fix(xd, xl) : pad(fix(xd, xl), 0.04, xl), [M.l, W - M.r], { log: xl });
-    sy = scale(o.y?.domain ? fix(yd, yl) : pad(fix(yd, yl), 0.05, yl), [H - M.b, M.t], { log: yl });
+    // y gets more headroom than x, so the top dots and the reference-line labels do not sit on the plot's edge
+    sy = scale(o.y?.domain ? fix(yd, yl) : pad(fix(yd, yl), 0.1, yl), [H - M.b, M.t], { log: yl });
     const smax = o.size ? Math.max(1e-12, ...valid.map((p) => (fin(p.s) ? p.s : 0))) : 1;
     const rmax = o.size?.max ?? 13, rmin = o.size?.min ?? 2;
     pts = valid.map((p) => ({
@@ -56,7 +58,7 @@ export function createScatter(host, opts) {
     })).sort((a, b) => b.r - a.r);
     root._count = valid.length;
     cv.setAttribute("aria-label", o.ariaLabel || `Scatter plot of ${valid.length} points: ${o.y?.label || "y"} against ${o.x?.label || "x"}`);
-    hint.textContent = o.brush === false ? "" : `${valid.length.toLocaleString("en-US")} points · drag to select`;
+    hint.textContent = o.brush === false ? "" : `${valid.length.toLocaleString(LOCALE)} points · drag to select`;
     draw();
   }
 
@@ -110,6 +112,7 @@ export function createScatter(host, opts) {
     c.strokeStyle = "rgba(236,208,142,.45)";
     c.fillStyle = "rgba(236,208,142,.75)";
     c.font = "10px -apple-system, system-ui, sans-serif";
+    const refLabels = [];
     for (const rl of o.refLines || []) {
       const [x0, x1] = sx.domain;
       const N = 24;
@@ -123,7 +126,8 @@ export function createScatter(host, opts) {
         if (py >= M.t && py <= H - M.b) last = [px, py];
       }
       c.stroke();
-      if (last && rl.label) { c.textAlign = "right"; c.fillText(rl.label, Math.min(last[0] - 3, W - M.r - 3), Math.max(M.t + 8, last[1] - 7)); }
+      // labels are drawn after the points (below), so no dot covers them
+      if (last && rl.label) refLabels.push([rl.label, Math.min(last[0] - 3, W - M.r - 3), Math.max(M.t + 9, last[1] - 7)]);
     }
     for (const r of o.refX || []) {
       const px = sx(r.v);
@@ -157,6 +161,16 @@ export function createScatter(host, opts) {
       for (const q of pts) if (sel.has(q.p.key)) drawPt(q, false);
     } else for (const q of pts) drawPt(q, false);
     c.globalAlpha = 1;
+    // reference-line labels, with a dark halo
+    c.font = "10px -apple-system, system-ui, sans-serif";
+    c.textAlign = "right";
+    c.lineWidth = 3;
+    c.strokeStyle = "rgba(14,10,4,.85)";
+    c.fillStyle = "rgba(236,208,142,.9)";
+    for (const [t, x, y] of refLabels) {
+      c.strokeText(t, x, y);
+      c.fillText(t, x, y);
+    }
     // labels
     if (o.labels?.length) drawLabels(c);
     c.restore();

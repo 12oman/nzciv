@@ -25,8 +25,9 @@ export function rampColor(stops, t) {
   return mix(stops[k], stops[k + 1], f - k);
 }
 
-// Civ-style "player colours" for states; neighbouring states get different ones.
-export const STATE_PALETTE = [
+// Civ-style "player colours" for regions (administrative colours, not civilisations); neighbouring regions get
+// different ones. 12 colours are plenty for 16 regions + the Chathams.
+export const REGION_PALETTE = [
   "#d8483f", "#3b7dd8", "#e2b23a", "#3aa865", "#9a58d0", "#e57c32",
   "#2fb3b0", "#d9549b", "#8cb83a", "#5b6fd8", "#b8653a", "#56c1e6",
 ].map(parseHex);

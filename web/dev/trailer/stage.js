@@ -1,14 +1,16 @@
 // The trailer's "stage": the app's real data and renderer, loaded headlessly (no app shell, no DOM UI), the same way
 // web/dev/gallery.js reuses the art modules. Every frame is drawn by render/snapshot.js renderToCanvas() with the
-// app's own static layers (ext/layers: roads, rail, ports & airports, military, wonders, trade) and, for the city
+// app's own static layers (ext/layers: roads, rail, ports & airports, defence, wonders, trade) and, for the city
 // shot, the City View's own map layer (ext/cityView/mapLayer.js) and highlight.
 //
 //   loadStage(dataUrl) → stage
 //   stage.render(canvas, view)   view = {x, y (world km), rpx (hex radius in css px), lens (id | null),
-//                                 layers: {roads, rail, hubs, military, wonders, trade} (booleans; default all off),
-//                                 banners = true, resources = true, labels = true (state names),
-//                                 city (id: City View on that metro) = null, cityAnimMs (ms into the City View
+//                                 layers: {roads, rail, hubs, defence, wonders, trade} (booleans; default all off),
+//                                 banners = true, resources = true, labels = true (region names),
+//                                 city (id: City View on that urban area) = null, cityAnimMs (ms into the City View
 //                                 border animation; default: settled)}
+//   stage.data.<optional file> is null when the file is not built yet (infrastructure, defence, wonders, trade,
+//   districts, citizens: PORT_PENDING in web/js/main.js); the storyboard leaves those parts out.
 //   The canvas is laid out at canvas.width / stage.dpr css px: stage.dpr sets how big labels and banners read.
 import { Camera } from "../../js/camera.js";
 import { prepareWorld, applyLens } from "../../js/world.js";
@@ -21,18 +23,22 @@ import { cityDistricts, badgeOf } from "../../js/ext/cityView/districts.js";
 import { createMapLayer } from "../../js/ext/cityView/mapLayer.js";
 import { formatLensTick } from "../../js/ui/lenses.js";
 
-const LAYER_KEYS = ["roads", "rail", "hubs", "military", "wonders", "trade"];
+const LAYER_KEYS = ["roads", "rail", "hubs", "defence", "wonders", "trade"];
+const CORE = ["world", "cities", "nation", "lenses", "sources", "resources", "regions"];
+const OPTIONAL = ["infrastructure", "defence", "wonders", "trade", "districts", "citizens"];
 
-async function json(base, name) {
+async function json(base, name, optional = false) {
   const r = await fetch(`${base}${name}.json`);
-  if (!r.ok) throw new Error(`${name}.json: HTTP ${r.status}`);
+  if (!r.ok) {
+    if (optional && r.status === 404) return null;
+    throw new Error(`${name}.json: HTTP ${r.status}`);
+  }
   return r.json();
 }
 
 export async function loadStage(base = "../data/") {
-  const names = ["world", "cities", "nation", "lenses", "sources", "resources", "states", "infrastructure", "military",
-    "wonders", "trade", "districts", "citizens"];
-  const vals = await Promise.all(names.map((n) => json(base, n)));
+  const names = [...CORE, ...OPTIONAL];
+  const vals = await Promise.all(names.map((n) => json(base, n, OPTIONAL.includes(n))));
   const data = Object.fromEntries(names.map((n, i) => [n, vals[i]]));
   const w = prepareWorld(data.world, data.cities, { resources: data.resources });
   const cityById = new Map(data.cities.map((c) => [c.id, c]));
@@ -40,7 +46,7 @@ export async function loadStage(base = "../data/") {
 
   // Map-art layers, exactly as ext/layers/index.js builds them; `on` is read live at draw time.
   const model = createModel(w);
-  for (const n of ["infrastructure", "military", "wonders", "trade"]) model.setData(n, data[n]);
+  for (const n of ["infrastructure", "defence", "wonders", "trade"]) model.setData(n, data[n]);
   const on = Object.fromEntries(LAYER_KEYS.map((k) => [k, false]));
   const layers = makeLayers(model, on, { app: null });
 
@@ -53,13 +59,13 @@ export async function loadStage(base = "../data/") {
 
   const cam = new Camera(data.world.width, data.world.height);
   const state = {
-    cities: data.cities, lens: null, band: null, hoverCell: -1, selectedCity: null, selectedState: null,
+    cities: data.cities, lens: null, band: null, hoverCell: -1, selectedCity: null, selectedRegion: null,
     showResources: !!w.resources, highlight: null, resourceFilter: null, cityBadges, bannerFocus: null,
   };
   // The small slice of the app API that the renderer, the layers and the City View map layer read.
   const overlays = [];
   const app = {
-    data: { ...data, counties: null }, w, cam, state, cityById, lensById,
+    data: { ...data, tas: null }, w, cam, state, cityById, lensById,
     registerOverlay(o) { overlays.push(o); overlays.sort((a, b) => (a.z ?? 0) - (b.z ?? 0)); return () => {}; },
     requestDraw() {}, invalidate() {},
     staticLayers: () => layers,
@@ -74,10 +80,10 @@ export async function loadStage(base = "../data/") {
     const m = buildModel(app, city);
     m.cityList = data.cities;
     m.landColor = cvLayer.landColor;
-    placeDistricts(m, cityDistricts(data.districts, data.military, id));
+    placeDistricts(m, cityDistricts(data.districts, data.defence, id));
     const highlight = {
       cells: new Set(m.footprint), resources: new Set(m.sites.map((s) => s.index)), dimOthers: true,
-      color: `rgb(${m.stateRGB.map((v) => v | 0).join(",")})`,
+      color: `rgb(${(m.regionRGB || m.stateRGB || [201, 164, 92]).map((v) => v | 0).join(",")})`,
     };
     const v = { city, model: m, highlight };
     cityViews.set(id, v);
@@ -125,7 +131,7 @@ export async function loadStage(base = "../data/") {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = OCEAN_BG;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      // labels: false hides the big state names (renderToCanvas has no switch for them, so the list is emptied
+      // labels: false hides the big region names (renderToCanvas has no switch for them, so the list is emptied
       // for this one draw and put back).
       const labels = w.regionLabels;
       if (view.labels === false) w.regionLabels = [];

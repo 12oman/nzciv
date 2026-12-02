@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pipeline.build import disasters, lenses
+from pipeline.build._pending import disasters, lenses
 from pipeline.sources import noaa_billion, openfema
 
 

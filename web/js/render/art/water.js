@@ -186,7 +186,7 @@ export function drawOceanTexture(ctx, vp, opts = {}) {
   patterns.mottle.setTransform(new DOMMatrix([1, 0, 0, 1, ox, oy]));
   ctx.fillStyle = patterns.mottle;
   ctx.fillRect(0, 0, W, H);
-  // Zoomed far out the marks are as big as a state: keep them quieter there.
+  // Zoomed far out the marks are as big as a region: keep them quieter there.
   ctx.globalAlpha = Rpx < 6 ? 0.55 : Rpx < 10 ? 0.75 : 1;
   patterns.waves.setTransform(new DOMMatrix([1, 0, 0, 1, ox, oy]));
   ctx.fillStyle = patterns.waves;
@@ -708,7 +708,7 @@ export function drawShore(ctx, w, cells, opts = {}) {
 }
 
 /** The smoothed water and land regions as Path2D in world km; fill or clip them with "evenodd". Lets other layers
- *  follow the smoothed coast, e.g. ctx.clip(shoreRegions(w).land, "evenodd") around the state border bands. */
+ *  follow the smoothed coast, e.g. ctx.clip(shoreRegions(w).land, "evenodd") around the region border bands. */
 export function shoreRegions(w) {
   const G = shoreGeom(w);
   return { water: G.waterRegion, land: G.landRegion };

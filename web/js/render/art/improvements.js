@@ -16,17 +16,17 @@
 //   ROAD_MIN_RPX, MAJOR_MIN_RPX, RAIL2_MIN_RPX           zoom thresholds (hex radius in css px)
 //   portTier(port), drawPort(ctx, x, y, sizeKm, opts), drawAirport(ctx, x, y, sizeKm, opts)   (any transform)
 //   prepareRoutes(w, trade) → routes; drawTradeRoutes(ctx, routes, vp, o); hitRoute(routes, x, y, Rpx, s)
-//   MODE_STYLE                                          per FAF mode: colour, dash, marker kind, label
+//   MODE_STYLE                                          per trade.json top_mode: colour, dash, marker kind, label
 //   routeArc(grid, cellA, cellB, bow) → arc               the trade-route arc geometry (for advisors drawing the same)
 //   drawTradeMarker(ctx, kind, x, y, sizePx)              the medallion marker (screen units)
 import { bucketPx, deviceScale, getSprite, drawSprite } from "./sprites.js";
 
 const H = Math.sqrt(3) / 2; // edge-midpoint distance in hex radii
-const TILE_KM = 300;
+const TILE_KM = 60; // path-cache tile: 12 hex radii at R = 5 km (PORT_PLAN §8.2)
 const DIR_COS = [0, 1, 2, 3, 4, 5].map((d) => Math.cos((d * Math.PI) / 3));
 const DIR_SIN = [0, 1, 2, 3, 4, 5].map((d) => Math.sin((d * Math.PI) / 3));
 
-export const ROAD_MIN_RPX = 10; // Interstates and main-line rail from the region view ("mid") in
+export const ROAD_MIN_RPX = 10; // motorways and main-line rail from the region view ("mid") in
 export const MAJOR_MIN_RPX = 18; // major highways and secondary rail once hexes are big enough to read them
 export const RAIL2_MIN_RPX = 18;
 const DETAIL_RPX = 30; // cobbles, centre dashes, sleepers
@@ -94,7 +94,8 @@ function buildPieces(w, links, classes, offsetOf = null) {
 
 /**
  * infrastructure.json → {roads: tiles, rail: tiles, roadLinks: Set, ports, airports, counts}.
- * Road classes: 0 Interstate, 1 major highway. Rail tiers: 0 main, 1 secondary.
+ * Road classes (infrastructure.json v3): 0 motorway, 1 state highway, 2 ferry. Rail tiers: 0 main, 1 secondary, 2 rail
+ * ferry. Ferry links (2) are not drawn yet (dashed sea crossing: PORT_PLAN M5/M6).
  */
 export function prepareNetwork(w, infra) {
   const roads = Array.isArray(infra?.roads) ? infra.roads : [];
@@ -255,10 +256,10 @@ function inkStroke(g, upx, wPx = 1.1, col = "rgba(28,20,10,.9)") {
 
 // --- ports ----------------------------------------------------------------------------------------------------------
 
-/** 0: 100M+ short tons, 1: 25–100M, 2: under 25M (the research's tonnage tiers). */
+/** 0: 15M+ tonnes of total cargo, 1: 5–15M, 2: under 5M or unknown (infrastructure.json ports `tonnes`; PORT_PLAN §8.2). */
 export function portTier(p) {
-  const t = p?.tons;
-  return t == null ? 2 : t >= 1e8 ? 0 : t >= 2.5e7 ? 1 : 2;
+  const t = p?.tonnes;
+  return t == null ? 2 : t >= 1.5e7 ? 0 : t >= 5e6 ? 1 : 2;
 }
 
 /**
@@ -480,15 +481,12 @@ function paintAirport(g, upx, tier) {
 
 // --- trade routes ---------------------------------------------------------------------------------------------------
 
-/** Per FAF mode: line colour (saturated, to read on any terrain over a parchment halo), dash pattern (in line widths;
+/** Per trade.json top_mode: line colour (saturated, to read on any terrain over a parchment halo), dash pattern (in line widths;
  * null = solid), marker kind and a label. */
 export const MODE_STYLE = {
-  truck: { color: "#ee8a1e", dash: [2.4, 1.1], marker: "cart", label: "Truck" },
+  road: { color: "#ee8a1e", dash: [2.4, 1.1], marker: "cart", label: "Road" },
   rail: { color: "#d2402f", dash: [3.2, 0.9], marker: "rail", label: "Rail" },
-  water: { color: "#1f8ad2", dash: [2.4, 1.1], marker: "boat", label: "Water" },
-  air: { color: "#18a99a", dash: [1.4, 1.2], marker: "plane", label: "Air" },
-  multiple: { color: "#9b4fd0", dash: [2.4, 1.1], marker: "cart", label: "Multiple modes" },
-  pipeline: { color: "#3a3430", dash: null, dots: "#f0a830", marker: "barrel", label: "Pipeline" },
+  coastal: { color: "#1f8ad2", dash: [2.4, 1.1], marker: "boat", label: "Coastal shipping" },
   other: { color: "#7d7466", dash: [1.6, 1.4], marker: "cart", label: "Other / unknown" },
 };
 
@@ -528,14 +526,15 @@ export function routeArc(grid, ca, cb, bow = 0.16) {
  * trade.json → [{route, a, b, pts: Float64Array [x,y,…] (a sampled arc), path, ends, len, bbox, weight, top, bow, style}],
  * biggest first. Each route is drawn as a gentle arc between its two anchor cities (the ends of trade.json `path`),
  * like a caravan route on a strategy map: arcs keep the 40 routes legible where a road-following drawing would bundle
- * them along the same Interstates. Routes that share an anchor fan out (alternating sides, growing bow by rank) so
- * they leave it as a spray rather than a single wedge. Neither form is data: FAF assigns no route.
+ * them along the same state highways. Routes that share an anchor fan out (alternating sides, growing bow by rank) so
+ * they leave it as a spray rather than a single wedge. Neither form is data: the freight study assigns no route.
  */
 export function prepareRoutes(w, trade) {
   const { grid } = w;
   const zones = new Map((trade?.zones || []).map((z) => [z.id, z]));
-  const list = [...(trade?.routes || [])].sort((p, q) => (q.value_musd || 0) - (p.value_musd || 0));
-  const vmax = Math.max(1, ...list.map((r) => r.value_musd || 0));
+  // trade.json v3 ranks routes by tonnes (thousand tonnes, `tonnes_k`); there is no dollar value
+  const list = [...(trade?.routes || [])].sort((p, q) => (q.tonnes_k || 0) - (p.tonnes_k || 0) || (p.rank ?? 1e9) - (q.rank ?? 1e9));
+  const vmax = Math.max(1, ...list.map((r) => r.tonnes_k || 0));
   const seen = new Map(); // anchor cell → routes so far
   const routes = [];
   for (const r of list) {
@@ -551,7 +550,7 @@ export function prepareRoutes(w, trade) {
     const arc = routeArc(grid, ca, cb, bow);
     routes.push({
       route: r, a: za || null, b: zb || null, ...arc, bow,
-      weight: Math.sqrt((r.value_musd || 0) / vmax), top: routes.length < TOP_ROUTES,
+      weight: Math.sqrt((r.tonnes_k || 0) / vmax), top: routes.length < TOP_ROUTES,
       style: MODE_STYLE[r.top_mode] || MODE_STYLE.other,
     });
   }

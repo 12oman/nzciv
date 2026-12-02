@@ -56,8 +56,10 @@ distances). There is no foreign land, so `owner == -2` is unused and `check` ass
    "Chatham Islands / Rēkohu"; Rēkohu is in common official use (e.g. the Chatham Islands Council) and is the
    Moriori name.
 8. **Chathams GDP.** Stats NZ publishes no Chathams series, so it is null.
-9. **City medians.** A median is shown only where Stats NZ publishes one for that geography. Medians are never averaged
-   or recomputed from bands, so many FUA medians are null and say so.
+9. **City medians.** A median is shown only where Stats NZ publishes one. Medians are never averaged or recomputed
+   from bands. Stats NZ publishes no FUA medians, so a city shows its principal urban area's published median
+   (labelled with that area and its share of the FUA's people) when that urban area holds at least 60% of the FUA's
+   census population, and null otherwise (D8a; PORT_PLAN open question 9).
 10. **City growth.** Keyless and like for like: census 2023 ÷ census 2018 − 1 on 2023 SA2 boundaries, summed to the
     FUA. Stats NZ publishes 2018 and 2023 counts on the same 2023 SA2 boundaries. Region and nation growth use the
     same census basis, so every growth figure is one method. The subnational estimates (keyless, regions and TAs)
@@ -161,3 +163,101 @@ neighbours. Changes, all at R = 5 and written into world.json's rule text:
   CBD hex, and Kawerau (which had none), Napier and Porirua get one each.
 
 Cost: land hexes fall from 4,081 to 4,054. Lakes and sound channels are wider than the real water, by design.
+
+## D8 — M3 thresholds and calls (cities, regions, nation, yields; 2026-12-02)
+
+The M3 builders (`pipeline/build/cities.py`, `regions.py`, `yields.py`, `growth.py`) re-tune every US-scale number.
+Each one, with the reason:
+
+- **Cities = all 55 FUA 2026**, no minimum population (the US code dropped small metros). The size classes are Stats
+  NZ's own (TFUA 1–4 → `fua_class`), so the pipeline has no city tiers; the browser's tiers are PORT_PLAN §8.2.
+- **Snapping a city to land**: within `ceil(40 km / (√3 R))` rings (`NEAREST_KM = 40`, 5 rings at R 5; was 8 rings of
+  25 km hexes ≈ 350 km). Seven cities snap off a water cell (Nelson, New Plymouth, Napier, Whanganui, Motueka, Thames,
+  Waiheke West: coastal centres whose gazetteer point sits in a coast hex). **Free cell**: 2 rings (≈ 17 km), unchanged;
+  no two cities share a cell.
+- **Footprint**: 4 of 7 samples, unchanged. Superseded in D8a: a sample in an SA2 split between FUAs is tested
+  against the FUA polygons, and every cell is in one footprint. (Was: SA2 → FUA by the SA2's largest land part,
+  which dropped big rural SA2s straddling an FUA edge; Gisborne had 3 hexes for 1,114 km² of land.)
+- **Position fallbacks**: the FUA name as a gazetteer City/Town inside the FUA polygon (52 of 55); else the principal
+  urban area's name (the largest Urban Rural area of the urban core: Kapiti Coast → Paraparaumu, Whitianga); else the
+  footprint centroid (Waiheke West, whose name is no gazetteer place).
+- **Counts** (population, employed, unemployed, workers by industry): an SA2 wholly inside one FUA counts with its
+  SA2 value; an SA2 split between FUAs (177 of 2,396) with its SA1s. SA2 values are preferred because SA1 cells are
+  far more often confidential (≈ 2,600 SA1s per industry). Confidential cells are left out of the sum, never replaced:
+  2,124 SA1 cells across the 55 FUAs (none of them population; 38 of them employment). Every count carries
+  `population_note` (≈, random rounding).
+- **Growth cap** `MAX_GROWTH` = **0.40** (was 0.25 over the US 4-year PEP window). The census window is 5 years and
+  Wānaka grew 28.4% (12,657 → 16,269) and Cromwell 24.5%; a 25% cap nulled a real figure. Range now +0.4% (Thames) …
+  +28.4%; regions −5.4% (Chathams) … +10.3% (Tasman); nation +6.3%.
+- **GDP year 2024**: the YE March 2025 release has regional totals for 2025 but industry detail only to 2024, and
+  apportioning needs industries, so every GDP value (cities, regions, nation, `gdp_parts`) is YE March 2024. One year
+  everywhere keeps the Gold ranks like for like. Cost: regional totals are one year older than the newest published.
+- **GDP lines** (`gdp_industries`, 18 keys): the 17 lines of "Total All Industries" plus taxes. Apportioning at this
+  level touches no CONFIDENTIAL cell (all 60 sit in sub-lines: primary/other manufacturing, forestry-mining/utilities),
+  so `gdp_undisclosed` is null everywhere. Weights: Business Demography employee counts at **February 2024** (inside
+  YE March 2024, the GDP year; corrected in D8a, which was February 2025) by SA2, summed over each line's ANZSIC06 codes (Agriculture = A01;
+  forestry, fishing, mining and utilities = A02–A05 + B + D; Accommodation and food = H; J + R + S; …); an SA2 split
+  between FUAs is shared by its SA1s' census population; owner-occupied property (no employees) by census population;
+  taxes by the FUA's share of the region's industry total. Exact-sum largest remainder to NZD 0.1 m, the rest last, so
+  Σ FUA parts + rest equals the published value exactly (check: 285 region × line values, worst gap 0.0 m). An FUA's
+  `gdp` is the sum of its lines; the region's rest absorbs Stats NZ's own rounding residual (up to NZD 4 m).
+- **Tasman and Nelson** (published as one series): split line by line with the same weights, Nelson last, so each line
+  and the total add back to the published series exactly; both carry `gdp_estimated` (≈). YE March 2024: Tasman
+  ≈ NZ$3.405 bn, Nelson ≈ NZ$4.217 bn (published together: NZ$7.622 bn).
+- **Region labels**: font height clamped to `max(2.5 R, 6) .. 60` km = 12.5 .. 60 km at R 5 (was 14 .. 110 km).
+  Canterbury gets 45 km, Otago 37 km; seven regions and the Chathams sit at the 12.5 km minimum (long, narrow or
+  small at this hex size).
+  Candidates are now compared to 0.1 km, not 1 km, because most NZ labels are under 20 km.
+- **Region medians** are the published RC values (`median_basis` = Stats NZ's region name); the Chathams use RC 99
+  (Area Outside Region). Region `pop_series` are the subnational estimates 2023–2026; the Chathams use TA 067.
+- **Energy** stays null until resources.json maps MW types (M5); the code path (`energy_by_region`) is kept.
+- **Not yet ported** builders (TAs, lenses, citizens, districts, resources, infrastructure, trade, defence, wonders,
+  disasters) moved to `pipeline/build/_pending/`, which discovery does not import; lenses.json and resources.json are
+  written by small placeholder builders so the files still exist and validate. sources.json cites only the sources
+  an active builder reads (14), not the US sources kept for the pending builders.
+
+## D8a — M3 review fixes (2026-12-02)
+
+- **GDP weights are February 2024.** The first M3 build weighted the city GDP split by Business Demography employee
+  counts at February 2025 and said that was the count nearest YE March 2024 and that the file only had 2025 and 2026.
+  Both were wrong: the February 2026 file has every year 2000–2026, and February 2024 lies inside April 2023 – March
+  2024 (February 2025 is 11 months after the GDP year). The source now also keeps the February 2024 employee counts
+  of regions and SA2s (`ec_by_year`, `EXTRA_EC_YEARS`), and `cities.py` picks the February of the GDP year (it fails
+  if the source does not carry it). NZ employees: 2,504,200 (Feb 2024), 2,451,000 (2025), 2,446,100 (2026). Every
+  city GDP value moved a little (Hamilton NZ$18.88 bn → 19.11 bn, Te Puke 1.15 → 1.08 bn, Christchurch 42.69 →
+  42.59 bn); the D7 sum check is still exact.
+- **Footprints by point.** A cell's 7 samples vote for an FUA as before, but a sample in an SA2 that is split between
+  FUAs (or lies partly outside every FUA: 177 SA2s) is tested against the FUA polygons themselves, so big rural SA2s
+  that straddle an FUA's edge count where each point falls. Footprint area ÷ FUA land area is now 0.70–1.18 for all
+  37 FUAs of 200 km² or more (was down to 0.17; Gisborne 3 → 19 hexes, 1.11; Hastings 13 → 20; Whanganui 4 → 9).
+  FUAs under 200 km² are a few 65 km² hexes, so they land between 0.73 and 1.75, and Waihī (10 km², one hex) at 6.8.
+  FUAs with no majority cell of their own fall from 19 to 4 (Tokoroa, Motueka, Ōtaki, Waihī); 7 footprints are one
+  hex.
+- **One footprint per cell.** A city's own banner cell joins its footprint and leaves any neighbour's majority
+  footprint (one cell at M3, 15771); `check` fails on a cell in two footprints.
+- **City medians** (settles PORT_PLAN open question 9): the principal urban area's published median only where that
+  urban area holds at least 60% of the FUA's census population (`MEDIAN_MIN_SHARE`); `median_basis` names the urban
+  area and its share ("urban core Hamilton (79% of the FUA's people)"). Five cities are null: Wellington (Wellington
+  urban area 48% of the FUA), Hastings (just under 60%), Nelson 57%, Kaitāia 46%, Warkworth 46%. The UI says
+  no published median covers most of the area.
+- **Commuting caveat.** City GDP is counted where people work and population where they live, so GDP per person runs
+  high in job centres (Queenstown, Wellington) and low in commuter towns (Huntly, Levin). `gdp_basis`, the Gold yield
+  description and the Economy advisor say so. Employee counts are randomly rounded, so a small line can be 0 (≈ 0).
+- **Growth is ≈** for cities (same rounded counts as population; the note says so and the UI marks it).
+- **Region display names**: regions.json `full` is "Auckland Region" (Stats NZ's boundary name is plain "Auckland")
+  and "Chatham Islands (Area Outside Region)"; world.json keeps the boundary names.
+- **Urban-area size cut-off is 40,000** (`SIZE.urbanMin`, was 30,000 in PORT_PLAN §8.2): it picks exactly the 17 FUAs
+  Stats NZ classes metropolitan or large regional (Gisborne 43.8 k is the smallest; Timaru 39.8 k is medium). The
+  Explorer's presets read it ("100k+ people", "40k+").
+- **Banners at the home view**: a plate that would collide is slid sideways, lifted one plate up, or hung below its
+  city with a leader line before it is dropped, and avoids other banner cities' spots and region names when it can.
+  All five (Auckland, Christchurch, Wellington, Hamilton, Tauranga) show at 1440 × 900 and 390 × 844
+  (`app.bannerHits()`). The 14–24 Rpx floor is 8 k (was 15 k), so most small regional centres get a banner at middle
+  zooms.
+- **City art on built-up footprint hexes**: every footprint hex of an FUA of 50 k+ with at least 20% of its land
+  developed is drawn as an extra city tile (was: one or two urban neighbours of Auckland only), and the City View
+  counts the same hexes as built-up. Wellington: 1 → 5 built-up hexes (the Hutt Valley and Porirua are 21–29%
+  developed per hex, under the world's 30% urban-cover rule, which is unchanged); Auckland 9, Christchurch 5.
+- Not changed: the phone home view. The land box (the Chathams inset included) is 1,066 × 1,440 km, so fitting its
+  width on a 390 px screen fills only about 505 of the 748 px of map height; filling the height would crop East Cape
+  and Fiordland.

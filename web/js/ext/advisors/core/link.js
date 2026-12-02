@@ -29,7 +29,7 @@ export function createLinker(app) {
   };
 
   // --- the hover beacon ------------------------------------------------------------------------------------------
-  // A hovered county can be a handful of pixels across, and a hovered place can sit under the dock. While the
+  // A hovered territorial authority can be a handful of pixels across, and a hovered place can sit under the dock. While the
   // dashboard hovers something, a pulsing gold ring (≥ 10 css px) marks its centre with its name; when the centre is
   // outside the free map area, an arrow on the area's edge points to it instead.
   function syncBeacon() {
@@ -145,9 +145,11 @@ export function createLinker(app) {
     ctx.fillText(text, lx, ly);
   }
 
+  // Padding around a framed highlight: a few hexes, but never less than a few km (R is small, 5 km).
+  const padKm = (k, floor) => Math.max(app.w.grid.R * k, floor);
   const frameBase = () => {
     const b = base ? app.highlightBounds?.(base) : null;
-    if (b) frameBox(app, padBox(b, app.w.grid.R * 3), { pad: 36 });
+    if (b) frameBox(app, padBox(b, padKm(3, 15)), { pad: 36 });
     return !!b;
   };
   return {
@@ -157,7 +159,7 @@ export function createLinker(app) {
       apply();
       if (opts.frame && base) {
         const b = app.highlightBounds?.(base);
-        if (b) frameIfHidden(app, padBox(b, app.w.grid.R * 2), 0.3, { pad: 36 });
+        if (b) frameIfHidden(app, padBox(b, padKm(2, 10)), 0.3, { pad: 36 });
       }
     },
     hover(h) {

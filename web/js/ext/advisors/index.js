@@ -14,24 +14,27 @@ import { esc, el } from "./core/util.js";
 import { icon } from "../../ui/icon.js";
 
 export const ADVISORS = [
-  { id: "energy", name: "Energy & Resources", role: "Minister of Power", color: "#d98a2b", dark: "#3a1f08", blurb: "Where the power comes from, and what lies underground.", load: () => import("./views/energy.js") },
-  { id: "economy", name: "Economy", role: "Treasurer", color: "#c9a43a", dark: "#3a2c08", blurb: "Who makes what: GDP by industry and the metros that lead it.", load: () => import("./views/economy.js") },
-  { id: "people", name: "People", role: "Keeper of the Census", color: "#c46a4f", dark: "#3a140c", blurb: "Where people live, where they are moving, how old and how new.", load: () => import("./views/people.js") },
-  { id: "prosperity", name: "Prosperity & Housing", role: "Steward of the Hearth", color: "#3f9c82", dark: "#082a22", blurb: "Incomes, home prices, rents and who is being left behind.", load: () => import("./views/prosperity.js") },
-  { id: "knowledge", name: "Knowledge", role: "Royal Scholar", color: "#4a86d6", dark: "#0a1c3a", blurb: "Degrees, broadband and the science workforce.", load: () => import("./views/knowledge.js") },
-  { id: "land", name: "Land", role: "Surveyor General", color: "#6e9a3c", dark: "#18280a", blurb: "Forest, farmland, desert and city: what covers the country.", load: () => import("./views/land.js") },
-  { id: "military", name: "Military", role: "General", color: "#8796ab", dark: "#141b26", blurb: "Bases and ranges, troops and defense dollars by state, and where veterans live.", load: () => import("./views/military.js") },
-  { id: "commerce", name: "Commerce", role: "Master of Trade", color: "#2fa4b8", dark: "#062630", blurb: "The great freight routes between metros, and the busiest ports and airports.", load: () => import("./views/commerce.js") },
-  { id: "culture", name: "Culture", role: "Keeper of Wonders", color: "#c25b9a", dark: "#2e0c22", blurb: "Wonders of the land, faith and wellbeing, and the disasters places endure.", load: () => import("./views/culture.js") },
+  { id: "energy", name: "Energy & Resources", role: "Minister of Power", color: "#d98a2b", dark: "#3a1f08", blurb: "Where the power comes from, what lies underground, and what the land grows.", load: () => import("./views/energy.js") },
+  { id: "economy", name: "Economy", role: "Treasurer", color: "#c9a43a", dark: "#3a2c08", blurb: "Who makes what: GDP by industry and the urban areas that lead it.", load: () => import("./views/economy.js") },
+  { id: "people", name: "People", role: "Keeper of the Census", color: "#c46a4f", dark: "#3a140c", blurb: "Where people live, where they are moving, how old they are and where they were born.", load: () => import("./views/people.js") },
+  { id: "prosperity", name: "Prosperity & Housing", role: "Steward of the Hearth", color: "#3f9c82", dark: "#082a22", blurb: "Incomes, rents, deprivation and who is out of work.", load: () => import("./views/prosperity.js") },
+  { id: "knowledge", name: "Knowledge", role: "Royal Scholar", color: "#4a86d6", dark: "#0a1c3a", blurb: "Degrees, internet access and the science workforce.", load: () => import("./views/knowledge.js") },
+  { id: "land", name: "Land", role: "Surveyor-General", color: "#6e9a3c", dark: "#18280a", blurb: "Native bush, plantations, pasture, tussock and town: what covers the country.", load: () => import("./views/land.js") },
+  { id: "defence", name: "Defence", role: "Chief of Defence", color: "#8796ab", dark: "#141b26", blurb: "Where the Defence Force is based: army camps, the naval base and air bases, and the towns around them.", load: () => import("./views/defence.js") },
+  { id: "commerce", name: "Commerce", role: "Master of Trade", color: "#2fa4b8", dark: "#062630", blurb: "Freight between the regions, and the busiest ports and airports.", load: () => import("./views/commerce.js") },
+  { id: "culture", name: "Culture", role: "Keeper of Wonders", color: "#c25b9a", dark: "#2e0c22", blurb: "Wonders of the land, faith and wellbeing, and the earthquakes places live with.", load: () => import("./views/culture.js") },
   { id: "explorer", name: "Explorer", role: "Cartographer", color: "#9a7bc9", dark: "#1e1236", blurb: "Slice and dice every number: any level, any columns, any chart.", load: () => import("./views/explorer.js") },
 ];
+// Old advisor ids that links may still carry.
+const ALIAS = { military: "defence" };
 const byId = new Map(ADVISORS.map((a) => [a.id, a]));
+const advisorId = (v) => (v && byId.has(ALIAS[v] || v) ? ALIAS[v] || v : null);
 // The council picker groups its advisors (any advisor not listed here is added to the last group).
 const COUNCIL = (() => {
   const g = [
     { label: "Wealth and work", ids: ["economy", "prosperity", "commerce", "energy"] },
     { label: "People and land", ids: ["people", "knowledge", "culture", "land"] },
-    { label: "Defense", ids: ["military"] },
+    { label: "Defence", ids: ["defence"] },
     { label: "Your own questions", ids: ["explorer"] },
   ];
   const listed = new Set(g.flatMap((x) => x.ids));
@@ -65,7 +68,9 @@ export function install(app) {
   const tip = createMapTip();
   const canvas = document.getElementById("map");
 
-  const ensureData = () => (dataP ??= app.loadCounties().catch(() => null).then(() => (data = buildData(app))));
+  // tas.json is optional (null until it is built): the TA level is left out and the views say so.
+  const loadTAs = () => Promise.resolve(app.loadTAs ? app.loadTAs() : app.loadData?.("tas")).catch(() => null);
+  const ensureData = () => (dataP ??= loadTAs().then(() => (data = buildData(app))));
 
   // --- top-bar button ---------------------------------------------------------------------------------------------
   const btn = app.ui.addTopButton({
@@ -150,7 +155,7 @@ export function install(app) {
     });
     root.querySelector(".adv-council-btn").setAttribute("aria-pressed", String(!adv));
     teardownView();
-    // Every advisor is national in scope: frame the whole country beside the dock when one opens (or the council
+    // Every advisor covers the whole country: frame all of New Zealand beside the dock when one opens (or the council
     // first appears), not when the same advisor is re-shown with new parameters.
     if (current !== framedFor) {
       framedFor = current;
@@ -248,7 +253,7 @@ export function install(app) {
       <p>Each advisor opens a dashboard on one part of the real economy. Hover anything to see it on the map; hover the map to find it in the charts; click to drill in.</p></div></div>
       ${COUNCIL.map((g) => `<h4 class="adv-council-h">${esc(g.label)}</h4><div class="adv-council">${g.ids.map((id) => byId.get(id)).filter(Boolean).map((a) => `<button type="button" class="adv-card" data-adv="${a.id}" style="--adv:${a.color}">
         ${emblem(a, 48)}<span class="t"><span class="r">${esc(a.role)}</span><b>${esc(a.name)}</b><span class="d">${esc(a.blurb)}</span></span></button>`).join("")}</div>`).join("")}
-      <p class="adv-note pad">All figures are public data: Census ACS and population estimates, BEA GDP, BLS QCEW, EIA and MSHA site lists, USGS land cover, DoD installation and spending files, FHWA freight flows, USACE and FAA traffic, NPS visits, NSF research spending, the U.S. Religion Census, CDC PLACES, FEMA and NOAA. Each dashboard lists its sources and caveats at the bottom.</p>`;
+      <p class="adv-note pad">All figures are public data: Stats NZ (the 2023 Census, regional GDP, Business Demography and population estimates), LINZ, Manaaki Whenua (land cover), the Electricity Authority, New Zealand Petroleum &amp; Minerals, DOC, Heritage New Zealand, GeoNet, the Ministry of Transport and the New Zealand Defence Force. Money is in New Zealand dollars. Estimates are marked ≈. Each dashboard lists its sources and caveats at the bottom; a dashboard whose data is still to come says so.</p>`;
   }
 
   // --- map → dashboard --------------------------------------------------------------------------------------------
@@ -292,7 +297,7 @@ export function install(app) {
       // Remember where the camera was when the advisors opened (not on a switch between advisors), to fly back on exit.
       if (!pendingTeardown && !current) prevCam = { x: app.cam.x, y: app.cam.y, scale: app.cam.scale };
       pendingTeardown = false;
-      show(params?.id && byId.has(params.id) ? params.id : null, params);
+      show(advisorId(params?.id), params);
     },
     exit() {
       // A switch between advisors is exit() + enter() in one go: keep the dock and only rebuild its content.
@@ -331,11 +336,11 @@ export function install(app) {
     get: () => (app.mode === "advisor" ? current || "council" : null),
     set(v) {
       if (v) {
-        const id = byId.has(v) ? v : null;
+        const id = advisorId(v);
         if (app.mode !== "advisor" || (id || "council") !== current) app.setMode("advisor", { id });
       } else if (app.mode === "advisor") app.setMode(null);
     },
   });
 
-  app.advisors = { list: ADVISORS, open: (id, params) => switchTo(id, params), get current() { return current; }, data: () => data, ensureData };
+  app.advisors = { list: ADVISORS, open: (id, params) => switchTo(advisorId(id), params), get current() { return current; }, data: () => data, ensureData };
 }

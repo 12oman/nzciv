@@ -11,7 +11,7 @@ import json
 from datetime import date, timedelta
 from pathlib import Path
 
-from ..core.store import load_interim, load_interim_payload, write_web
+from ...core.store import load_interim, load_interim_payload, write_web
 
 REQUIRES = ["_world", "fema_declarations", "noaa_billions"]
 PRODUCES = ["disasters.json"]

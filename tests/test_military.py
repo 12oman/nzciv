@@ -8,7 +8,7 @@ from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
-from pipeline.build import military
+from pipeline.build._pending import military
 from pipeline.sources import dmdc, mirta
 
 from test_check import dataset
@@ -158,14 +158,14 @@ def good_doc():
         "components": military.COMPONENTS,
         "installations": [{"id": "fort-usa", "name": "Fort", "component": "army", "joint": False, "status": "act",
                            "tier": "major", "area_km2": 500.0, "cells": [0, 1], "x": 5.0, "y": 5.0, "cell": 0,
-                           "county": "01001", "cbsa": "10000", "state": "AL"}],
+                           "county": "01001", "cbsa": "1004", "state": "AL"}],
         "ranges": [{"id": "fort-usa", "name": "Fort", "component": "army", "area_km2": 500.0, "cells": [0, 1],
                     "state": "AL", "installation": "fort-usa"}],
         "states": {"AL": {"personnel": {"active": {"army": 10, "total": 10}, "guard_reserve": {"total": None},
                                         "civilian": {"total": 3}, "total": 13},
                           "spending": {"total": 1.5e9, "pct_gdp": 0.02, "top_counties": [{"name": "A", "county": "01001"}]}}},
         "national": {"veterans": 1},
-        "cities": {"10000": {"tier": "fortress", "armed_forces": 100, "share": 0.05, "naval": False,
+        "cities": {"1004": {"tier": "fortress", "armed_forces": 100, "share": 0.05, "naval": False,
                              "installations": ["fort-usa"]}},
     }
 
@@ -173,6 +173,8 @@ def good_doc():
 class MilitaryCheckTest(unittest.TestCase):
     def run_check(self, doc):
         web, _ = dataset()
+        # The US check (build/_pending, ported to defence.py in M5) still reads v2 world.json counties.
+        web["world.json"]["counties"] = [{"geoid": "01001", "name": "A County"}, {"geoid": "01003", "name": "B County"}]
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("world.json", "cities.json"):
                 (Path(tmp) / name).write_text(json.dumps(web[name]))
@@ -197,8 +199,8 @@ class MilitaryCheckTest(unittest.TestCase):
             "range cells": lambda d: d["ranges"][0].update(cells=[5]),
             "pct_gdp": lambda d: d["states"]["AL"]["spending"].update(pct_gdp=2.5),
             "personnel": lambda d: d["states"]["AL"]["personnel"]["active"].update(army=-1),
-            "city tier": lambda d: d["cities"]["10000"].update(tier="castle"),
-            "city id": lambda d: d["cities"].update({"99999": d["cities"]["10000"]}),
+            "city tier": lambda d: d["cities"]["1004"].update(tier="castle"),
+            "city id": lambda d: d["cities"].update({"99999": d["cities"]["1004"]}),
             "dup id": lambda d: d["installations"].append(dict(d["installations"][0])),
         }
         for what, change in cases.items():

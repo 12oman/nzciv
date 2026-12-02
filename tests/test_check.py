@@ -1,4 +1,5 @@
-"""pipeline.check on a tiny synthetic dataset (a 3×2 grid): a v3 world.json plus the other files in their v2 shapes."""
+"""pipeline.check on a tiny synthetic dataset (a 3×2 grid) in the DATA_CONTRACTS v3 shapes: world, cities (FUAs),
+regions, nation, lenses, resources, sources, plus the interims check reads (_world, census23, statsnz_regional_gdp)."""
 
 import copy
 import json
@@ -8,12 +9,46 @@ import unittest
 from pathlib import Path
 
 from pipeline import check
+from pipeline.build.yields import GDP_INDUSTRIES, GDP_LINES, INDUSTRIES, gdp_lines
 
-YIELDS = {"food": 10, "production": 20, "gold": 3.5e9, "science": 5, "culture": None}
-ECON = {"population": 1000, "employed": 500, "yields": YIELDS, "jobs": {"agriculture": 10, "mining": None},
-        "median_income": 60000, "median_rent": 1200, "home_value": 300000, "unemployment": 0.05, "rent_burden": 0.3,
-        "gdp": 3.5e9, "gdp_year": 2024, "growth": 0.031, "growth_years": [2021, 2025]}
 HEX_AREA = 1.5 * math.sqrt(3) * 25.0**2
+GDP_YEAR = 2024
+SRC_KEYS = sorted({p for _, parts, _ in GDP_LINES.values() for p in parts})
+
+
+def published(scale: float) -> dict:
+    """A published regional GDP row (statsnz_regional_gdp shape): every source line `scale` × NZ$1 m."""
+    by = {k: int(scale * 1_000_000) for k in SRC_KEYS}
+    lines = gdp_lines(by)
+    return {"gdp": {str(GDP_YEAR): sum(lines.values())}, "by_industry": {str(GDP_YEAR): by}}
+
+
+def lines_of(pub: dict) -> dict:
+    return gdp_lines(pub["by_industry"][str(GDP_YEAR)])
+
+
+def split(lines: dict, shares: dict) -> tuple[dict, dict]:
+    """{fua: {key: nzd}}, {key: nzd} with the rest last (shares of 0.1 m multiples; the fixture's lines are whole m)."""
+    parts = {f: {k: round(v * s) for k, v in lines.items()} for f, s in shares.items()}
+    rest = {k: v - sum(parts[f][k] for f in parts) for k, v in lines.items()}
+    return parts, rest
+
+
+def gdp_parts(lines: dict, shares: dict) -> dict:
+    parts, rest = split(lines, shares)
+    return {"fuas": {f: sum(p.values()) for f, p in parts.items()}, "rest": sum(rest.values()),
+            "by_industry": {k: {"fuas": {f: parts[f][k] for f in parts}, "rest": rest[k]} for k in lines}}
+
+
+def econ(pop, gdp_lines_, yields=None, growth=0.031):
+    gdp = sum(gdp_lines_.values())
+    ys = {"food": 10, "production": 20, "gold": gdp, "science": 5, "culture": None} if yields is None else yields
+    return {"population": pop, "employed": 500, "yields": ys,
+            "jobs": {k: (10 if k == "agriculture" else None) for k in INDUSTRIES},
+            "median_income": 60000, "median_rent": 450, "median_basis": "urban core X", "home_value": None,
+            "unemployment": 0.05, "rent_burden": None, "gdp": gdp, "gdp_year": GDP_YEAR,
+            "gdp_by_industry": dict(gdp_lines_), "gdp_undisclosed": None, "gdp_estimated": None,
+            "growth": growth, "growth_years": [2018, 2023]}
 
 
 def world_v3():
@@ -42,64 +77,79 @@ def world_v3():
 
 
 def dataset():
-    """A v3 world plus the files not yet ported to v3 (cities, states, lenses, resources, counties: v2 shapes with NZ
-    region abbreviations), so every section of check still has a fixture until its milestone lands."""
+    """A v3 world plus every other v3 file: two cities in Northland (Wellington 1004, the capital, and Whangārei 2001),
+    two regions (Northland with both FUAs, Auckland with none), the nation, one density lens, one resource."""
     world = world_v3()
-    # v2 key kept only for the builder checks not yet ported (military, disasters: M5); check_world ignores it.
-    world["counties"] = [{"geoid": "01001", "name": "A County"}, {"geoid": "01003", "name": "B County"}]
-    # Ranks: equal values keep population order; Small has the higher GDP per person (same GDP, fewer people).
+    pub = {"01": published(1.0), "02": published(0.5)}
+    nat_pub = published(1.5)
+    ntl, auk = lines_of(pub["01"]), lines_of(pub["02"])
+    shares = {"1004": 0.6, "2001": 0.1}
+    parts, _ = split(ntl, shares)
+    big_ys = {"food": 10, "production": 20, "gold": sum(parts["1004"].values()), "science": 5, "culture": None}
+    small_ys = {**big_ys, "gold": sum(parts["2001"].values())}
+    # Ranks: equal values keep population order; Whangārei has the higher GDP per person (fewer people).
     city_ranks = {"population": 1, "gdp": 1, "gdp_per_capita": 2, "growth": 1,
-                  **{k: (None if v is None else 1) for k, v in YIELDS.items()}}
+                  **{k: (None if v is None else 1) for k, v in big_ys.items()}}
+    common = {"fua_class_name": "Metropolitan area", "population_note": "≈ sum of rounded counts",
+              "gdp_basis": "apportioned", "growth_note": None, "pop_series": None}
     cities = [
-        {"id": "10000", "name": "Big", "full": "Big, NTL", "states": ["NTL"], "metro": True, "capital": True,
-         "x": 1.0, "y": 1.0, "cell": 0, **ECON, "counties": ["01001"], "footprint": [0, 1],
-         "pop_series": {"2020": 990, "2021": 995, "2025": 1020}, "ranks": city_ranks, "peers": ["10001"]},
-        {"id": "10001", "name": "Small", "full": "Small, NTL", "states": ["NTL"], "metro": False, "capital": False,
-         "x": 40.0, "y": 40.0, "cell": 4, **ECON, "population": 10, "counties": ["01003"], "footprint": [3, 4],
-         "pop_series": None, "ranks": {k: (None if v is None else (1 if k == "gdp_per_capita" else 2))
-                                       for k, v in city_ranks.items()}, "peers": ["10000"]},
+        {"id": "1004", "name": "Wellington", "full": "Wellington functional urban area (Metropolitan area)",
+         "regions": ["NTL"], "fua_class": "metropolitan", "capital": True, "x": 1.0, "y": 1.0, "cell": 0,
+         **common, **econ(1000, parts["1004"], big_ys), "gdp_estimated": list(GDP_LINES), "tas": ["001"],
+         "footprint": [0, 1], "ranks": city_ranks, "peers": ["2001"]},
+        {"id": "2001", "name": "Whangārei", "full": "Whangārei functional urban area (Large regional centre)",
+         "regions": ["NTL"], "fua_class": "large_regional", "capital": False, "x": 40.0, "y": 40.0, "cell": 4,
+         **common, **econ(10, parts["2001"], small_ys), "gdp_estimated": list(GDP_LINES), "tas": ["002"],
+         "footprint": [3, 4], "fua_class_name": "Large regional centre",
+         "ranks": {k: (None if v is None else (1 if k == "gdp_per_capita" else 2)) for k, v in city_ranks.items()},
+         "peers": ["1004"]},
     ]
-    # Two states, so ranks have an order to check. Yields: AL > AK except culture (null in both).
-    ranks = {k: (None if v is None else 1) for k, v in YIELDS.items()}
-    small = {k: (None if v is None else v / 2) for k, v in YIELDS.items()}
-    land = {k: (0.5 if k == "forest" else 0.0) for k in check.PCT_KEYS}
-    energy = {"unit": "MW", "total": 100, "by_type": {"nuclear": 100}, "sites": {"nuclear": 1}, "note": "mapped sites only"}
-    states = [{"fips": "01", "abbr": "NTL", "name": "Northland", **ECON, "ranks": ranks,
-               "label": {"x": 10, "y": 10, "angle": 0, "size": 12}, "land": land, "energy": energy},
-              {"fips": "02", "abbr": "AUK", "name": "Auckland", **ECON, "yields": small,
-               "ranks": {k: (None if v is None else 2) for k, v in ranks.items()}, "land": None,
-               "energy": {**energy, "total": 0, "by_type": {"nuclear": 0}, "sites": {"nuclear": 0}}}]
-    nation = {"vintage": "ACS 2025 1-year", "year": 2025, "gdp_vintage": None, "nation": ECON, "industries": {"agriculture": "Agriculture"},
-              "yields": [{"key": k, "icon": f"y-{k}", "emoji": "*", "label": k, "color": "#7fbf3f", "unit": "workers", "description": "d"}
-                         for k in check.YIELD_KEYS]}
-    # Population 2000 + 1000 spread as density over full-land cells → conserves exactly.
+    cities[1]["pop_series"] = {"2023": 11, "2026": 12}
+    # Two regions, so ranks have an order to check. Yields: NTL > AUK except culture (null in both).
+    ntl_ys = {"food": 10, "production": 20, "gold": sum(ntl.values()), "science": 5, "culture": None}
+    auk_ys = {k: (None if v is None else v / 2) for k, v in ntl_ys.items()}
+    ranks = {k: (None if v is None else 1) for k, v in ntl_ys.items()}
+    land = {k: (0.5 if k == "forest" else 0.2 if k == "indigenous" else 0.0) for k in check.PCT_KEYS}
+    energy = {"unit": "MW", "total": 100, "by_type": {"hydro": 100}, "sites": {"hydro": 1}, "note": "mapped sites only"}
+    reg_common = {"growth_note": None, "pop_series": {"2023": 1100, "2026": 1200}}
+    regions = [{"code": "01", "abbr": "NTL", "name": "Northland", "full": "Northland Region", "ranked": True,
+                **econ(1000, ntl, ntl_ys), **reg_common, "ranks": ranks, "gdp_parts": gdp_parts(ntl, shares),
+                "label": {"x": 10, "y": 10, "angle": 0, "size": 12.5}, "land": land, "energy": energy},
+               {"code": "02", "abbr": "AUK", "name": "Auckland", "full": "Auckland", "ranked": True,
+                **econ(1000, auk, auk_ys), **reg_common,
+                "ranks": {k: (None if v is None else 2) for k, v in ranks.items()}, "gdp_parts": gdp_parts(auk, {}),
+                "label": None, "land": None,
+                "energy": {**energy, "total": 0, "by_type": {"hydro": 0}, "sites": {"hydro": 0}}}]
+    nat_lines = lines_of(nat_pub)
+    nation = {"vintage": "2023 Census", "year": 2023, "gdp_vintage": "Stats NZ regional GDP", "gdp_year": GDP_YEAR,
+              "growth_vintage": "2018 and 2023 Censuses", "growth_years": [2018, 2023], "currency": "NZD",
+              "rent_period": "week", "locale": "en-NZ", "nation": econ(1010, nat_lines),
+              "industries": {k: label for k, (_, label) in INDUSTRIES.items()}, "gdp_industries": dict(GDP_INDUSTRIES),
+              "yields": [{"key": k, "icon": f"y-{k}", "emoji": "*", "label": k, "color": "#7fbf3f",
+                          "unit": "nzd" if k == "gold" else "workers", "description": "d"} for k in check.YIELD_KEYS]}
+    # Population 2000 + 1000 spread as density over full-land cells → conserves the census total exactly.
     d0, d1 = 1000 / (2 * HEX_AREA), 2000 / (2 * HEX_AREA)
-    lenses = {"vintage": "ACS 2024 5-year", "groups": [{"id": "people", "name": "People"}],
+    lenses = {"vintage": "2023 Census", "unit": "SA3", "unit_rule": "r", "groups": [{"id": "people", "name": "People"}],
               "lenses": [{"id": "density", "group": "people", "name": "Population", "icon": "l-people", "emoji": "*",
                           "unit": "people / km²", "format": "float", "scale": "log", "domain": [1, 2000],
-                          "ramp": ["#000000", "#ffffff"], "higher_is": "neutral", "source": "acs_5yr", "description": "d",
-                          "values": [d0, d0, None, d1, d1, None]}]}
-    sources = [{"id": "acs_5yr", "title": "ACS", "publisher": "Census", "homepage": "h", "license": "pd", "description": "d",
-                "used_for": ["lenses"], "vintage": "2024", "files": [{"file": "a", "url": "u", "retrieved": "t", "sha256": "s", "bytes": 1}]}]
-    resources = {"types": [{"id": "nuclear", "name": "Nuclear", "category": "energy", "emoji": "*", "icon": "r-n", "color": "#e8d44d",
-                            "unit": "MW", "description": "≥ 1 MW", "source": "acs_5yr"}],
-                 "items": [{"type": "nuclear", "name": "P", "x": 5.0, "y": 5.0, "cell": 0, "value": 100, "detail": "",
-                            "state": "NTL", "cbsa": "10000"}],
-                 "summary": {"note": "mapped sites only", "national": {"nuclear": {"count": 1, "value": 100, "unit": "MW"}},
-                             "states": {"NTL": {"nuclear": {"count": 1, "value": 100, "unit": "MW"}}}}}
-    county_fields = [{"key": k, "label": k, "format": f, "unit": None, "higher_is": "neutral", "source": "acs_5yr",
-                      "description": "d"}
-                     for k, f in [("geoid", "text"), ("name", "text"), ("state", "text"), ("population", "int"),
-                                  ("land_km2", "km2"), ("density", "float"), ("poverty", "pct"), ("cbsa", "text")]]
-    counties = {"vintage": "ACS 2024 5-year", "fields": county_fields, "columns": [f["key"] for f in county_fields],
-                "rows": [["01001", "A County", "NTL", 1000, 100.0, 10.0, 0.12, "10000"],
-                         ["01003", "B County", "NTL", 2000, 50.0, 40.0, None, None]]}
+                          "ramp": ["#000000", "#ffffff"], "higher_is": "neutral", "source": "census23", "description": "d",
+                          "note": "usual residents; randomly rounded counts", "values": [d0, d0, None, d1, d1, None]}]}
+    sources = [{"id": "census23", "title": "2023 Census", "publisher": "Stats NZ", "homepage": "h", "license": "CC BY 4.0",
+                "description": "d", "used_for": ["cities"], "vintage": "2023",
+                "files": [{"file": "a", "url": "u", "retrieved": "t", "sha256": "s", "bytes": 1}]}]
+    resources = {"types": [{"id": "hydro", "name": "Hydro station", "category": "energy", "emoji": "*", "icon": "r-hydro",
+                            "color": "#4fa3e0", "unit": "MW", "description": "≥ 30 MW", "source": "census23"}],
+                 "items": [{"type": "hydro", "name": "P", "x": 5.0, "y": 5.0, "cell": 0, "value": 100, "detail": "",
+                            "region": "NTL", "fua": "1004"}],
+                 "summary": {"note": "mapped sites only", "national": {"hydro": {"count": 1, "value": 100, "unit": "MW"}},
+                             "regions": {"NTL": {"hydro": {"count": 1, "value": 100, "unit": "MW"}}}}}
     interim = {
-        "_world": {"data": {"counties": ["01001", "01003"], "county_samples": [[0] * 7, [0] * 7, [], [1] * 7, [1] * 7, []]}},
-        "acs_5yr": {"data": {"geos": {"0500000US01001": {"B01003_001": 1000.0}, "0500000US01003": {"B01003_001": 2000.0}}}},
+        "_world": {"data": {"unit_samples": [[0] * 7, [0] * 7, [], [1] * 7, [1] * 7, []]}},
+        "census23": {"data": {"checks": {"curp_2023_published": 3000}}},
+        "statsnz_regional_gdp": {"data": {"regions": pub, "nation": nat_pub}},
     }
-    return {"world.json": world, "cities.json": cities, "states.json": states, "nation.json": nation,
-            "lenses.json": lenses, "sources.json": sources, "resources.json": resources, "counties.json": counties}, interim
+    return {"world.json": world, "cities.json": cities, "regions.json": regions, "nation.json": nation,
+            "lenses.json": lenses, "sources.json": sources, "resources.json": resources}, interim
 
 
 class CheckTest(unittest.TestCase):
@@ -122,27 +172,46 @@ class CheckTest(unittest.TestCase):
         rep = self.run_check(*dataset())
         self.assertEqual(self.levels(rep, "FAIL"), [])
         self.assertEqual(self.levels(rep, "WARN"), [])
-        self.assertTrue(any("density conservation" in m and "100.00%" in m for m in self.levels(rep, "PASS")))
+        passes = self.levels(rep, "PASS")
+        self.assertTrue(any("density conservation" in m and "100.00%" in m for m in passes))
+        self.assertTrue(any(m.startswith("GDP sum check (D7)") for m in passes), passes)
 
     def test_missing_optional_is_a_note(self):
         web, interim = dataset()
         web["resources.json"] = None
-        web["counties.json"] = None
-        for s in web["states.json"]:
-            s["energy"] = None  # what states.py writes when resources.json is not built
+        web["lenses.json"] = None
+        for s in web["regions.json"]:
+            s["energy"] = None  # what regions.py writes when resources.json maps no MW type
         rep = self.run_check(web, interim)
         self.assertFalse(rep.failed)
         notes = " | ".join(self.levels(rep, "NOTE"))
         self.assertIn("resources.json", notes)
-        self.assertIn("counties.json", notes)
+        self.assertIn("lenses.json", notes)
+
+    def test_placeholders_validate(self):
+        """The M3 placeholders written by build/lenses.py and build/resources.py."""
+        from pipeline.build import lenses, resources
+
+        web, interim = dataset()
+        web["lenses.json"] = copy.deepcopy(lenses.PLACEHOLDER)
+        web["resources.json"] = copy.deepcopy(resources.PLACEHOLDER)
+        rep = self.run_check(web, interim)
+        self.assertEqual(self.levels(rep, "FAIL"), [])
+
+    def test_missing_m3_files_fail(self):
+        for name in ("cities.json", "regions.json", "nation.json"):
+            web, interim = dataset()
+            web[name] = None
+            with self.subTest(name):
+                self.assertTrue(self.run_check(web, interim).failed)
 
     def test_oil_summary_value_is_null(self):
         web, interim = dataset()
         res = web["resources.json"]
-        res["types"].append({**res["types"][0], "id": "oil", "unit": "km² play area"})
+        res["types"].append({**res["types"][0], "id": "oil", "unit": "km² field area"})
         res["items"].append({**res["items"][0], "type": "oil", "value": 5000})
-        res["summary"]["national"]["oil"] = {"count": 1, "value": None, "unit": "km² play area"}
-        res["summary"]["states"]["NTL"]["oil"] = {"count": 1, "value": None, "unit": "km² play area"}
+        res["summary"]["national"]["oil"] = {"count": 1, "value": None, "unit": "km² field area"}
+        res["summary"]["regions"]["NTL"]["oil"] = {"count": 1, "value": None, "unit": "km² field area"}
         self.assertFalse(self.run_check(web, interim).failed)
         res["summary"]["national"]["oil"]["value"] = 5000
         self.assertTrue(self.run_check(web, interim).failed)
@@ -159,84 +228,109 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(any("version" in m for m in self.levels(rep, "FAIL")))
 
     def test_contract_violations(self):
+        def bump_rest(w, key=None):
+            gp = w["regions.json"][0]["gdp_parts"]
+            (gp if key is None else gp["by_industry"][key])["rest"] += 1_000_000
+
+        def bump_published_and_parts(w):  # self-consistent file, but not what Stats NZ published
+            s = w["regions.json"][0]
+            s["gdp"] += 1_000_000
+            s["gdp_parts"]["rest"] += 1_000_000
+
         cases = {
             "lens value on water": lambda w: w["lenses.json"]["lenses"][0]["values"].__setitem__(2, 5.0),
             "lens wrong length": lambda w: w["lenses.json"]["lenses"][0]["values"].pop(),
+            "lens usd format": lambda w: w["lenses.json"]["lenses"][0].__setitem__("format", "usd"),
             "owner out of range": lambda w: w["world.json"]["owner"].__setitem__(0, 7),
             "relief on water": lambda w: w["world.json"]["relief"].__setitem__(2, 2),
             "pct over 100": lambda w: w["world.json"]["pct"]["crop"].__setitem__(0, 90),
             "cities unsorted": lambda w: w["cities.json"].reverse(),
-            "duplicate city id": lambda w: w["cities.json"][1].__setitem__("id", "10000"),
+            "duplicate city id": lambda w: w["cities.json"][1].__setitem__("id", "1004"),
+            "city id not 4 digits": lambda w: w["cities.json"][1].__setitem__("id", "20010"),
+            "capital not Wellington": lambda w: (w["cities.json"][0].__setitem__("capital", False),
+                                                 w["cities.json"][1].__setitem__("capital", True)),
+            "two capitals": lambda w: w["cities.json"][1].__setitem__("capital", True),
+            "bad fua_class": lambda w: w["cities.json"][0].__setitem__("fua_class", "metro"),
+            "city TA not 3 digits": lambda w: w["cities.json"][0].__setitem__("tas", ["01"]),
+            "city TA not in world": lambda w: w["cities.json"][0].__setitem__("tas", ["050"]),
+            "city without population_note": lambda w: w["cities.json"][0].pop("population_note"),
+            "city gdp_estimated null": lambda w: w["cities.json"][0].__setitem__("gdp_estimated", None),
             "bad yield key": lambda w: w["cities.json"][0].__setitem__("yields", {"food": 1}),
-            "unemployment as percent": lambda w: w["states.json"][0].__setitem__("unemployment", 5.0),
-            "state order": lambda w: w["states.json"].reverse(),
+            "unemployment as percent": lambda w: w["regions.json"][0].__setitem__("unemployment", 5.0),
+            "region order": lambda w: w["regions.json"].reverse(),
             "bad resource type": lambda w: w["resources.json"]["items"][0].__setitem__("type", "unicorn"),
             "sources without sha": lambda w: w["sources.json"][0]["files"][0].pop("sha256"),
-            "rank too big": lambda w: w["states.json"][0]["ranks"].__setitem__("food", 9),
+            "rank too big": lambda w: w["regions.json"][0]["ranks"].__setitem__("food", 9),
             "string population": lambda w: w["nation.json"]["nation"].__setitem__("population", "1000"),
             "water above sea level": lambda w: w["world.json"]["elev"].__setitem__(2, 500),
-            "state missing econ fields": lambda w: [w["states.json"][0].pop(k) for k in ("gdp", "median_income", "unemployment")],
-            "ranks missing yield keys": lambda w: w["states.json"][0].__setitem__("ranks", {"food": 1}),
-            "ranks not a permutation": lambda w: w["states.json"][1]["ranks"].__setitem__("food", 1),
-            "ranks against yield order": lambda w: (w["states.json"][0]["ranks"].__setitem__("gold", 2),
-                                                   w["states.json"][1]["ranks"].__setitem__("gold", 1)),
-            "rank on null yield": lambda w: w["states.json"][0]["ranks"].__setitem__("culture", 1),
+            "region missing econ fields": lambda w: [w["regions.json"][0].pop(k) for k in ("gdp", "median_income", "unemployment")],
+            "ranks missing yield keys": lambda w: w["regions.json"][0].__setitem__("ranks", {"food": 1}),
+            "ranks not a permutation": lambda w: w["regions.json"][1]["ranks"].__setitem__("food", 1),
+            "ranks against yield order": lambda w: (w["regions.json"][0]["ranks"].__setitem__("gold", 2),
+                                                   w["regions.json"][1]["ranks"].__setitem__("gold", 1)),
+            "rank on null yield": lambda w: w["regions.json"][0]["ranks"].__setitem__("culture", 1),
             "nation missing econ fields": lambda w: [w["nation.json"]["nation"].pop(k) for k in ("population", "gdp", "median_income")],
+            "nation in USD": lambda w: w["nation.json"].__setitem__("currency", "USD"),
+            "nation monthly rent": lambda w: w["nation.json"].__setitem__("rent_period", "month"),
+            "yield unit usd": lambda w: w["nation.json"]["yields"][2].__setitem__("unit", "usd"),
+            "nation without gdp_industries": lambda w: w["nation.json"].pop("gdp_industries"),
             "pct lens as percent": lambda w: w["lenses.json"]["lenses"].append(
                 {**w["lenses.json"]["lenses"][0], "id": "share", "format": "pct", "scale": "linear",
                  "values": [50.0, 20.0, None, 10.0, 5.0, None]}),
-            "city in unknown state": lambda w: w["cities.json"][0].__setitem__("states", ["ZZ"]),
-            "metro not a bool": lambda w: w["cities.json"][0].__setitem__("metro", "yes"),
+            "city in unknown region": lambda w: w["cities.json"][0].__setitem__("regions", ["ZZZ"]),
             "capital not a bool": lambda w: w["cities.json"][1].__setitem__("capital", 0),
             "river rank not int": lambda w: w["world.json"]["rivers"][0].__setitem__("rank", "x"),
-            "pct on non-US cell": lambda w: w["world.json"]["pct"]["forest"].__setitem__(5, 30),
-            "growth over 25%": lambda w: w["cities.json"][0].__setitem__("growth", 0.4),
-            "growth as percent": lambda w: w["states.json"][0].__setitem__("growth", 3.1),
-            "growth_years reversed": lambda w: w["cities.json"][0].__setitem__("growth_years", [2025, 2021]),
+            "pct on water cell": lambda w: w["world.json"]["pct"]["forest"].__setitem__(5, 30),
+            "growth over cap": lambda w: w["cities.json"][0].__setitem__("growth", 0.5),
+            "growth as percent": lambda w: w["regions.json"][0].__setitem__("growth", 3.1),
+            "growth_years reversed": lambda w: w["cities.json"][0].__setitem__("growth_years", [2023, 2018]),
             "growth without years": lambda w: w["nation.json"]["nation"].__setitem__("growth_years", None),
             "city missing growth": lambda w: w["cities.json"][1].pop("growth"),
-            "state growth null within a window": lambda w: w["states.json"][0].__setitem__("growth", None),
+            "city growth null without a note": lambda w: w["cities.json"][1].__setitem__("growth", None),
+            "region growth null within a window": lambda w: w["regions.json"][0].__setitem__("growth", None),
             "nation growth null within a window": lambda w: w["nation.json"]["nation"].__setitem__("growth", None),
             "growth window ends before nation year": lambda w: [
-                o.__setitem__("growth_years", [2021, 2024])
-                for o in (*w["cities.json"], *w["states.json"], w["nation.json"]["nation"])],
-            "growth windows differ": lambda w: w["cities.json"][1].__setitem__("growth_years", [2020, 2025]),
+                o.__setitem__("growth_years", [2018, 2022])
+                for o in (*w["cities.json"], *w["regions.json"], w["nation.json"]["nation"])],
+            "growth windows differ": lambda w: w["cities.json"][1].__setitem__("growth_years", [2013, 2023]),
             # City view
             "footprint without own cell": lambda w: w["cities.json"][0].__setitem__("footprint", [1]),
             "footprint unsorted": lambda w: w["cities.json"][0].__setitem__("footprint", [1, 0]),
             "footprint on water": lambda w: w["cities.json"][0].__setitem__("footprint", [0, 2]),
             "city missing footprint": lambda w: w["cities.json"][0].pop("footprint"),
-            "county geoid not a string": lambda w: w["cities.json"][0].__setitem__("counties", [1001]),
-            "pop_series negative": lambda w: w["cities.json"][0]["pop_series"].__setitem__("2021", -5),
-            "pop_series bad year": lambda w: w["cities.json"][0]["pop_series"].__setitem__("y2", 5),
-            "peer is self": lambda w: w["cities.json"][0].__setitem__("peers", ["10000"]),
-            "unknown peer": lambda w: w["cities.json"][0].__setitem__("peers", ["99999"]),
+            "pop_series negative": lambda w: w["cities.json"][1]["pop_series"].__setitem__("2023", -5),
+            "pop_series bad year": lambda w: w["cities.json"][1]["pop_series"].__setitem__("y2", 5),
+            "peer is self": lambda w: w["cities.json"][0].__setitem__("peers", ["1004"]),
+            "unknown peer": lambda w: w["cities.json"][0].__setitem__("peers", ["9999"]),
             "city ranks missing key": lambda w: w["cities.json"][0]["ranks"].pop("gdp_per_capita"),
             "city ranks against value": lambda w: (w["cities.json"][0]["ranks"].__setitem__("gdp_per_capita", 1),
                                                    w["cities.json"][1]["ranks"].__setitem__("gdp_per_capita", 2)),
             "city rank on null yield": lambda w: w["cities.json"][0]["ranks"].__setitem__("culture", 1),
-            # states land / energy
-            "land as percent": lambda w: w["states.json"][0]["land"].__setitem__("forest", 50),
-            "land missing key": lambda w: w["states.json"][0]["land"].pop("crop"),
-            "energy total wrong": lambda w: w["states.json"][0]["energy"].__setitem__("total", 999),
-            "energy without note": lambda w: w["states.json"][0]["energy"].pop("note"),
-            "energy sites disagree": lambda w: w["states.json"][0]["energy"]["sites"].__setitem__("nuclear", 0),
-            # resources state / cbsa / summary
-            "resource unknown state": lambda w: w["resources.json"]["items"][0].__setitem__("state", "ZZ"),
-            "resource unknown cbsa": lambda w: w["resources.json"]["items"][0].__setitem__("cbsa", "99999"),
-            "resource missing cbsa": lambda w: w["resources.json"]["items"][0].pop("cbsa"),
+            # regions land / energy / gdp_parts
+            "land as percent": lambda w: w["regions.json"][0]["land"].__setitem__("forest", 50),
+            "land missing indigenous": lambda w: w["regions.json"][0]["land"].pop("indigenous"),
+            "energy total wrong": lambda w: w["regions.json"][0]["energy"].__setitem__("total", 999),
+            "energy without note": lambda w: w["regions.json"][0]["energy"].pop("note"),
+            "energy sites disagree": lambda w: w["regions.json"][0]["energy"]["sites"].__setitem__("hydro", 0),
+            "gdp_parts total off": bump_rest,
+            "gdp_parts industry off": lambda w: bump_rest(w, "manufacturing"),
+            "gdp_parts missing": lambda w: w["regions.json"][0].__setitem__("gdp_parts", None),
+            "gdp_parts unknown FUA": lambda w: w["regions.json"][0]["gdp_parts"]["fuas"].__setitem__(
+                "3001", w["regions.json"][0]["gdp_parts"]["fuas"].pop("2001")),
+            "region gdp not the published value": bump_published_and_parts,
+            "city gdp not its parts": lambda w: w["cities.json"][0].__setitem__("gdp", w["cities.json"][0]["gdp"] + 2e6),
+            "nation gdp not published": lambda w: w["nation.json"]["nation"].__setitem__("gdp", 1),
+            "pop_series region bad": lambda w: w["regions.json"][0].__setitem__("pop_series", {"2023": -1}),
+            # resources region / fua / summary
+            "resource unknown region": lambda w: w["resources.json"]["items"][0].__setitem__("region", "ZZZ"),
+            "resource unknown fua": lambda w: w["resources.json"]["items"][0].__setitem__("fua", "9999"),
+            "resource missing fua": lambda w: w["resources.json"]["items"][0].pop("fua"),
+            "resource still keyed by state": lambda w: w["resources.json"]["items"][0].__setitem__(
+                "state", w["resources.json"]["items"][0].pop("region")),
             "summary missing": lambda w: w["resources.json"].pop("summary"),
-            "summary count off": lambda w: w["resources.json"]["summary"]["national"]["nuclear"].__setitem__("count", 2),
-            "summary value off": lambda w: w["resources.json"]["summary"]["states"]["NTL"]["nuclear"].__setitem__("value", 5),
-            "summary missing state": lambda w: w["resources.json"]["summary"].__setitem__("states", {}),
-            # counties.json
-            "county columns vs fields": lambda w: w["counties.json"]["columns"].reverse(),
-            "county row too short": lambda w: w["counties.json"]["rows"][0].pop(),
-            "county pct as percent": lambda w: w["counties.json"]["rows"][0].__setitem__(6, 12.0),
-            "county unknown cbsa": lambda w: w["counties.json"]["rows"][1].__setitem__(7, "99999"),
-            # (v2 "county order" against world.json counties is gone: world.json v3 has tas; tas.json replaces
-            # counties.json in M4.)
-            "county bad format": lambda w: w["counties.json"]["fields"][3].__setitem__("format", "weird"),
+            "summary count off": lambda w: w["resources.json"]["summary"]["national"]["hydro"].__setitem__("count", 2),
+            "summary value off": lambda w: w["resources.json"]["summary"]["regions"]["NTL"]["hydro"].__setitem__("value", 5),
+            "summary missing region": lambda w: w["resources.json"]["summary"].__setitem__("regions", {}),
         }
         for label, mutate in cases.items():
             web, interim = dataset()
@@ -245,31 +339,42 @@ class CheckTest(unittest.TestCase):
             with self.subTest(label):
                 self.assertTrue(self.run_check(web, interim).failed, label)
 
-    def test_published_zero_is_a_note(self):
+    def test_gdp_sum_check_against_the_source(self):
         web, interim = dataset()
-        web["cities.json"][0]["yields"] = {**YIELDS, "food": 0}
-        interim["acs_1yr"] = {"data": {"cbsa": {"10000": {"C24030_004": 0.0, "C24030_031": 0.0}}}}
+        interim["statsnz_regional_gdp"]["data"]["regions"]["01"]["by_industry"][str(GDP_YEAR)]["construction"] += 2_000_000
         rep = self.run_check(web, interim)
-        self.assertEqual(self.levels(rep, "WARN"), [])
-        self.assertTrue(any("published as 0" in m for m in self.levels(rep, "NOTE")))
+        self.assertTrue(any("GDP sum check" in m and "construction" in m for m in self.levels(rep, "FAIL")))
+
+    def test_combined_region_is_checked_as_a_sum(self):
+        """Tasman + Nelson: Stats NZ publishes one series (members 16, 17); the two regions' parts must add up to it."""
+        web, interim = dataset()
+        pub = interim["statsnz_regional_gdp"]["data"]["regions"]
+        both = published(1.5)
+        both["members"] = ["01", "02"]
+        interim["statsnz_regional_gdp"]["data"]["regions"] = {"01+02": both}
+        rep = self.run_check(web, interim)
+        self.assertEqual(self.levels(rep, "FAIL"), [])
+        both["gdp"][str(GDP_YEAR)] += 5_000_000
+        self.assertTrue(self.run_check(web, interim).failed)
+        self.assertTrue(pub)
 
     def test_null_growth_is_fine(self):
         web, interim = dataset()
-        web["cities.json"][1] = {**web["cities.json"][1], "growth": None}
+        web["cities.json"][1] = {**web["cities.json"][1], "growth": None, "growth_note": "|growth| > 40%"}
         web["cities.json"][1]["ranks"] = {**web["cities.json"][1]["ranks"], "growth": None}
-        web["states.json"][1] = {**web["states.json"][1], "growth": None, "growth_years": None}
+        web["regions.json"][1] = {**web["regions.json"][1], "growth": None, "growth_years": None}
         rep = self.run_check(web, interim)
         self.assertFalse(rep.failed)
-        self.assertTrue(any("cities growth 2021→2025: 1 of 2" in m for m in self.levels(rep, "NOTE")))
-        self.assertTrue(any(m.startswith("growth: one window 2021→2025") for m in self.levels(rep, "PASS")))
+        self.assertTrue(any("cities growth 2018→2023: 1 of 2" in m for m in self.levels(rep, "NOTE")))
+        self.assertTrue(any(m.startswith("growth: one window 2018→2023") for m in self.levels(rep, "PASS")))
 
     def test_quality_warnings(self):
         web, interim = dataset()
-        web["cities.json"][1]["cell"] = 0  # shares Big's cell
+        web["cities.json"][1]["cell"] = 0  # shares Wellington's cell
         web["cities.json"][1]["footprint"] = [0, 3, 4]
         web["lenses.json"]["lenses"][0]["values"][0] *= 3  # breaks conservation
         web["world.json"]["rivers"].append({"name": "Lost", "rank": 5, "pts": [-500.0, -500.0, -400.0, -450.0]})
-        web["cities.json"][0]["yields"] = {**YIELDS, "food": 0}
+        web["cities.json"][0]["yields"] = {**web["cities.json"][0]["yields"], "food": 0}
         web["cities.json"][0]["ranks"] = {**web["cities.json"][0]["ranks"], "food": 2}
         web["cities.json"][1]["ranks"] = {**web["cities.json"][1]["ranks"], "food": 1}
         rep = self.run_check(web, interim)
@@ -277,6 +382,14 @@ class CheckTest(unittest.TestCase):
         self.assertFalse(rep.failed)
         for text in ("density conservation", "more than one city", "outside the map", "exactly 0"):
             self.assertIn(text, warns)
+        self.assertTrue(any(m.startswith("city footprints (hexes): Wellington 2") for m in self.levels(rep, "NOTE")))
+
+    def test_footprint_cell_in_two_cities_fails(self):
+        web, interim = dataset()
+        cell = web["cities.json"][0]["footprint"][0]
+        web["cities.json"][1]["footprint"] = sorted({*web["cities.json"][1]["footprint"], cell})
+        rep = self.run_check(web, interim)
+        self.assertTrue(any("in more than one footprint" in m for m in self.levels(rep, "FAIL")))
 
     def test_city_on_water_and_null_lens_share(self):
         web, interim = dataset()
@@ -289,33 +402,23 @@ class CheckTest(unittest.TestCase):
         self.assertIn("lens density: 25.0%", warns)
 
     def test_partial_land_share(self):
-        """Cells half covered by county samples count half their area."""
+        """Cells half covered by lens-unit samples count half their area."""
         web, interim = dataset()
-        interim["_world"]["data"]["county_samples"][0] = [0, 0, 0, -1, -1, -1, 0]  # 4/7 land
+        interim["_world"]["data"]["unit_samples"][0] = [0, 0, 0, -1, -1, -1, 0]  # 4/7 land
         rep = self.run_check(web, interim)
         self.assertTrue(any("density conservation" in m for m in self.levels(rep, "WARN")))
 
-    def _add_unsampled_county(self, web, interim, pop):
-        interim["_world"]["data"]["counties"].append("01005")
-        web["world.json"]["tas"].append({"code": "003", "name": "Kaipara District"})
-        interim["acs_5yr"]["data"]["geos"]["0500000US01005"] = {"B01003_001": pop}
-
-    def test_unsampled_county_placed_is_noted(self):
-        """The lens carries the unsampled county's people (ratio exactly 1), so the line is only a NOTE."""
-        web, interim = dataset()
-        self._add_unsampled_county(web, interim, 1000.0)
-        web["lenses.json"]["lenses"][0]["values"][0] *= 2  # cells 0/1 now carry 2000 = counties 01001 + 01005
-        web["lenses.json"]["lenses"][0]["values"][1] *= 2
-        rep = self.run_check(web, interim)
-        self.assertTrue(any("hit by no sample" in m and "consistent" in m for m in self.levels(rep, "NOTE")))
-
-    def test_dropped_unsampled_county_warns(self):
-        """A county dropped by the builders: the ratio is short by exactly its share, so the check can't vouch for it."""
-        web, interim = dataset()
-        self._add_unsampled_county(web, interim, 5.0)  # 0.17%: inside CONSERVATION_TOLERANCE, so only this line can tell
-        rep = self.run_check(web, interim)
-        self.assertTrue(any("density conservation" in m for m in self.levels(rep, "PASS")))
-        self.assertTrue(any("hit by no sample" in m for m in self.levels(rep, "WARN")))
+    def test_real_data_if_built(self):
+        """The built web/data (if it is the NZ M3 build) passes check with no FAIL."""
+        root = Path(__file__).resolve().parents[1]
+        wd, idir = root / "web" / "data", root / "data" / "interim"
+        if not all((wd / n).exists() for n in check.REQUIRED) or not (idir / "statsnz_regional_gdp.json").exists():
+            self.skipTest("web/data or the interims not built")
+        cities = json.loads((wd / "cities.json").read_text())
+        if not cities or not str(cities[0].get("id", "")).isdigit() or len(cities[0]["id"]) != 4:
+            self.skipTest("cities.json is not the NZ M3 build")
+        rep = check.run(wd, idir, quiet=True)
+        self.assertEqual(self.levels(rep, "FAIL"), [])
 
 
 def inset_world():
@@ -377,7 +480,7 @@ class WorldV3Test(unittest.TestCase):
         rep, ctx = self.check(w)
         self.assertEqual(self.fails(rep), [])
         self.assertTrue(any(m.startswith("inset chathams: 1 land cells") for lv, m in rep.lines if lv == "PASS"))
-        self.assertEqual([s["fips"] for s in ctx["states"]], ["01", "99"])  # legacy alias for unported sections
+        self.assertEqual([s["code"] for s in ctx["regions"]], ["01", "99"])
 
     def test_fixture_world_passes(self):
         rep, _ = self.check(world_v3())

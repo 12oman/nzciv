@@ -2,8 +2,8 @@
 //
 //   * app.state.bannerFocus = the open city (render/banners.js): the other banners fade and drop their yield tier;
 //     a hovered one comes back to full strength, and they all still click through to their city.
-//   * Cities inside the metro's box lose their banner while the view is open (app.state.cities, the list the
-//     banners are drawn from, is narrowed and restored on close), so no plate sits on the metro's hexes. Their hexes
+//   * Cities inside the urban area's box lose their banner while the view is open (app.state.cities, the list the
+//     banners are drawn from, is narrowed and restored on close), so no plate sits on the urban area's hexes. Their hexes
 //     still open them on a click.
 //   * focusRect(ctx, cam): where the open city's banner sits on screen this frame, so the map layer's plaques,
 //     pills and labels can keep out of its way.

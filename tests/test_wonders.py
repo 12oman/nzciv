@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from pipeline.build import wonders
+from pipeline.build._pending import wonders
 from pipeline.sources import nps
 
 from test_check import dataset
@@ -119,7 +119,7 @@ def good_doc():
                   {"id": "landmark", "kind": "landmark", "curated": True, "text": "t"}],
         "wonders": [{"id": f"nps-P{k}", "name": "P", "short": "P", "kind": "natural", "rule": "national_park",
                      "rank": k, "metrics": {"visits": 10, "year": 2025}, "x": 1.0, "y": 1.0, "cell": 0,
-                     "cells": [0, 1] if k == 1 else None, "county": "01001", "cbsa": "10000", "state": "AL",
+                     "cells": [0, 1] if k == 1 else None, "county": "01001", "cbsa": "1004", "state": "AL",
                      "curated": False} for k in range(1, 31)]
                    + [{"id": "nhl-1", "name": "L", "short": "L", "kind": "landmark", "rule": "landmark", "rank": 1,
                        "metrics": {}, "x": 1.0, "y": 1.0, "cell": 3, "cells": None, "county": None, "cbsa": None,

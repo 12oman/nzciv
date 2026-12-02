@@ -1,27 +1,29 @@
-"""Population growth from the Census population estimates (PEP), one consistent series.
+"""Population growth: census 2023 ÷ census 2018 − 1, one method for every row (DECISIONS D5.10).
 
-Helper module (no build()): used by cities.py and states.py.
+Helper module (no build()): used by cities.py and regions.py.
 
-growth = population(end) / population(BASELINE_YEAR) - 1, over growth_years = [BASELINE_YEAR, end],
-where `end` is the ACS year the panels show (nation.json "year"). Both numbers come from the same
-PEP vintage, which estimates every year on the current (July 2023) metro delineations. So, unlike a
-comparison of two ACS releases, there is no border change between the two years (Chicago losing
-Kenosha County, Connecticut's planning regions, renamed areas such as Kiryas Joel-Poughkeepsie-
-Newburgh) and no mix of estimate vintages: every area is compared like for like.
+Stats NZ publishes the 2018 and 2023 census usually resident population counts on the same 2023 SA2
+boundaries, so a sum over a fixed set of SA2s compares like with like: no area is added or dropped between
+the two years. Cities sum the counts of their SA2s (census23); regions and the nation use the published
+counts of the same censuses (place_summaries RC and NZ rows). growth_years is [2018, 2023] everywhere and
+ends at nation.json "year" (2023).
 
-A CBSA's growth is still null (never a guess) when:
+growth is null (never a guess, with a reason) when:
 
-* it is not in the PEP metro file;
-* the PEP file's member counties differ from the OMB delineation the rest of the map uses (a guard
-  for a future delineation update arriving in one file before the other);
-* |growth| > MAX_GROWTH (a cap kept as a last sanity check; no US metro gained or lost a quarter of
-  its people in four years).
+* a member SA2 has no published count (null) in either census;
+* |growth| > MAX_GROWTH (a sanity cap, 40% over the five years: the fastest real FUA, Wānaka, grew 28.5%).
+
+The subnational population estimates (statsnz_spe, 30 June 2023-2026) are a separate series: they give the
+regions' pop_series, never a growth rate (estimates and census counts are not compared with each other).
 """
 
 from __future__ import annotations
 
-MAX_GROWTH = 0.25
-BASELINE_YEAR = 2021  # a ~4-year span ending at the ACS year shown in panels
+MAX_GROWTH = 0.40  # DECISIONS D8: 5-year census span; Wānaka grew 28.5% 2018→2023
+BASELINE_YEAR = 2018  # census years: 2018 and 2023, both on 2023 SA2 boundaries
+END_YEAR = 2023
+GROWTH_YEARS = [BASELINE_YEAR, END_YEAR]
+POP_2018, POP_2023 = "VAR_1_2", "VAR_1_3"  # census23 SA2 fields (census usually resident population count)
 
 
 def rate(latest: float | None, earlier: float | None) -> float | None:
@@ -32,39 +34,30 @@ def rate(latest: float | None, earlier: float | None) -> float | None:
     return round(g, 4) if abs(g) <= MAX_GROWTH else None
 
 
-class Growth:
-    """Growth rates from the processed pep_population interim, for the window ending at `end_year`."""
+def sa2_growth(rows: dict, cols: list[str], members) -> tuple[float | None, str | None]:
+    """(growth, reason when None) for a set of SA2s from the census23 `sa2` block {code: [values]}.
 
-    def __init__(self, pep: dict | None, end_year: int):
-        self.pep = pep
-        years = pep["years"] if pep else []
-        end = end_year if end_year in years else (max(years) if years else None)
-        if pep and end != end_year:
-            print(f"    PEP vintage {pep['year']} has no {end_year} estimate: growth ends in {end} "
-                  f"(check will flag this; fetch a newer pep_population)")
-        ok = pep is not None and end is not None and BASELINE_YEAR in years and end > BASELINE_YEAR
-        self.years = [BASELINE_YEAR, end] if ok else None
-        self._i = (years.index(BASELINE_YEAR), years.index(end)) if ok else None
+    Every member must have both counts; a member SA2 missing from the census table counts as a missing value.
+    """
+    i18, i23 = cols.index(POP_2018), cols.index(POP_2023)
+    members = list(members)
+    if not members:
+        return None, "no SA2s"
+    p18 = p23 = 0
+    for code in members:
+        row = rows.get(code)
+        if row is None or row[i18] is None or row[i23] is None:
+            return None, "a member SA2 has no published count in 2018 or 2023"
+        p18 += row[i18]
+        p23 += row[i23]
+    if not p18:
+        return None, "no 2018 population"
+    g = rate(p23, p18)
+    return (g, None) if g is not None else (None, f"|growth| > {MAX_GROWTH:.0%} (sanity cap)")
 
-    def _window(self, pops: list | None) -> float | None:
-        if not pops or not self._i:
-            return None
-        return rate(pops[self._i[1]], pops[self._i[0]])
 
-    def nation(self) -> float | None:
-        return self._window(self.pep["nation"]) if self.pep else None
-
-    def state(self, fips: str) -> float | None:
-        return self._window(self.pep["states"].get(fips)) if self.pep else None
-
-    def cbsa(self, code: str, members: list[str] | None) -> tuple[float | None, str | None]:
-        """(growth or None, reason when None). `members` are the delineation's county FIPS."""
-        if not self.years:
-            return None, "no population estimates"
-        rec = self.pep["cbsa"].get(code)
-        if not rec or not rec.get("pop"):
-            return None, "not in population estimates"
-        if members is not None and set(members) != set(rec["counties"]):
-            return None, "estimates use a different county list"
-        g = self._window(rec["pop"])
-        return (g, None) if g is not None else (None, f"|growth| > {MAX_GROWTH:.0%}")
+def published_growth(curp: dict | None) -> float | None:
+    """Growth from a place_summaries `curp` value {"2018": n, "2023": n} (regions and the nation)."""
+    if not curp:
+        return None
+    return rate(curp.get(str(END_YEAR)), curp.get(str(BASELINE_YEAR)))

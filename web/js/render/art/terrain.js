@@ -49,7 +49,7 @@ import { COVER, SNOW_LINE_M } from "../../terrain.js";
 import { FOREIGN } from "../../world.js";
 import { makeProjection } from "../../geo.js";
 import { css, mix, shade, parseHex } from "../../color.js";
-import { cityIsDot, metroSpill, SUBURB_ART } from "./city.js";
+import { cityIsDot, urbanSpill, SUBURB_ART } from "./city.js";
 import { lodFor, atLeast } from "./lod.js";
 import { bucketPx, deviceScale, getSprite, drawSprite, makePattern, wrapDraw, rng, spriteStats } from "./sprites.js";
 
@@ -651,7 +651,7 @@ function planCell(env, i) {
   const { w, R, lod } = env;
   if (w.water[i]) return;
   const city = w.cityByCell.get(i);
-  const spill = metroSpill(w).get(i);
+  const spill = urbanSpill(w).get(i);
   const tiled = (city && !cityIsDot(city, env.Rpx)) || (spill && !cityIsDot(spill, env.Rpx) && !cityIsDot(spill.of, env.Rpx));
   const x = w.grid.cx(i), y = w.grid.cy(i);
   const a = w.raw.owner[i] === FOREIGN ? FOREIGN_ALPHA : 1;

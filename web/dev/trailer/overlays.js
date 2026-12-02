@@ -338,6 +338,7 @@ export function pulseRing(ctx, x, y, r, alpha, t) {
  * The city "screen": a right-hand panel in the style of the app's City View dock.
  * P = {name, full, badge: {label, color, icon}, stats: [[value, label]], rows: [{label, figs: [kind…], hi: kind,
  *      ratio}], highlight (what the glowing figures are), districts: [{icon, name, line}], source}
+ * rows and districts may be empty (citizens.json / districts.json not built yet): their sections are then left out.
  * slide: 0..1 (slides in from the right).
  */
 export function cityPanel(ctx, W, H, P, alpha, slide, tt) {
@@ -407,6 +408,18 @@ export function cityPanel(ctx, W, H, P, alpha, slide, tt) {
   cy += 74;
   ctx.fillStyle = "rgba(201,164,92,.5)";
   ctx.fillRect(px, cy, pw - 88, 1.5);
+  if (P.rows?.length) cy = citizenRows(ctx, P, px, cy, pw, tt);
+  if (P.districts?.length) districtRows(ctx, P, px, cy, pw, tt);
+  // source line
+  ctx.font = `500 19px ${SANS}`;
+  spacing(ctx, 0.5);
+  ctx.fillStyle = "rgba(185,171,136,.85)";
+  ctx.fillText(P.source, px, y + h - 30, pw - 88);
+  ctx.restore();
+  ctx.restore();
+}
+
+function citizenRows(ctx, P, px, cy, pw, tt) {
   // citizens rows: one row of figures per place, the highlighted kind glowing and the rest faded back, with the
   // exact ratio written beside each row's name (the figures are rounded to 20).
   cy += 52;
@@ -462,6 +475,10 @@ export function cityPanel(ctx, W, H, P, alpha, slide, tt) {
   cy += 40 + P.rows.length * 112 - 26;
   ctx.fillStyle = "rgba(201,164,92,.5)";
   ctx.fillRect(px, cy, pw - 88, 1.5);
+  return cy;
+}
+
+function districtRows(ctx, P, px, cy, pw, tt) {
   // districts
   cy += 54;
   ctx.font = `600 24px ${SANS}`;
@@ -486,13 +503,6 @@ export function cityPanel(ctx, W, H, P, alpha, slide, tt) {
     ctx.fillText(d.line, px + 82, dy + 62, pw - 170);
     ctx.restore();
   });
-  // source line
-  ctx.font = `500 19px ${SANS}`;
-  spacing(ctx, 0.5);
-  ctx.fillStyle = "rgba(185,171,136,.85)";
-  ctx.fillText(P.source, px, y + h - 30, pw - 88);
-  ctx.restore();
-  ctx.restore();
 }
 
 // --- caravans -----------------------------------------------------------------------------------------------------
@@ -511,7 +521,7 @@ function along(pts, len, t) {
 }
 
 /**
- * Glowing goods moving along the trade routes (both directions: FAF flows are summed both ways).
+ * Glowing goods moving along the trade routes (both directions: the freight study's flows are summed both ways).
  * toScreen(x, y) → output px. sec = shot time (s). reveal 0..1 grows each route from its start.
  */
 export function caravans(ctx, routes, toScreen, sec, alpha, kpx = 1) {
@@ -522,9 +532,10 @@ export function caravans(ctx, routes, toScreen, sec, alpha, kpx = 1) {
   for (const rt of routes) {
     if (!rt.pts || !(rt.len > 0)) continue;
     const r = (rt.top ? 4.5 : 3.2) * kpx * (0.8 + 0.4 * (rt.weight ?? 0.5));
-    const spacingKm = 420;
+    // NZ routes run ~80–700 km (usaciv: 420 km spacing, 300 km/s across a 4,500 km map)
+    const spacingKm = 120;
     const n = Math.max(1, Math.round(rt.len / spacingKm));
-    const speed = 300; // km per second
+    const speed = 90; // km per second
     for (let i = 0; i < n; i++) {
       for (const dir of [1, -1]) {
         let f = ((sec * speed) / rt.len + i / n + (dir < 0 ? 0.5 / n : 0)) % 1;

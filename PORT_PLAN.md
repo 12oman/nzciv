@@ -972,7 +972,7 @@ reason in the code comment and in DATA_CONTRACTS.
 | city.js:81 `cityTileVisible` | 1 M / 250 k | | 300 k / 50 k |
 | layers.js:170 banner floor | Rpx < 40 ? 1e5 : < 70 ? 4e4 : 0 | | 1.5e4 / 5e3 / 0 |
 | layers/model.js:162 `BANNER_POP` | 2.5e5 | | 5e4 |
-| yieldReport.js:11-12, economy, people, prosperity, knowledge, land:150, explorer:206 | METRO_MIN 250 k / BIG 500 k | US | `SIZE.urbanMin = 30,000` (large regional centre and up = 17 FUAs), `SIZE.bigUrbanMin = 100,000` (metropolitan = 6) |
+| yieldReport.js:11-12, economy, people, prosperity, knowledge, land:150, explorer:206 | METRO_MIN 250 k / BIG 500 k | US | `SIZE.urbanMin = 40,000` (set at M3, DECISIONS D8a: exactly the 17 metropolitan and large regional FUAs; 30,000 would add Timaru, Blenheim, Masterton and Taupō), `SIZE.bigUrbanMin = 100,000` (metropolitan = 6) |
 | improvements.js:25 `TILE_KM` | 300 | 12 R | `12 × R` |
 | improvements.js:261 port tiers | 1e8 / 2.5e7 short tons | USACE | 1.5e7 / 5e6 tonnes (Tauranga ≈ 2.5e7 total cargo is top tier) |
 | commerce.js:335-336 legends | 10e6 / 100e6 t; 1e6 / 20e6 boardings | US | 1e6 / 1e7 t; 1e5 / 1e7 passengers |
@@ -1054,6 +1054,8 @@ import it.
 8. **Chathams GDP and estimates**: Stats NZ regional GDP has no Chathams series. Is it inside Canterbury's figure? Until
    that is confirmed, the Chathams' GDP is null.
 9. **FUA medians**: is the principal-UR published median acceptable as the city median (labelled), or null everywhere?
+   *Settled (DECISIONS D5.9, D8a): the principal urban area's published median, labelled, where it holds ≥ 60% of the
+   FUA's people; null otherwise.*
 10. **Lens spreading unit** (gate D6) and **hex radius** (gate D2): decided by measurement, but sign-off is welcome.
 11. **Region "abbr"**: the ISO 3166-2:NZ suffixes (AUK, BOP, CAN, CIT, GIS, HKB, MBH, MWT, NSN, NTL, OTA, STL, TAS,
     TKI, WGN, WKO, WTC). Confirm the current ISO list before freezing.

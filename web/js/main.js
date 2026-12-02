@@ -1,12 +1,12 @@
 import { Camera } from "./camera.js";
-import { prepareWorld, applyLens, regionIndex } from "./world.js";
+import { prepareWorld, applyLens, regionIndex, foldName } from "./world.js";
 import * as mapRender from "./render/map.js";
 import { drawBanners } from "./render/banners.js";
 import { renderTopbar } from "./ui/topbar.js";
 import { showCellTooltip, showCityTooltip, showHtmlTooltip, hideTooltip } from "./ui/tooltip.js";
 import { initLensDock, formatLensValue, lensValueAt } from "./ui/lenses.js";
 import { openCityPanel, closeCityPanel } from "./ui/cityPanel.js";
-import { openStatePanel } from "./ui/statePanel.js";
+import { openRegionPanel } from "./ui/regionPanel.js";
 import { installSheetSwipe } from "./ui/infoPanel.js";
 import { initPedia } from "./ui/pedia.js";
 import { initYieldReports } from "./ui/yieldReport.js";
@@ -35,14 +35,14 @@ async function loadJSON(name, optional = false) {
 
 // Optional data files (docs/DATA_CONTRACTS.md). Small map-layer files are fetched right after the first frame; the
 // others only when something asks for them (app.loadData(name)). A missing file (404) loads as null.
-const EAGER_DATA = ["infrastructure", "military", "wonders", "trade"];
-// TEMPORARY (port, M2): optional files whose NZ builders do not exist yet. loadData() answers null for them without a
-// request, so the app does not log a 404 for each. Remove a name when its builder lands (tas M4; citizens,
-// districts M5; infrastructure, defence/military, wonders, trade, disasters M5). counties/states are the usaciv
-// names of tas/regions and never come back.
-const PORT_PENDING = new Set([
-  "counties", "states", "tas", "citizens", "districts", "disasters", "infrastructure", "military", "defence", "wonders", "trade",
-]);
+const EAGER_DATA = ["infrastructure", "defence", "wonders", "trade"];
+// TEMPORARY (port): optional files whose NZ builders do not exist yet (their US builders wait in
+// pipeline/build/_pending/). loadData() answers null for them without a request, so the app does not log a 404 for
+// each. Remove a name when its builder lands: tas (M4); citizens, districts, disasters, infrastructure, defence,
+// wonders, trade (M5). As of M3 web/data holds world, cities, regions, nation, lenses, resources, sources.
+const PORT_PENDING = new Set(["tas", "citizens", "districts", "disasters", "infrastructure", "defence", "wonders", "trade"]);
+// usaciv file names that nzciv never builds (states → regions, counties → tas, military → defence): null, no request.
+const RETIRED_DATA = new Set(["states", "counties", "military"]);
 const DATA_NAME = /^[a-z0-9_-]+$/;
 
 // render/snapshot.js draws a whole view into any canvas; optional, with a local fallback.
@@ -53,7 +53,7 @@ const TOPBAR_H = 40;
 const CACHE_MARGIN = 160; // css px of map rendered beyond each edge of the viewport, so short pans are a blit
 const PAN_LEAD = 0.6; // a pan that runs off the cache re-renders it shifted this share of the margin ahead
 const DOUBLE_MS = 260;
-const SELECT_ANIM_MS = 33; // ~30 fps while a state's border highlight animates
+const SELECT_ANIM_MS = 33; // ~30 fps while a region's border highlight animates
 const isMobile = () => matchMedia("(max-width: 700px)").matches;
 
 async function main() {
@@ -64,13 +64,12 @@ async function main() {
   const lensFile = lenses && Array.isArray(lenses.lenses) ? lenses : { vintage: "", groups: [], lenses: [] };
   const w = prepareWorld(world, cities, { resources });
   const state = {
-    cities, lens: null, band: null, hoverCell: -1, selectedCity: null, selectedState: null, showResources: !!w.resources,
-    highlight: null, // {cells?, cities?, states?, resources?, dimOthers?, color?} (render/overlays.js)
+    cities, lens: null, band: null, hoverCell: -1, selectedCity: null, selectedRegion: null, showResources: !!w.resources,
+    highlight: null, // {cells?, cities?, regions?, resources?, dimOthers?, color?} (render/overlays.js)
     resourceFilter: null, // {types?: Set<typeId>, minValue?: number}
   };
-  // regions.json (same order as world.json regions). The panels and reports not yet renamed (M3) still take it as
-  // `states`.
-  const states = Array.isArray(regionsData) ? regionsData : null;
+  // regions.json (same order as world.json regions), or null if it is missing.
+  const regions = Array.isArray(regionsData) ? regionsData : null;
   const lensById = new Map(lensFile.lenses.map((l) => [l.id, l]));
   const cityById = new Map(cities.map((c) => [c.id, c]));
   const overlays = []; // app.registerOverlay(), sorted by z
@@ -105,8 +104,8 @@ async function main() {
     requestDraw();
     url.schedule();
   });
-  const pedia = initPedia({ world, nation, lenses: lensFile, sources: sources || [], w, resources, states });
-  const help = initHelp();
+  const pedia = initPedia({ world, nation, lenses: lensFile, sources: sources || [], w, resources, regions, cities });
+  const help = initHelp({ lenses: lensFile.lenses.length > 0 });
 
   // --- static layer cache ----------------------------------------------------------------------------------------
   // Tiles, glyphs, rivers, borders, labels and resources are rendered into an offscreen canvas covering the view
@@ -280,14 +279,14 @@ async function main() {
     }
     if (moving) requestDraw();
     else if (selectionAnimates() && !document.hidden && !animTimer) {
-      // Keep the selected state's border highlight animating, at a gentle frame rate.
+      // Keep the selected region's border highlight animating, at a gentle frame rate.
       animTimer = setTimeout(() => { animTimer = 0; requestDraw(); }, SELECT_ANIM_MS);
     }
   }
-  // render/map.js says whether the selected state's border pulses (off with prefers-reduced-motion).
+  // render/map.js says whether the selected region's border pulses (off with prefers-reduced-motion).
   function selectionAnimates() {
     if (typeof mapRender.isAnimating === "function") return !!mapRender.isAnimating(state);
-    return state.selectedState != null && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    return state.selectedRegion != null && !matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
   function requestDraw() {
     if (!queued) {
@@ -467,9 +466,9 @@ async function main() {
     flyToVisible(w.grid.cx(city.cell), w.grid.cy(city.cell), s);
   }
 
-  const stateBoxes = new Map();
-  function stateBox(idx) {
-    if (stateBoxes.has(idx)) return stateBoxes.get(idx);
+  const regionBoxes = new Map();
+  function regionBox(idx) {
+    if (regionBoxes.has(idx)) return regionBoxes.get(idx);
     const g = w.grid;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = 0; i < g.size; i++) {
@@ -481,7 +480,7 @@ async function main() {
       if (y > y1) y1 = y;
     }
     const box = Number.isFinite(x0) ? { x0: x0 - g.R, y0: y0 - g.R, x1: x1 + g.R, y1: y1 + g.R } : null;
-    stateBoxes.set(idx, box);
+    regionBoxes.set(idx, box);
     return box;
   }
 
@@ -503,8 +502,8 @@ async function main() {
     return s;
   }
 
-  function focusState(idx) {
-    const b = stateBox(idx);
+  function focusRegion(idx) {
+    const b = regionBox(idx);
     if (!b) return;
     const a = visibleArea(true);
     const pad = 36;
@@ -553,47 +552,47 @@ async function main() {
     announceEl.textContent = "";
     setTimeout(() => (announceEl.textContent = text), 30);
   };
-  const stateName = (idx) => states?.[idx]?.name || w.raw.regions[idx]?.name || "Region";
+  const regionName = (idx) => regions?.[idx]?.name || w.raw.regions[idx]?.name || "Region";
 
   function describeCanvas() {
     const parts = ["Hex map of Aotearoa New Zealand", state.lens ? `coloured by the ${state.lens.name} lens` : "showing terrain"];
     if (state.selectedCity) parts.push(`${state.selectedCity.name} selected`);
-    else if (state.selectedState != null) parts.push(`${stateName(state.selectedState)} selected`);
+    else if (state.selectedRegion != null) parts.push(`${regionName(state.selectedRegion)} selected`);
     canvas.setAttribute("aria-label", parts.join(", "));
   }
 
   const panelCtx = () => ({
-    w, nation, states, cities,
+    w, nation, regions, cities,
     onClose: () => clearSelection(),
     onPedia: () => pedia.open("Yields"),
-    onState: (idx) => selectState(idx, { fly: true }),
+    onRegion: (idx) => selectRegion(idx, { fly: true }),
     onCity: (city) => selectCity(city, { fly: true }),
   });
 
   function selectCity(city, { fly = true } = {}) {
     if (!city) return clearSelection();
     state.selectedCity = city;
-    state.selectedState = null;
+    state.selectedRegion = null;
     app.panels.city(city, panelCtx());
     if (fly && city.cell != null) focusCity(city);
     announce(`${city.name} selected. ${city.full || ""}`);
     afterSelect();
   }
 
-  function selectState(idx, { fly = false } = {}) {
+  function selectRegion(idx, { fly = false } = {}) {
     if (idx == null || !w.raw.regions[idx]) return clearSelection();
     state.selectedCity = null;
-    state.selectedState = idx;
-    app.panels.state(idx, panelCtx());
-    if (fly) focusState(idx);
-    announce(`${stateName(idx)} selected.`);
+    state.selectedRegion = idx;
+    app.panels.region(idx, panelCtx());
+    if (fly) focusRegion(idx);
+    announce(`${regionName(idx)} selected.`);
     afterSelect();
   }
 
   function clearSelection() {
-    const had = state.selectedCity || state.selectedState != null;
+    const had = state.selectedCity || state.selectedRegion != null;
     state.selectedCity = null;
-    state.selectedState = null;
+    state.selectedRegion = null;
     app.panels.close();
     if (had) announce("Selection closed.");
     afterSelect();
@@ -605,11 +604,11 @@ async function main() {
     describeCanvas();
     requestDraw();
     url.schedule();
-    const sig = state.selectedCity ? `c${state.selectedCity.id}` : state.selectedState != null ? `s${state.selectedState}` : "";
+    const sig = state.selectedCity ? `c${state.selectedCity.id}` : state.selectedRegion != null ? `r${state.selectedRegion}` : "";
     if (sig !== lastSelSig) {
       lastSelSig = sig;
       events.emit("select", state.selectedCity ? { kind: "city", city: state.selectedCity }
-        : state.selectedState != null ? { kind: "state", index: state.selectedState, state: states?.[state.selectedState] ?? null, info: w.raw.regions[state.selectedState] }
+        : state.selectedRegion != null ? { kind: "region", index: state.selectedRegion, region: regions?.[state.selectedRegion] ?? null, info: w.raw.regions[state.selectedRegion] }
           : null);
     }
   }
@@ -617,21 +616,28 @@ async function main() {
   installSheetSwipe(() => clearSelection());
 
   // --- URL state -------------------------------------------------------------------------------------------------
-  // #state= (renamed #region= with the app API in M3) accepts a REGC code ("09", "9"), an ISO abbr ("WGN", "wgn")
-  // or a name ("Manawatu-Whanganui"), case- and macron-insensitive (world.js regionIndex). Links keep the form they
-  // were opened with; the app itself writes the ISO abbr.
-  function stateFromHash(ref) {
-    return regionIndex(w, ref);
-  }
-  let stateHashRef = null; // {idx, raw}: the form of the #state value the current selection came from
+  // #region= accepts a REGC code ("09", "9"), an ISO abbr ("WGN", "wgn") or a name ("Manawatu-Whanganui"), case- and
+  // macron-insensitive (world.js regionIndex). Links keep the form they were opened with; the app itself writes the
+  // ISO abbr. #city= accepts an FUA code ("1004") or an FUA name, matched the same way ("whangarei").
+  const regionFromHash = (ref) => regionIndex(w, ref);
+  const cityFromHash = (ref) => {
+    const t = String(ref ?? "").trim();
+    if (!t) return null;
+    if (cityById.has(t)) return cityById.get(t);
+    const key = foldName(t);
+    return cities.find((c) => foldName(c.name) === key) || null;
+  };
+  let regionHashRef = null; // {idx, raw}: the form of the #region value the current selection came from
+  let cityHashRef = null; // {id, raw}: the same for #city
   const url = createHashState({
     // A flight is not "busy": read() reports its destination. Pans and wheel zooms are, until they settle.
     busy: () => cam.moving && !cam.flight && !held.size,
     read() {
-      const sel = state.selectedCity ? { city: state.selectedCity.id }
-        : state.selectedState != null ? {
-          state: stateHashRef && stateHashRef.idx === state.selectedState ? stateHashRef.raw : w.raw.regions[state.selectedState]?.abbr,
-        } : {};
+      const sel = state.selectedCity ? {
+        city: cityHashRef && cityHashRef.id === state.selectedCity.id ? cityHashRef.raw : state.selectedCity.id,
+      } : state.selectedRegion != null ? {
+        region: regionHashRef && regionHashRef.idx === state.selectedRegion ? regionHashRef.raw : w.raw.regions[state.selectedRegion]?.abbr,
+      } : {};
       return {
         lens: state.lens?.id || null,
         ...sel,
@@ -644,14 +650,15 @@ async function main() {
       const lens = p.lens ? lensById.get(p.lens) || null : null;
       if (lens !== state.lens || state.band) setLens(lens);
       if (lens) dock.remember(lens.id);
-      const city = p.city ? cities.find((c) => c.id === p.city) : null;
-      const sIdx = p.state ? stateFromHash(p.state) : -1;
-      stateHashRef = sIdx >= 0 ? { idx: sIdx, raw: p.state } : null;
+      const city = p.city ? cityFromHash(p.city) : null;
+      cityHashRef = city ? { id: city.id, raw: p.city } : null;
+      const sIdx = !city && p.region ? regionFromHash(p.region) : -1;
+      regionHashRef = sIdx >= 0 ? { idx: sIdx, raw: p.region } : null;
       if (city) {
         if (city !== state.selectedCity) selectCity(city, { fly: !p.at });
       } else if (sIdx >= 0) {
-        if (sIdx !== state.selectedState) selectState(sIdx, { fly: !p.at });
-      } else if (state.selectedCity || state.selectedState != null) clearSelection();
+        if (sIdx !== state.selectedRegion) selectRegion(sIdx, { fly: !p.at });
+      } else if (state.selectedCity || state.selectedRegion != null) clearSelection();
       if (p.at) {
         const [x, y, z] = p.at;
         const s = cam.clampScale(fitScale() * 2 ** z);
@@ -687,10 +694,10 @@ async function main() {
 
   const search = initSearch({
     cities,
-    states: w.raw.regions.map((s, i) => ({ name: states?.[i]?.name || s.name, abbr: s.abbr, population: states?.[i]?.population })),
+    regions: w.raw.regions.map((s, i) => ({ name: regions?.[i]?.name || s.name, full: s.full, abbr: s.abbr, population: regions?.[i]?.population })),
     onPick(r) {
       if (r.kind === "city") selectCity(r.city, { fly: true });
-      else selectState(r.index, { fly: true });
+      else selectRegion(r.index, { fly: true });
     },
   });
 
@@ -717,7 +724,7 @@ async function main() {
     // keep the proportions they have on screen instead of shrinking on a 1600 px canvas.
     const k = Math.min(2, Math.max(1, W / Math.max(1, a.x1 - a.x0)));
     const cssW = W / k, cssH = H / k;
-    const snap = new Camera(world.width, world.height);
+    const snap = new Camera(world.width, world.height, { R: w.grid.R });
     snap.resize(cssW, cssH);
     snap.minScale = 1e-6;
     snap.maxScale = 1e6;
@@ -795,7 +802,7 @@ async function main() {
     lens: state.lens,
     formatValue: (lens, t) => formatLensValue(lens, lensValueAt(lens, t)),
     selection: state.selectedCity ? { kind: "city", name: state.selectedCity.name }
-      : state.selectedState != null ? { kind: "state", name: stateName(state.selectedState) } : null,
+      : state.selectedRegion != null ? { kind: "region", name: regionName(state.selectedRegion) } : null,
   });
   const slug = (s) => String(s).toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const share = initShare({
@@ -818,9 +825,9 @@ async function main() {
 
   // National reports under the top-bar stats.
   const reports = initYieldReports({
-    nation, states, cities, lenses: lensFile.lenses, lensVintage: lensFile.vintage,
+    nation, regions, cities, lenses: lensFile.lenses, lensVintage: lensFile.vintage,
     // A row picked from a report opens the place's panel; keyboard focus follows it there.
-    onState: (idx) => { selectState(idx, { fly: true }); focusPanel(); },
+    onRegion: (idx) => { selectRegion(idx, { fly: true }); focusPanel(); },
     onCity: (city) => { selectCity(city, { fly: true }); focusPanel(); },
     onLens: (id) => {
       const lens = lensById.get(id);
@@ -870,6 +877,7 @@ async function main() {
   ui.addMapToggle = mapToggles.add;
   ui.mapToggles = mapToggles.list;
   ui.setMapToggle = mapToggles.set;
+  ui.refreshMapToggles = mapToggles.refresh;
 
   // --- input -----------------------------------------------------------------------------------------------------
   const hitCity = (mx, my) => hits.find((h) => mx >= h.x && mx <= h.x + h.w && my >= h.y && my <= h.y + h.h)?.city;
@@ -1035,7 +1043,7 @@ async function main() {
     pendingTap = setTimeout(() => {
       // Extensions (e.g. a mode) may take the click: a "mapclick" handler that returns true consumes it.
       const ev = {
-        cell, city: city || null, resource, state: owner >= 0 ? owner : null, x: mx, y: my, pointerType: e.pointerType,
+        cell, city: city || null, resource, region: owner >= 0 ? owner : null, x: mx, y: my, pointerType: e.pointerType,
         layer: lh?.layer.id ?? null, item: lh?.item ?? null,
       };
       // A static layer's click(item, ev) returning true consumes the click (e.g. opening its own card). It goes
@@ -1054,9 +1062,9 @@ async function main() {
       if (modes.mode && layerClick()) return;
       if (city) selectCity(city);
       else if (owner >= 0) {
-        // On phones the bottom sheet would hide the state, so bring it into the visible part of the map.
-        if (owner !== state.selectedState) selectState(owner, { fly: isMobile() });
-      } else if (state.selectedCity || state.selectedState != null) clearSelection();
+        // On phones the bottom sheet would hide the region, so bring it into the visible part of the map.
+        if (owner !== state.selectedRegion) selectRegion(owner, { fly: isMobile() });
+      } else if (state.selectedCity || state.selectedRegion != null) clearSelection();
     }, DOUBLE_MS);
     // A click changes what is on screen (a panel, a mode, a flight), so drop the tooltip until the pointer moves again.
     hideTooltip();
@@ -1112,7 +1120,7 @@ async function main() {
     if (pedia.isOpen) return pedia.close();
     if (modes.escape()) return; // the active mode (e.g. the City view) goes before the panels
     if (events.emit("escape", {})) return;
-    if (state.selectedCity || state.selectedState != null) return clearSelection();
+    if (state.selectedCity || state.selectedRegion != null) return clearSelection();
   }
 
   window.addEventListener("keydown", (e) => {
@@ -1157,7 +1165,7 @@ async function main() {
   function loadData(name) {
     if (!DATA_NAME.test(String(name))) return Promise.reject(new Error(`loadData: bad name "${name}"`));
     if (!dataLoads.has(name)) {
-      dataLoads.set(name, (PORT_PENDING.has(name) ? Promise.resolve(null) : loadJSON(name, true)).then((d) => {
+      dataLoads.set(name, (PORT_PENDING.has(name) || RETIRED_DATA.has(name) ? Promise.resolve(null) : loadJSON(name, true)).then((d) => {
         app.data[name] = d ?? null;
         events.emit("data", { name, data: app.data[name] });
         return app.data[name];
@@ -1186,10 +1194,10 @@ async function main() {
   }
   Object.assign(app, {
     // data. Optional files arrive via loadData(name) (and the "data" event); see docs/DATA_CONTRACTS.md.
-    // `states` is the usaciv name of `regions` (same array), kept until the extensions are renamed in M3.
-    data: { world, cities, regions: states, states, nation, lenses: lensFile, resources, sources: sources || [], counties: null },
+    // Optional files (tas, citizens, ...) stay undefined until loaded, then null when missing.
+    data: { world, cities, regions, nation, lenses: lensFile, resources, sources: sources || [] },
     loadData,
-    loadCounties: () => loadData("counties"),
+    loadTAs: () => loadData("tas"),
     w, cam, state, cityById, lensById,
     // drawing
     requestDraw,
@@ -1225,12 +1233,12 @@ async function main() {
     },
     // selection, lenses, camera
     selectCity(city, { fly = true } = {}) {
-      if (typeof city === "string") city = cityById.get(city) || null;
+      if (typeof city === "string") city = cityFromHash(city);
       return city ? selectCity(city, { fly }) : clearSelection();
     },
-    selectState(ref, { fly = true } = {}) {
+    selectRegion(ref, { fly = true } = {}) {
       const idx = regionIndex(w, ref);
-      return idx >= 0 ? selectState(idx, { fly }) : clearSelection();
+      return idx >= 0 ? selectRegion(idx, { fly }) : clearSelection();
     },
     clearSelection,
     setLens(ref) {
@@ -1249,6 +1257,8 @@ async function main() {
     cellAt,
     hitResource,
     hitCity: (mx, my) => hitCity(mx, my) || null,
+    // the banners drawn in the last frame: [{id, name, x, y, w, h}] in screen css px (tests and shots count them)
+    bannerHits: () => hits.map((h) => ({ id: h.city.id, name: h.city.name, x: h.x, y: h.y, w: h.w, h: h.h })),
     // events
     on: events.on, off: events.off, emit: events.emit,
     // modes + URL
@@ -1258,7 +1268,7 @@ async function main() {
     hash: { register: url.register, update: url.schedule, soon: url.soon, flush: url.flush, value: url.value },
     // DOM hosts; panels can be replaced by an extension (e.g. the City view)
     ui,
-    panels: { city: openCityPanel, state: openStatePanel, close: closeCityPanel, element: panelEl },
+    panels: { city: openCityPanel, region: openRegionPanel, close: closeCityPanel, element: panelEl },
     // the built-in modules, for poking at things from the console
     search, share, help, lensDock: dock, reports, pedia, minimap, shareInfo, url, perf,
     stats() {
@@ -1294,5 +1304,5 @@ main().catch((err) => {
   const el = document.getElementById("loading");
   if (!el) return;
   el.classList.add("error");
-  el.textContent = `Could not load the map data (${err.message}). Run "uv run python -m pipeline all" and serve web/ over HTTP.`;
+  el.textContent = `Could not load the map data (${err.message}). Run "uv run --frozen python -m pipeline build" and serve web/ over HTTP.`;
 });

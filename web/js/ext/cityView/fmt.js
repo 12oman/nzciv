@@ -1,21 +1,23 @@
 // Number formatting for the City View: format.js's compact helpers with a roll-over fix, so a value that rounds up
-// to the next unit reads "1.0M" rather than "1000K" (e.g. Westchester's 999,600 people). format.js is shared
-// with the rest of the app; this wrapper keeps the same output for every other value.
+// to the next unit reads "1.0m" rather than "1000k" (e.g. 999,600 people). format.js is shared with the rest of the
+// app (it owns the locale and the suffixes); this wrapper keeps the same output for every other value, whatever
+// suffixes format.js prints.
 import { compact as baseCompact, popShort as basePopShort } from "../../format.js";
-
-const UNITS = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]];
 
 /** Rounds n up to the next unit when its compact form would print 1000 of the current one. */
 function rollover(n, fmt) {
   if (n == null || Number.isNaN(n)) return fmt(n);
   const s = fmt(n);
-  const m = /^-?1000(?:\.0+)?([KMB])$/.exec(s);
-  if (!m) return s;
-  const i = UNITS.findIndex(([, u]) => u === m[1]);
-  return fmt(Math.sign(n) * UNITS[i - 1][0]);
+  if (!/^-?1000(?:\.0+)?\s*[A-Za-z]+$/.test(s)) return s;
+  // The printed unit is 10^(3j) for j = floor(log10(|n|) / 3); the next one up is 10^(3(j + 1)).
+  const j = Math.floor(Math.log10(Math.abs(n)) / 3);
+  return fmt(Math.sign(n) * 10 ** (3 * (j + 1)));
 }
 
 export const compact = (n) => rollover(n, baseCompact);
+/** NZD, short ("$157.3bn"). The whole app is in NZD; "NZ$" is only for share images and out-of-context text. */
 export const money = (n) => (n == null ? "–" : "$" + compact(n));
-export const yieldValue = (y, v) => (y.unit === "usd" ? money(v) : compact(v));
+/** Prefix "≈" for an estimated value (apportioned GDP, sums of randomly rounded counts); "–" stays bare. */
+export const approx = (on, s) => (on && s !== "–" ? `≈${s}` : s);
+export const yieldValue = (y, v) => (y.unit === "nzd" ? money(v) : compact(v));
 export const popShort = (n) => rollover(n, basePopShort);

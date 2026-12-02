@@ -7,15 +7,16 @@
 //   cityTileVisible(city, Rpx) → bool     is the city drawn at all at this zoom (small towns vanish zoomed out)
 //   cityIsDot(city, Rpx) → bool           drawn as a dot (true) or as a full tile (false)
 //   cityClass(population) → {id, ...}     size class: village, town, city, metropolis, megalopolis
-//   metroSpill(w) → Map(cell → pseudo-city)  urban neighbours of 1.5M+ metros drawn as smaller city tiles (map.js);
+//   urbanSpill(w) → Map(cell → pseudo-city)  built-up footprint hexes of the bigger FUAs drawn as smaller city
+//                                         tiles (map.js; thresholds in web/js/sizes.js);
 //                                         terrain.js leaves them bare like real city cells
-//   drawCityTile(ctx, city, x, y, R, {Rpx, s, lod, selected, stateColor, seed})
+//   drawCityTile(ctx, city, x, y, R, {Rpx, s, lod, selected, regionColor, seed})
 //     ctx        2D context in WORLD transform (km; s css px per km applied)
 //     city       a cities.json record (uses population, capital/id via world.js isCapital)
 //     x, y, R    hex centre and radius in km
 //     Rpx        hex radius in css px; s css px per km; lod "far"|"mid"|"near"|"close" (optional)
 //     selected   true for the selected city; the selection ring itself is drawn by render/map.js drawOverlay
-//     stateColor [r, g, b] of the owning state (rim, accent roofs, crowns, steeples, water towers, dot)
+//     regionColor [r, g, b] of the owning region (rim, accent roofs, crowns, steeples, water towers, dot)
 //     seed       per-city integer for deterministic variation (map.js passes city.cell)
 //   Draws a dot or a tile according to cityIsDot(); the caller checks cityTileVisible() first.
 //   SUBURB_ART = {ground, build}: sprite definitions {box, paint(g, upx, v, kind)} in R units (1 unit = the hex
@@ -33,7 +34,7 @@
 //                a bigger pad and taller towers; outside the pad the hex has scattered houses and trees.
 //   Buildings are boxes with a lit top, a half-lit south-west face and a shaded south-east face (light from the
 //   upper left), cast shadows to the lower right (one fill, so overlaps don't darken twice), gable roofs, set-backs,
-//   crowns in the state colour, a spire on the tallest tower, windows at close zoom. The capital gets a domed
+//   crowns in the region colour, a spire on the tallest tower, windows at close zoom. The capital gets a domed
 //   capitol on a stone plaza at the head of a tree-lined mall with an obelisk, and a low skyline around it.
 //
 // Every tile is painted once into an offscreen sprite keyed by (city seed, class, colour, capital, zoom bucket,
@@ -45,40 +46,45 @@ import { isCapital } from "../../world.js";
 import { COVER } from "../../terrain.js";
 import { lodFor } from "./lod.js";
 import { rng } from "./sprites.js";
+import { SIZE } from "../../sizes.js";
 
-/** Cities draw as a dot (on top of the terrain) rather than a full tile when hexes are small. */
+/** Cities draw as a dot (on top of the terrain) rather than a full tile when hexes are small (sizes.js). */
 export const cityIsDot = (city, Rpx) =>
-  Rpx < 9 || (Rpx < 18 && city.population < 2.5e5) || (Rpx < 26 && city.population < 1e5);
+  Rpx < 9 || (Rpx < 18 && city.population < SIZE.dotPop18) || (Rpx < 26 && city.population < SIZE.dotPop26);
 
-// --- metro spill ----------------------------------------------------------------------------------------------
-const SPILL_MIN_POP = 1.5e6;
+// --- urban spill ----------------------------------------------------------------------------------------------
 const spills = new WeakMap(); // world → Map(cell → pseudo-city)
-/** Neighbour hexes of big metros drawn as smaller city tiles: 1 for 1.5M+, 2 for 5M+, the most developed urban ones. */
-export function metroSpill(w) {
+/** The built-up hexes of the bigger urban areas drawn as extra city tiles: every hex of the FUA's footprint
+ *  (cities.json `footprint`) with at least SIZE.spillDevPct % of its land developed (world.json pct.developed), for
+ *  FUAs of SIZE.spillPop people or more. An FUA's urban land at R = 5 km is spread over many hexes that are each only
+ *  a fifth to a half built over (the Hutt Valley, Porirua), so the world's urban cover (≥ 30%) alone would leave
+ *  Wellington one tile. A spill tile's pseudo-population (and so its size class) is the FUA's population times the
+ *  hex's developed share, at most half the FUA. A hex that is another city's banner cell is left to that city. */
+export function urbanSpill(w) {
   let out = spills.get(w);
   if (out) return out;
   out = new Map();
-  const { grid } = w, dev = w.pct?.developed;
-  for (const [cell, city] of w.cityByCell) {
-    if (!(city.population >= SPILL_MIN_POP)) continue;
-    const cand = [];
-    for (let d = 0; d < 6; d++) {
-      const j = grid.neighbour(cell, d);
-      if (j < 0 || w.water[j] || w.cityByCell.has(j) || out.has(j) || w.cover[j] !== COVER.URBAN) continue;
-      cand.push([j, dev ? dev[j] || 0 : 50]);
+  const dev = w.pct?.developed;
+  if (!dev) {
+    spills.set(w, out);
+    return out;
+  }
+  const cities = [...new Set(w.cityByCell.values())].sort((a, b) => (b.population || 0) - (a.population || 0));
+  for (const city of cities) {
+    if (!(city.population >= SIZE.spillPop) || !Array.isArray(city.footprint)) continue;
+    for (const j of city.footprint) {
+      if (j === city.cell || w.water[j] || w.cityByCell.has(j) || out.has(j)) continue;
+      const d = dev[j] || 0;
+      if (d < SIZE.spillDevPct) continue;
+      out.set(j, { id: `spill-${j}`, name: city.name, capital: false, of: city, population: Math.min(city.population / 2, city.population * d / 100) });
     }
-    cand.sort((a, b) => b[1] - a[1]);
-    const n = city.population >= 5e6 ? 2 : 1;
-    cand.slice(0, n).forEach(([j], k) => {
-      out.set(j, { id: `spill-${j}`, name: city.name, capital: false, of: city, population: (city.population >= 5e6 ? 9e5 : 5e5) / (k + 1) });
-    });
   }
   spills.set(w, out);
   return out;
 }
 
-/** Zoomed far out only the big cities show at all. */
-export const cityTileVisible = (city, Rpx) => !(Rpx < 9 && city.population < (Rpx < 6 ? 1e6 : 2.5e5));
+/** Zoomed far out only the big cities show at all (sizes.js). */
+export const cityTileVisible = (city, Rpx) => !(Rpx < 9 && city.population < (Rpx < 6 ? SIZE.tilePop6 : SIZE.tilePop9));
 
 // --- size classes --------------------------------------------------------------------------------------------------
 //   extent   how far (hex apothem = 1) the paved pad reaches
@@ -92,10 +98,10 @@ export const cityTileVisible = (city, Rpx) => !(Rpx < 9 && city.population < (Rp
 //   civic    one block becomes a church / meeting house
 export const CITY_CLASSES = [
   { id: "village", min: 0, village: true },
-  { id: "town", min: 1.5e5, extent: 0.66, lot: 0.2, core: 0.9, mid: 0.55, height: 0.2, park: 0.05, ragged: 0.4, grey: 0.08, fringe: true, civic: true },
-  { id: "city", min: 4e5, extent: 0.8, lot: 0.18, core: 0.66, mid: 0.33, height: 0.44, park: 0.06, ragged: 0.32, grey: 0.14, fringe: true, civic: true },
-  { id: "metropolis", min: 1.5e6, extent: 0.9, lot: 0.16, core: 0.5, mid: 0.18, height: 0.58, park: 0.06, ragged: 0.25, grey: 0.2, fringe: true },
-  { id: "megalopolis", min: 5e6, extent: 0.96, lot: 0.145, core: 0.36, mid: 0.08, height: 0.68, park: 0.05, ragged: 0.12, grey: 0.26, fringe: false },
+  { id: "town", min: SIZE.classTown, extent: 0.66, lot: 0.2, core: 0.9, mid: 0.55, height: 0.2, park: 0.05, ragged: 0.4, grey: 0.08, fringe: true, civic: true },
+  { id: "city", min: SIZE.classCity, extent: 0.8, lot: 0.18, core: 0.66, mid: 0.33, height: 0.44, park: 0.06, ragged: 0.32, grey: 0.14, fringe: true, civic: true },
+  { id: "metropolis", min: SIZE.classMetropolis, extent: 0.9, lot: 0.16, core: 0.5, mid: 0.18, height: 0.58, park: 0.06, ragged: 0.25, grey: 0.2, fringe: true },
+  { id: "megalopolis", min: SIZE.classMegalopolis, extent: 0.96, lot: 0.145, core: 0.36, mid: 0.08, height: 0.68, park: 0.05, ragged: 0.12, grey: 0.26, fringe: false },
 ];
 const LOT_MIN_PX = 5.5;
 
@@ -387,7 +393,7 @@ function drawChurch(p, x, y, sz, accent) {
   const hw = sz * 0.62;
   p.shadow(F, hw + sz * 0.4);
   gable(g, F, hw, sz * 0.48, P.white, roof, 0, p.detail >= 1 ? p.px(0.5) : 0);
-  // steeple: a square tower, a belfry band and a spire in the state colour, a gold finial
+  // steeple: a square tower, a belfry band and a spire in the region colour, a gold finial
   const [tx, ty] = iso(sz * 0.95, 0);
   const t = sz * 0.3, th = sz * 1.55, sh = sz * 1.15;
   const Ft = foot(x + tx, y + ty, t, t);
@@ -408,7 +414,7 @@ function drawChurch(p, x, y, sz, accent) {
   g.fill();
 }
 
-/** A water tower: four legs, a white tank with a band in the state colour and a conical cap. */
+/** A water tower: four legs, a white tank with a band in the region colour and a conical cap. */
 function drawWaterTower(p, x, y, sz, accent) {
   const g = p.g;
   const z = sz * 1.9, rx = sz * 0.62, ry = rx * 0.5, th = sz * 0.7;
@@ -438,7 +444,7 @@ function drawWaterTower(p, x, y, sz, accent) {
   g.closePath();
   g.fillStyle = body;
   g.fill();
-  // band in the state colour
+  // band in the region colour
   const b0 = cy - th * 0.38, bh = th * 0.28;
   g.beginPath();
   g.ellipse(x, b0, rx, ry, 0, 0, Math.PI);
@@ -846,7 +852,7 @@ function paintTile(g, city, R, Rpx, dev, detail, col, seed, capital) {
   p.shadows = new Path2D(); // the real pass adds the same shapes again; they are dropped
   for (const it of items) it.draw();
 
-  // No hex rim: the built-up area fades into the land around it, and the state shows only through accents (roof
+  // No hex rim: the built-up area fades into the land around it, and the region shows only through accents (roof
   // trims, crowns, steeples, water-tower bands). Up close a faint hairline keeps the city hex findable.
   if (detail >= 2 && !cls.village) {
     hexPath(g, 0, 0, R, 0.95);
@@ -1118,7 +1124,7 @@ function drawTower(p, x, y, a, b, h, r, tallest, z0 = 0) {
     top = { F: F2, z: z0 + h, a: a * 0.68, b: b * 0.68 };
   }
   const g = p.g;
-  // roof: parapet inset, a crown band in the state colour on some, a rooftop box or a spire on the tallest
+  // roof: parapet inset, a crown band in the region colour on some, a rooftop box or a spire on the tallest
   const [, E, S, W] = top.F.map((q) => up(q, top.z));
   const ins = foot(x, y - top.z, top.a * 0.72, top.b * 0.72);
   if (p.detail >= 1) fillPoly(g, ins, css(shade(base, -0.05)));
@@ -1549,11 +1555,11 @@ const bucket = (v, steps) => 2 ** (Math.ceil(Math.log2(v) * steps - 1e-9) / step
 // --- public drawing --------------------------------------------------------------------------------------------------
 
 export function drawCityTile(ctx, city, x, y, R, opts = {}) {
-  const { Rpx = R, s = 1, stateColor = [200, 200, 200] } = opts;
+  const { Rpx = R, s = 1, regionColor = [200, 200, 200] } = opts;
   const seed = opts.seed ?? city.cell ?? 0;
-  const col = stateColor;
+  const col = regionColor;
   if (cityIsDot(city, Rpx)) {
-    drawCityDot(ctx, x, y, R, { Rpx, s, stateColor: col, capital: isCapital(city), population: city.population });
+    drawCityDot(ctx, x, y, R, { Rpx, s, capital: isCapital(city), population: city.population });
     return;
   }
   const lod = opts.lod ?? lodFor(Rpx);
@@ -1597,9 +1603,9 @@ export function drawCityTile(ctx, city, x, y, R, opts = {}) {
 }
 
 /** The marker used for a city at small zoom: a neutral cream-and-bronze disc on a dark rim (so dots never read as
- *  state-coloured confetti or as resources), ringed for big cities; a gold star for the capital. */
+ *  region-coloured confetti or as resources), ringed for big cities; a gold star for the capital. */
 export function drawCityDot(ctx, x, y, R, { Rpx, s, capital = false, population = 0 }) {
-  const big = population >= 1.5e6;
+  const big = population >= SIZE.classMetropolis; // ringed: Auckland, Christchurch, Wellington
   const r = Math.max((big ? 2.8 : 2.1) / s, R * (Rpx < 9 ? (big ? 0.34 : 0.27) : 0.19));
   ctx.beginPath();
   ctx.arc(x + 0.6 / s, y + 0.9 / s, r * 1.1, 0, Math.PI * 2);

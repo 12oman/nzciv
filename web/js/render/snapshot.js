@@ -1,4 +1,5 @@
-// Off-screen rendering of a full map frame (for share images, OG cards, downloads).
+// Off-screen rendering of a full map frame (for share images, OG cards, downloads; app/share.js SITE_URL is the
+// address printed on them).
 // It never touches main.js's on-screen cache: the static layer is drawn fresh, straight into the target canvas,
 // through a temporary camera sized to that canvas.
 import { Camera } from "../camera.js";
@@ -29,7 +30,7 @@ export function renderToCanvas(target, cam, w, state, nation, opts = {}) {
   const canvas = ctx.canvas;
   const cssW = canvas.width / dpr, cssH = canvas.height / dpr;
 
-  const tmp = new Camera(cam.worldW, cam.worldH);
+  const tmp = new Camera(cam.worldW, cam.worldH, { R: cam.R });
   tmp.resize(cssW, cssH);
   tmp.minScale = 1e-4;
   tmp.maxScale = Infinity;

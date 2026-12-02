@@ -110,7 +110,9 @@ lake hexes, Nelson 6, and world.json is 1,181 kB raw / 126 kB gzip.
 * **Builders** (`pipeline/build/*.py`) are discovered automatically: a module with `REQUIRES`, `PRODUCES` and `build()`.
   They run in dependency order (`world` → `cities` → `resources` → `regions`, `tas`, `lenses`, `disasters`, `citizens`,
   `districts`, `infrastructure` → `trade`, `defence` → `wonders` → `catalog`). Interims made by builders start with `_`.
-  Helpers without `build()` (e.g. `yields.py`, `growth.py`) are fine.
+  Helpers without `build()` (e.g. `yields.py`, `growth.py`) are fine. US builders not yet ported wait in `pipeline/build/_pending/`, which
+  discovery does not import; until M4/M5 `lenses.py` and `resources.py` are placeholders that write empty, valid
+  files. `catalog` cites only the sources some discovered builder `REQUIRES`.
 * The **`_world` interim** (made by `world`) holds: `grid`, `projection` (`MapProjection` kwargs, insets included),
   `owner`, `ta`, `ta_samples` (7 TA indices per NZ land cell, `[]` for other cells; sample 0 = centre),
   `unit` (the lens unit's name, `"sa3"` until gate D6 decides), `unit_samples` (7 lens-unit indices per NZ land cell,
@@ -149,8 +151,42 @@ lake hexes, Nelson 6, and world.json is 1,181 kB raw / 126 kB gzip.
   where used), keyed by area code and the published `VAR_*` field names (e.g. occupation `VAR_2_701..711`), sentinels
   already null. `place_summaries` keeps the published values (counts, percents and **medians**) for NZ, regions (RC),
   TAs (TALB; Auckland is TA 076, its 21 local boards are not used), SA3, SA2 and Urban Rural areas, for the 2018 and
-  2023 censuses, with each value's confidentiality flag. Medians are read only from `place_summaries`. Exact interim
-  shapes: TBD (M3); write them here when the sources land.
+  2023 censuses, with each value's confidentiality flag. Medians are read only from `place_summaries`. Interim shapes
+  (the `data` of `data/interim/<id>.json`):
+
+  ```jsonc
+  // census23 (pipeline/sources/census23.py; VARS there documents every field: topic, universe, year, measure, category)
+  {"year": 2023, "growth_years": [2018, 2023],
+   "vars": {"VAR_1_3": {"topic": "population", "universe": "curp", "year": 2023, "measure": "Count",
+                        "label": "Census usually resident population count (Total)"}, "...": {}},
+   "universes": {"curp": "Census usually resident population count", "...": "..."},
+   "sa2": {"cols": ["VAR_1_2", "VAR_1_3", "..."],          // 2023 SA2 codes (6 digits), 2,395 rows incl. inlets/oceanic
+           "rows": {"100100": [1602, 1905, "..."]},          // one value per col; null = suppressed (-999/-997)
+           "names": {"100100": "North Cape"}},
+   "sa1": {"cols": ["VAR_1_2", "VAR_1_3", "VAR_2_429..435", "VAR_2_591..612"], "rows": {"7000000": ["..."]}},
+   "suppressed": {"sa2": {"total": n, "by_kind": {"confidential": n, "not_available": n}, "by_var": {"VAR_…": {}}},
+                  "sa1": {}},
+   "totals": {"sa2": {"VAR_1_3": 4993920}, "sa1": {}},     // Σ of Count fields over areas (≈, rounded counts)
+   "checks": {"curp_2023_sa2_sum": …, "curp_2023_published": 4993923, "...": …}, "edited": {layer: date}}
+
+  // place_summaries (pipeline/sources/place_summaries.py; SPEC there lists the kept sections)
+  {"year": 2023, "census_periods": ["2018", "2023"], "percent_scale": "0..100 as published",
+   "levels": {"NZ": {"NZ": rec}, "RC": {"09": rec}, "TALB": {"04700": rec}, "TA": {"047": rec, "076": rec},
+              "SA3": {"50010": rec}, "SA2": {"100100": rec}, "UR": {"1001": rec}},
+   "ta_rule": "TA = TALB rows whose code ends in 00 …; Auckland (076) = Auckland Region (RC 02) …",
+   "indicators": {"median_household_income": {"section": "…", "value_type": "Median", "unit": "dollars",
+                  "categories": null, "periods": ["2018", "2023"], "duration": "Census"}, "industry": {"categories":
+                  {"A": "Agriculture, Forestry and Fishing"}}, "...": {}},
+   "suppressed": {"total": n, "by_flag": {"C": n, "..": n}, "by_indicator": {}}, "last_updated_at_source": {}}
+  // rec: {"name": "Wellington Region",
+  //       "values": {"median_household_income": {"2018": 88300, "2023": 114500},      // scalar indicator
+  //                  "industry": {"2023": {"A": 4482, "B": null}}},                   // categorical: {category: value}
+  //       "flags": {"industry/2023/B": ".."}}                                         // only flagged (null) values
+  ```
+
+  Codes are zero-padded (RC 2, TALB 5, SA3 5, SA2 6, UR 4 digits). Two-variable sections use category
+  `"<var1>|<var2>"`. Non-census series (`erp` by 30 June, `employee_count`, `businesses`, `life_expectancy`) keep every
+  published period.
 
 ## world.json
 
@@ -304,15 +340,15 @@ A list sorted by population, descending: one city per FUA 2026 (55).
   "x": …, "y": …,                 // the main urban core's gazetteer point (map km)
   "cell": 4567,                   // land cell (owner >= 0), unique per city where possible; banners anchor here
   "population": …, "employed": …,
-  "population_note": "Sum of SA1 counts, each randomly rounded to base 3",
+  "population_note": "≈ Sum of 2023 Census counts of the FUA's SA2s (SA1s where an SA2 is split), ...",
   "yields": {"food": …, "production": …, "gold": …, "science": …, "culture": …},  // any may be null
   "jobs": {"agriculture": …, "...": null},       // workers by ANZSIC06 division, keys as nation.json industries
   "median_income": …, "median_rent": …,          // published values only (see below), else null; rent is weekly
   "median_basis": "urban core Auckland" | null,
   "home_value": null, "rent_burden": null,       // no open NZ source in v1: always null
   "unemployment": 0.04,
-  "gdp": …, "gdp_year": 2025,                    // NZD, apportioned (D7); year = YE March
-  "gdp_by_industry": {"manufacturing": …, "...": null},
+  "gdp": …, "gdp_year": 2024,                    // NZD, apportioned (D7); year = YE March (see Gold below)
+  "gdp_by_industry": {"manufacturing": …, "taxes": …},   // keys = nation.json gdp_industries
   "gdp_undisclosed": null,          // NZD: total minus the industries above when some stay null, else null
   "gdp_estimated": ["agriculture", "..."],   // always set: the industries whose value is apportioned (all, in v1)
   "gdp_basis": "Apportioned from Stats NZ regional GDP by Business Demography employee counts",
@@ -328,30 +364,50 @@ A list sorted by population, descending: one city per FUA 2026 (55).
 ```
 
 * **Position**: the LINZ Gazetteer point of the FUA's main urban core, matching the FUA name to `feat_type` City or
-  Town (Official status first, macron-insensitive); else the centroid of the largest Urban Rural area in the urban core
-  (IFUA 101). `cell` is the land cell there, or the nearest within `ceil(40 km / (√3 R))` rings; `free_cell` keeps cities
-  2 rings apart where it can.
+  Town (inside the FUA polygon first, then Official status, macron-insensitive); else the gazetteer point (City, Town,
+  Suburb, Locality or Village) named like the FUA's principal urban area (the largest Urban Rural area of its urban
+  core, IFUA 101: "Paraparaumu" for Kapiti Coast); else the mean of the FUA's footprint hex centres (Waiheke West).
+  `cell` is the land cell there, or the nearest within `ceil(40 km / (√3 R))` rings; `free_cell` keeps cities 2 rings
+  apart where it can.
 * **`footprint`**: the hexes that make up the FUA on the map (City view). A NZ land cell (`owner >= 0`) belongs to an
-  FUA when at least 4 of its 7 SA2 samples (`_world.sa2_samples`; SA2 → FUA via `statsnz_concordance`) are SA2s of the
-  FUA. The city's own `cell` is always included, so `footprint` is never empty. A cell is in at most one footprint by
-  the majority rule, but a city's own `cell` may also sit in a bigger neighbour's footprint. Inset cells belong to no
-  footprint (the Chathams have no FUA).
+  FUA when at least 4 of its 7 samples (`_world.sa2_samples`) lie in the FUA: a sample in an SA2 wholly inside one FUA
+  (or outside all) counts for that FUA (via `statsnz_concordance`); a sample in an SA2 split between FUAs, or partly
+  outside every FUA, is tested against the FUA polygons (`statsnz_fua`), so a big rural SA2 that straddles an FUA's
+  edge counts where each point falls (DECISIONS D8a). The city's own `cell` is always included, so `footprint` is
+  never empty, and it leaves any other city's majority footprint: **every cell is in at most one footprint** (`check`
+  fails otherwise; the one exception is a cell that is the banner cell of every city holding it). Inset cells belong
+  to no footprint (the Chathams have no FUA).
 * **`tas`**: the TAs the FUA's SA2s fall in (via the concordance), largest population share first. Member SA2s are a
   pipeline detail and are not in the web data.
-* **`population`**: 2023 Census usually resident population count, summed over the SA1s in the FUA (SA1 → FUA via the
-  concordance). It is a sum of randomly rounded counts, so `population_note` says so and the UI may show ≈.
-  `employed` (full-time + part-time) and the yields' worker counts are summed the same way.
+* **`population`**: 2023 Census usually resident population count of the FUA (SA1 → FUA via the concordance; DECISIONS
+  D8). An SA2 whose SA1s all lie in one FUA counts with its published SA2 value; an SA2 split between FUAs (177 of
+  2,396) counts with the sum of its SA1s in each FUA. SA2 values are used where they can be because SA1 cells are far
+  more often confidential. It is a sum of randomly rounded counts, so `population_note` says so and the UI shows ≈
+  (rounded to three significant figures). A city's `growth` is built from the same rounded counts, so it is ≈ too.
+  `employed` (full-time + part-time), unemployed and the yields' worker counts are summed the same way; a confidential
+  cell (a count under 6, or a suppressed area) is left out of the sum and not replaced by any number, so worker
+  counts can be slightly low (the note says so).
   `unemployment` = unemployed ÷ (employed full-time + part-time + unemployed).
-* **Medians** (`median_income` = median household income, `median_rent` = median weekly rent): the
-  `place_summaries` value for the FUA's principal **Urban Rural** area, with `median_basis: "urban core <UR name>"`;
-  otherwise null with `median_basis: null`. Never averaged or recomputed (DECISIONS D5.9).
+* **Medians** (`median_income` = median household income, `median_rent` = median weekly rent): Stats NZ publishes
+  no FUA medians, so a city takes the `place_summaries` value of its principal **Urban Rural** area (the largest UR of
+  its urban core), with `median_basis: "urban core <UR name> (<share> of the FUA's people)"`, but only when that urban
+  area holds at least 60% of the FUA's 2023 census population (`MEDIAN_MIN_SHARE`); otherwise both are null with
+  `median_basis: null` (Wellington, Nelson, Hastings, Kaitāia and Warkworth at M3). Never averaged or recomputed
+  (DECISIONS D5.9, D8a).
 * **Gold (GDP, DECISIONS D7)**: Stats NZ regional GDP by industry is apportioned to FUAs by Business Demography
   employee counts (EC). For region r and industry i, the FUA's part is `GDP(r,i) × EC(FUA ∩ r, i) / EC(r, i)`; what is left
   is the region's `rest` (regions.json `gdp_parts`). Rounding is exact-sum (largest remainder to 0.1 NZD m). An FUA in two
   regions adds its parts. Tasman and Nelson, which Stats NZ publishes combined, are first split the same way and
   flagged. Every apportioned value is shown with ≈, and the method is in the Almanac. CONFIDENTIAL cells are
   recovered as parent minus disclosed siblings where that is exact, otherwise left null and counted in
-  `gdp_undisclosed`.
+  `gdp_undisclosed`. Details (DECISIONS D8, D8a): the industries are the `gdp_industries` lines (all published for
+  every region, so no CONFIDENTIAL cell is involved and `gdp_undisclosed` is null); EC is Business Demography February
+  2024 (the February inside YE March 2024, the GDP year; the source keeps it as `ec_by_year["2024"]`) by SA2, mapped
+  to the lines by ANZSIC06 subdivision; an SA2 split between FUAs is
+  shared by its SA1s' 2023 census population; `owner_occupied` (no employees) is apportioned by 2023 census population
+  and `taxes` by the FUA's share of the region's industry total. GDP is counted where people work and `population`
+  where they live, so GDP per person is high in job centres and low in commuter towns (`gdp_basis` says so), and a
+  line built from a small, randomly rounded employee count can be 0 (≈ 0, not a true zero).
 * **`pop_series`**: `{year (string): population}` for each 30 June of the subnational estimates (2023 base) on 2026 FUA
   boundaries, from ADE `POPES_SUB_010`. It needs `STATSNZ_ADE_KEY`; without it the field is `null` and NEEDS.md says so.
   These are estimates, so the 2023 value will not equal the census `population`.
@@ -362,13 +418,15 @@ A list sorted by population, descending: one city per FUA 2026 (55).
 
 **Growth** (cities, regions and `nation.nation`; DECISIONS D5.10): `growth = population(2023) / population(2018) - 1`,
 a fraction (0.05 = +5%), over `growth_years = [2018, 2023]`: census usually resident population counts, both on 2023
-SA2 boundaries (Stats NZ publishes the 2018 and 2023 counts on the same boundaries). For a city they are summed over
-the FUA's SA2s, so the change is like for like (no area added or dropped between the two years) and keyless. Regions
+SA2 boundaries (Stats NZ publishes the 2018 and 2023 counts on the same boundaries). For a city both years are summed
+over the FUA the same way as `population` (its SA2s, and the SA1s of an SA2 split between FUAs; the SA1 counts are on
+the same 2023 boundaries), so the change is like for like (no area added or dropped between the two years) and keyless. Regions
 and the nation use the published census counts on the same basis, so every growth figure in the app is one method.
 `growth_years` is the same in every file and ends at nation.json `year`. `growth` is **null** (never a guess, with a
 `growth_note`) when:
 
-* |growth| > 25% (a sanity cap; `MAX_GROWTH`);
+* |growth| > 40% (a sanity cap; `MAX_GROWTH`, DECISIONS D8: five years between censuses, and the fastest-growing FUA,
+  Wānaka, grew 28.4%);
 * a member SA2 has no published count (null) in either census.
 
 `check` fails if a ranked region or the nation has no growth while `growth_years` is set, if rows disagree on
@@ -377,9 +435,11 @@ and the nation use the published census counts on the same basis, so every growt
 ## regions.json
 
 A list in the same order as world.json `regions` (17 entries), each with the same economic fields as a city
-(`population`, `employed`, `yields`, `jobs`, medians, `unemployment`, `gdp`, …) plus `code`, `abbr`, `name`, `full`,
+(`population`, `employed`, `yields`, `jobs`, medians, `unemployment`, `gdp`, …) plus `code`, `abbr`, `name`, `full`
+(world.json's name, except "Auckland Region" and "Chatham Islands (Area Outside Region)" for display: D8a),
 `ranked`, `growth`/`growth_years` (as above), `pop_series` (`statsnz_spe` 30 June estimates, keyless, 2023 base; the
-2025 and 2026 releases stitched after checking both are "2023-base"), `ranks: {yieldKey: 1..16}` (1 = largest; null
+2025 and 2026 releases stitched after checking both are "2023-base"; Stats NZ has no Chathams region row, so the
+Chathams use TA 067 Chatham Islands Territory, the same area), `ranks: {yieldKey: 1..16}` (1 = largest; null
 for the Chathams and wherever the value is null), and `label: {x, y, angle, size}`. `label` is an optional suggested
 anchor for the big region name: `angle` in degrees clockwise, `size` a suggested font height in map km, clamped to
 `max(2.5 R, 6)` .. 60 km (Nelson needs ≈ 6 km, Canterbury ≈ 60 km). The minimum can exceed very small regions
@@ -421,13 +481,15 @@ Also, per region:
 ```jsonc
 {
   "vintage": "2023 Census", "year": 2023,
-  "gdp_vintage": "Stats NZ regional GDP, YE March 2025",
+  "gdp_vintage": "Stats NZ regional GDP (release for YE March 2025), YE March 2024 with industry detail",
+  "gdp_year": 2024,
   "growth_vintage": "2018 and 2023 Censuses (2023 SA2 boundaries)", "growth_years": [2018, 2023],
   "currency": "NZD", "rent_period": "week", "locale": "en-NZ",
-  "nation": { /* same economic shape as a city; place_summaries code "NZ" */ },
+  "nation": { /* same economic shape as a city; place_summaries code "NZ"; GDP = the published national lines */ },
   "yields": [{"key": "food", "icon": "y-food", "emoji": "🌾", "label": "Food", "color": "#7fbf3f",
               "unit": "workers|nzd", "description": "..."}],
-  "industries": {"agriculture": "Agriculture, Forestry and Fishing"}   // one per ANZSIC06 division A–S
+  "industries": {"agriculture": "Agriculture, Forestry and Fishing"},   // one per ANZSIC06 division A–S
+  "gdp_industries": {"farming": "Agriculture", "...": "...", "taxes": "GST on Production, Import Duties and Other Taxes"}
 }
 ```
 
@@ -439,8 +501,22 @@ telecommunications); `culture` = workers in R (arts and recreation services).
 `industries` keys (the `jobs` keys), one per ANZSIC06 division: `agriculture` A, `mining` B, `manufacturing` C,
 `utilities` D, `construction` E, `wholesale` F, `retail` G, `accommodation` H, `transportation` I, `information` J,
 `finance` K, `real_estate` L, `professional` M, `admin` N, `public_admin` O, `education` P, `health` Q, `arts` R,
-`other` S. Labels are the ANZSIC06 division names. `gdp_by_industry` uses the same keys where regional GDP's industry
-maps one to one; regional GDP's extra lines (e.g. owner-occupied property operation, taxes on products): TBD (M3).
+`other` S. Labels are the ANZSIC06 division names.
+
+`gdp_industries` (nation.json) lists the keys of every `gdp_by_industry` (cities, regions, nation) with Stats NZ's
+regional GDP line names. They are the 17 industry lines that make up "Total All Industries" in Stats NZ regional GDP
+plus taxes, so they **sum to `gdp`** (to within NZD 1 m rounding in published rows; exactly in apportioned rows). A key
+equals an `industries` key where the line is that ANZSIC06 division (`manufacturing` C, `construction` E, `wholesale` F, `retail` G, `accommodation` H = Stats NZ's "Accommodation" + "Food and beverage
+services", `transportation` I, `finance` K, `real_estate` L excluding owner-occupied property, `professional` M,
+`admin` N, `public_admin` O, `education` P, `health` Q). The other lines have their own keys: `farming` ("Agriculture",
+ANZSIC A01), `forestry_mining_utilities` ("Forestry, Fishing, Mining, Electricity, Gas, Water and Waste Services",
+A02–A05 + B + D), `information_arts_other` ("Information Media, Telecommunications and Other Services", J + R + S),
+`owner_occupied` ("Owner-Occupied Property Operation", imputed rent of owner-occupied homes, no employees) and `taxes`
+("GST on Production, Import Duties and Other Taxes").
+
+**GDP year.** The YE March 2025 release publishes regional totals for 2025 but industry detail only to YE March 2024.
+Apportioning needs the industry detail, so every `gdp`, `gdp_by_industry` and `gdp_parts` value in the app is YE March
+**2024** (`gdp_year: 2024`), one year everywhere so ranks compare like with like (DECISIONS D8).
 
 ## lenses.json
 
@@ -1089,13 +1165,20 @@ only after them.
 the city panel's `onRegion` callback, and overlay highlights `{regions: Set<index>}`. Advisor `params.level` is one of
 `regions`, `fuas`, `tas`. DOM attributes: `data-region`, `data-clear-region`, `data-ta`.
 
-**Map toggles.** `app.ui.addMapToggle({id, label, icon, get() → bool, set(on), title?, default?}) → remove()`: a switch
+**Map toggles.** `app.ui.addMapToggle({id, label, icon, get() → bool, set(on), title?, default?, available?() → bool}) → remove()`: a switch
 in the "Map" menu next to the Resources toggle in the lens dock (one button + a small menu, so it fits phones). `set` is
 yours (flip the state your layer's `visible()` reads); main redraws. The hash key `layers` lists the switches that are on
 (`#layers=roads,rail,defence`, `layers=none`) and is written only while some switch differs from its default; switches
-added after load are set from it, and ids whose extension has not loaded yet stay in the URL. `app.ui.mapToggles()` →
-`[{id, label, on}]`. `app.ui.setMapToggle(id, on) → bool` switches one from code exactly as the menu would (redraw,
-hash), e.g. an advisor's "show roads, rail and defence sites" button; false if no toggle has that id (yet).
+added after load are set from it, and ids whose extension has not loaded yet stay in the URL. `available()` (optional,
+default true) is false while the layer's data file is missing: the row is greyed out ("not yet available"), cannot be
+switched and is not counted on the Map button; call `app.ui.refreshMapToggles()` when it may have changed.
+`app.ui.mapToggles()` → `[{id, label, on, available}]`. `app.ui.setMapToggle(id, on) → bool` switches one from code
+exactly as the menu would (redraw, hash), e.g. an advisor's "show roads, rail and defence sites" button; false if no
+toggle has that id (yet).
+
+**Banners.** `app.bannerHits()` → `[{id, name, x, y, w, h}]`: the city banners drawn in the last frame (screen css px),
+for tests and screenshot checks. At the home view the five biggest FUAs (Auckland, Christchurch, Wellington, Hamilton,
+Tauranga) must all be there, at 1440 × 900 and 390 × 844.
 
 **URL.** Core keys: `lens`, `city`, `region`, `at`, plus extension keys (`view`, `advisor`, `layers`, ...).
 * `#region=` accepts an ISO 3166-2:NZ abbr (`WGN`, `wgn`), a REGC code (`09`, `9`) or a region name, case- and

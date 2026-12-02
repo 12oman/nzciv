@@ -14,7 +14,7 @@ import { OCEAN_DEEP_CSS } from "../terrain.js";
 import { LABEL_FONT, LABEL_SPACING, regionIndex, regionOutline } from "../world.js";
 import { drawIcon, hasIcon } from "../icons.js";
 import { drawTerrainGlyphs, GLYPHS_MIN_RPX } from "./art/terrain.js";
-import { drawCityTile, cityTileVisible, cityIsDot, metroSpill } from "./art/city.js";
+import { drawCityTile, cityTileVisible, cityIsDot, urbanSpill } from "./art/city.js";
 import { drawWater, drawRivers, strokeSegs } from "./art/water.js";
 import { lodFor } from "./art/lod.js";
 
@@ -240,17 +240,17 @@ function drawCityTiles(ctx, w, Rpx, s, lod, selectedCity, vp) {
       const x = grid.cx(cell), y = grid.cy(cell);
       if (x < vp.x0 - m || x > vp.x1 + m || y < vp.y0 - m || y > vp.y1 + m) continue;
     }
-    const stateColor = w.regionColor[w.raw.owner[cell]] || [200, 200, 200]; // city.js still calls it stateColor
-    drawCityTile(ctx, city, grid.cx(cell), grid.cy(cell), R, { Rpx, s, lod, stateColor, seed: cell, selected: city === selectedCity });
+    const regionColor = w.regionColor[w.raw.owner[cell]] || [200, 200, 200];
+    drawCityTile(ctx, city, grid.cx(cell), grid.cy(cell), R, { Rpx, s, lod, regionColor, seed: cell, selected: city === selectedCity });
   }
-  // Big metros spill their mid-rise blocks into the most built-up neighbouring hexes, so a skyline reads as a
-  // cluster across several hexes rather than one tower hex in a ring of suburbs.
-  for (const [cell, spill] of metroSpill(w)) {
+  // The bigger urban areas spill their blocks into the built-up hexes of their footprint (sizes.js spillPop,
+  // spillDevPct), so a city reads as a cluster across several hexes rather than one tile in a ring of suburbs.
+  for (const [cell, spill] of urbanSpill(w)) {
     if (cityIsDot(spill, Rpx) || !cityTileVisible(spill.of, Rpx) || cityIsDot(spill.of, Rpx)) continue;
     const x = grid.cx(cell), y = grid.cy(cell);
     if (vp && (x < vp.x0 - m || x > vp.x1 + m || y < vp.y0 - m || y > vp.y1 + m)) continue;
-    const stateColor = w.regionColor[w.raw.owner[cell]] || [200, 200, 200];
-    drawCityTile(ctx, spill, x, y, R, { Rpx, s, lod, stateColor, seed: cell });
+    const regionColor = w.regionColor[w.raw.owner[cell]] || [200, 200, 200];
+    drawCityTile(ctx, spill, x, y, R, { Rpx, s, lod, regionColor, seed: cell });
   }
 }
 
@@ -626,7 +626,7 @@ function pill(ctx, x, y, w, h) {
 
 // --- lens band edge ------------------------------------------------------------------------------------------------
 
-// A thin bright line where in-band cells meet dimmed US cells, so the selected range reads as a region.
+// A thin bright line where in-band cells meet dimmed land cells, so the selected range reads as a region.
 function drawBandEdge(ctx, w, r0, r1, c0, c1, s) {
   const { grid, dim } = w;
   const owner = w.raw.owner;
@@ -690,6 +690,8 @@ const gapEm = (kind) => (kind === "abbr" ? 0.12 : kind === "small" ? SMALL_SPACI
 function drawRegionLabels(ctx, vp, w, Rpx) {
   const { s } = vp;
   const fade = regionLabelAlpha(null, Rpx); // region names give way to the map's own detail when zoomed in
+  // Where the names landed, in map km (centre) and km half extents, so banners (render/banners.js) can keep off them.
+  w.regionLabelBoxes = [];
   if (fade < 0.02) return;
   const spaced = "letterSpacing" in ctx;
   const cells = regionCells(w);
@@ -723,6 +725,7 @@ function drawRegionLabels(ctx, vp, w, Rpx) {
       const b = { x: sx, y: sy, hw: textW(c.text, c.px, gapEm(c.kind)) / 2 + 1, hh: c.px * 0.45, ux: Math.cos(c.angle), uy: Math.sin(c.angle) };
       if (placed.some((p) => boxesOverlap(b, p))) return false;
       placed.push(b);
+      w.regionLabelBoxes.push({ x: lbl.x, y: lbl.y, hw: b.hw / s, hh: b.hh / s, ux: b.ux, uy: b.uy });
       return true;
     });
     if (!v) continue;
@@ -774,9 +777,9 @@ let selAnim = { key: null, t0: 0 };
 
 /** True while the overlay animates (the selected region's border); main's draw loop keeps requesting frames. */
 export function isAnimating(state) {
-  if (state?.selectedState == null || reducedMotion.matches) return false;
+  if (state?.selectedRegion == null || reducedMotion.matches) return false;
   // A selection the overlay has not drawn yet starts its animation on the next frame.
-  return selAnim.key !== state.selectedState || performance.now() - selAnim.t0 < SELECT_ANIM_MS;
+  return selAnim.key !== state.selectedRegion || performance.now() - selAnim.t0 < SELECT_ANIM_MS;
 }
 
 // Selected region (dim the rest, glowing marching border), hover outline and the selected city's ring.
@@ -784,10 +787,10 @@ export function isAnimating(state) {
 export function drawOverlay(ctx, cam, w, state, now = performance.now()) {
   const { grid } = w;
   const s = cam.scale;
-  // state.selectedState is the selected region (the app-state name is renamed with the app API in M3).
-  const si = state.selectedState != null ? regionIndex(w, state.selectedState) : -1;
+  // state.selectedRegion: an index, ISO abbr, REGC code or {index|abbr|code} (world.js regionIndex).
+  const si = state.selectedRegion != null ? regionIndex(w, state.selectedRegion) : -1;
   // now === 0 (share images) draws the still frame and leaves the live animation's clock alone.
-  if (now && selAnim.key !== state.selectedState) selAnim = { key: state.selectedState, t0: now };
+  if (now && selAnim.key !== state.selectedRegion) selAnim = { key: state.selectedRegion, t0: now };
   const t = now && !reducedMotion.matches && si >= 0 ? Math.min(SELECT_ANIM_MS, Math.max(0, now - selAnim.t0)) : -1;
   if (si >= 0) drawSelectedRegion(ctx, cam, w, si, t);
   if (state.selectedCity && state.selectedCity.cell != null) {

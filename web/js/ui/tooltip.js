@@ -1,4 +1,4 @@
-import { esc, int, popShort, compact } from "../format.js";
+import { approx, esc, int, popShort, compact } from "../format.js";
 import { formatLensValue } from "./lenses.js";
 import { glyph } from "./icon.js";
 import { FOREIGN } from "../world.js";
@@ -11,7 +11,7 @@ export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
   const raw = w.raw;
   const lines = [];
   const city = w.cityByCell.get(i);
-  if (city) lines.push(`<b>${esc(city.name)}</b> <span class="muted">· ${popShort(city.population)} people</span>`);
+  if (city) lines.push(`<b>${esc(city.name)}</b> <span class="muted">· ${approx(!!city.population_note, popShort(city.population))} people</span>`);
 
   const wt = w.water[i];
   if (wt) {
@@ -25,7 +25,7 @@ export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
   }
   const o = raw.owner[i];
   if (o >= 0) {
-    // world.json v3: the TA under the cell (`ta` → `tas`), then the region. (v2 worlds: county → counties.)
+    // world.json v3: the territorial authority under the cell (`ta` → `tas`), then the region. (v2 worlds: county.)
     const taIdx = (raw.ta || raw.county || [])[i];
     const ta = taIdx >= 0 ? (raw.tas || raw.counties || [])[taIdx]?.name : null;
     lines.push(`${ta ? esc(ta) + ", " : ""}${esc(raw.regions[o]?.name ?? "")}`);

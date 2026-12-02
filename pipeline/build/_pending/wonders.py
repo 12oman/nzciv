@@ -15,8 +15,8 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from ..core.geo import Shape
-from ..core.store import load_interim, load_interim_payload, write_web
+from ...core.geo import Shape
+from ...core.store import load_interim, load_interim_payload, write_web
 from .military import Locator, _is_num, _load
 
 REQUIRES = ["_world", "nps_boundaries", "nps_visits", "ipeds", "herd", "nhl_landmarks", "census_boundaries",

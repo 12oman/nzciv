@@ -14,10 +14,10 @@ const ROWS = [
   ]],
   ["Explore", [
     [["Click city"], "Open the city screen"],
-    [["Click land"], "Open that state"],
+    [["Click land"], "Open that region"],
     [["/", `${MOD} K`], "Search towns, cities and regions"],
-    [["L", "Shift L"], "Next / previous lens"],
-    [["Legend"], "Hover or drag the scale to show only that range"],
+    [["L", "Shift L"], "Next / previous lens", "lens"],
+    [["Legend"], "Hover or drag the scale to show only that range", "lens"],
     [["R"], "Show or hide resources"],
   ]],
   ["Panels", [
@@ -26,7 +26,8 @@ const ROWS = [
   ]],
 ];
 
-export function initHelp() {
+/** opts.lenses: false hides the lens shortcuts (a build without lenses). */
+export function initHelp({ lenses = true } = {}) {
   const modal = document.getElementById("help");
   if (!modal) return { open() {}, close() {}, get isOpen() { return false; } };
   const card = modal.querySelector(".help-card");
@@ -35,12 +36,13 @@ export function initHelp() {
     <button class="icon-btn help-close" data-close aria-label="Close help">${icon("close", "✕", { size: 13 })}</button>
     <h2 id="help-title">${icon("help", "?", { size: 22 })}<span>Controls</span></h2>
     <div class="help-cols">${ROWS.map(([title, rows]) => `
-      <section><h3>${title}</h3>${rows.map(([keys, what]) => `
+      <section><h3>${title}</h3>${rows.filter(([, , need]) => need !== "lens" || lenses).map(([keys, what]) => `
         <div class="help-row"><span class="keys">${keys.map((k) => `<kbd>${k}</kbd>`).join("")}</span><span>${what}</span></div>`).join("")}
       </section>`).join("")}</div>
     <p class="help-foot">Every number traces back to public data: open the <b>Almanac</b> for sources.
       The link in the address bar always reopens this exact view.
-      Source code: <a href="usaciv-source.zip" download>usaciv-source.zip</a> (MIT; run it with uv, see its README).</p>`;
+      Source code: <a href="nzciv-source.zip" download>nzciv-source.zip</a> (MIT; run it with uv, see its README).
+      nzciv is a port of <a href="https://github.com/karpathy/usaciv" target="_blank" rel="noopener">usaciv</a> by Andrej Karpathy.</p>`;
 
   const close = () => {
     if (modal.hidden) return;

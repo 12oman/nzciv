@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pipeline.build import districts as D
+from pipeline.build._pending import districts as D
 
 OWNS = [1, 2, 3, 5]
 

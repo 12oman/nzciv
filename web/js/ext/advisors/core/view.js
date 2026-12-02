@@ -16,6 +16,9 @@ export function section(parent, { title, note = "", kicker = "", cls = "", open 
 
 /** Headline tiles: [{label, value, sub, color}] → html */
 export function tiles(items) {
+  // A card with no value ("–": its data is not in this build) is left out rather than shown empty.
+  items = items.filter((t) => t && t.value != null && t.value !== "–" && t.value !== "≈–");
+  if (!items.length) return "";
   return `<div class="adv-tiles">${items.map((t) => `<div class="adv-tile"${t.color ? ` style="--tc:${esc(t.color)}"` : ""}>
     <span class="k">${esc(t.label)}</span><b title="${esc(t.value)}">${esc(t.value)}</b>${t.sub ? `<span class="s" title="${esc(t.sub)}">${esc(t.sub)}</span>` : ""}</div>`).join("")}</div>`;
 }

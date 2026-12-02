@@ -2,10 +2,10 @@
 import { drawIcon, hasIcon } from "../icons.js";
 import { icon } from "../ui/icon.js";
 
-// The address printed on shared images. Set it to the published site (e.g. "example.com/us-atlas"); when left
-// empty, the page's own host and path are used, except on a local dev server, where SITE_FALLBACK is printed.
-export const SITE_URL = "karpathy.ai/usaciv";
-const SITE_FALLBACK = "usaciv";
+// The address printed on shared images (DECISIONS D5.1: the GitHub Pages project site). Set it to "" to print the
+// page's own host and path instead (on a local dev server SITE_FALLBACK is printed).
+export const SITE_URL = "12oman.github.io/nzciv";
+const SITE_FALLBACK = "nzciv";
 
 export function siteLabel() {
   if (SITE_URL) return SITE_URL;
@@ -25,7 +25,9 @@ export const IMG_H = 900;
 export const CAPTION_H = 118;
 const SERIF = '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
 const SANS = '-apple-system, "Segoe UI", system-ui, sans-serif';
-const CREDIT = "Data: Census ACS, BEA, NOAA, USGS/MRLC, EIA, Natural Earth";
+// The publishers of the data built so far (sources.json); add Electricity Authority, DOC, GeoNet etc. as their
+// layers land (M4/M5).
+const CREDIT = "Data: Stats NZ, LINZ, Manaaki Whenua, NOAA, Natural Earth";
 
 async function copyText(text) {
   try {
@@ -113,9 +115,14 @@ export function composeImage(info, { height = IMG_H } = {}) {
 
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = "#ecd08e";
-  ctx.font = `bold 36px ${SERIF}`;
-  spaced(ctx, 5);
-  ctx.fillText("UNITED STATES", 112, cy + 2);
+  // The longest name that has to fit before the lens block (x = 640): shrink the type until it does.
+  const TITLE = "AOTEAROA NEW ZEALAND";
+  spaced(ctx, 4);
+  for (let px = 34; px >= 22; px -= 2) {
+    ctx.font = `bold ${px}px ${SERIF}`;
+    if (ctx.measureText(TITLE).width <= 505) break;
+  }
+  ctx.fillText(TITLE, 112, cy + 2);
   spaced(ctx, 0);
   ctx.fillStyle = "#b9ab88";
   ctx.font = `italic 17px ${SERIF}`;
@@ -161,7 +168,7 @@ export function composeImage(info, { height = IMG_H } = {}) {
     ctx.font = `13px ${SANS}`;
     ctx.fillStyle = "#b9ab88";
     spaced(ctx, 2);
-    ctx.fillText(sel.kind === "state" ? "STATE" : "CITY", rx, cy - 30);
+    ctx.fillText(sel.kind === "region" ? "REGION" : "URBAN AREA", rx, cy - 30);
     spaced(ctx, 0);
     ctx.font = `bold 24px ${SERIF}`;
     ctx.fillStyle = "#f3e6c4";

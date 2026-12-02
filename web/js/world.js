@@ -4,7 +4,7 @@
 // the regions, so the dev gallery's synthetic worlds keep working.
 import { makeGrid, hash01 } from "./hex.js";
 import { V1_TERRAIN, resolveTables, elevColor, OCEAN_DEEP, SNOW_LINE_M } from "./terrain.js";
-import { css, mix, shade, desaturate, rampColor, parseHex, STATE_PALETTE as REGION_PALETTE } from "./color.js";
+import { css, mix, shade, desaturate, rampColor, parseHex, REGION_PALETTE } from "./color.js";
 import { makeProjection } from "./geo.js";
 
 export const WATER = -1;
@@ -437,8 +437,11 @@ function prepareResources(res) {
 
 // --- region lookup and outlines (selection highlight) ----------------------------------------------------------
 
-// Case- and macron-insensitive key: NFD, strip combining marks (the macron U+0304 and the rest), lower-case.
-export const foldName = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+// Case- and macron-insensitive lookup key: NFD, strip combining marks (the macron U+0304 and the rest), lower-case,
+// drop apostrophes ("Hawkes Bay" finds Hawke's Bay) and treat hyphens, underscores, "+" and runs of spaces alike
+// ("manawatu whanganui" finds Manawatū-Whanganui). For matching only, never for display.
+export const foldName = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  .replace(/['\u2019]/g, "").replace(/[-_+\s]+/g, " ").trim();
 
 /**
  * Resolve a region reference to its index in world.json `regions`, or -1: an index (number), an ISO abbr ("WGN",
@@ -460,7 +463,7 @@ export function regionIndex(w, ref) {
   const up = t.toUpperCase();
   let k = regions.findIndex((r) => r.abbr === up || (code != null && (r.code === code || r.fips === code)));
   if (k >= 0) return k;
-  const key = foldName(t.replace(/[_+]/g, " "));
+  const key = foldName(t);
   const names = (r) => [r.name, r.full, ...String(r.name || "").split("/")].filter(Boolean).map(foldName);
   k = regions.findIndex((r) => names(r).includes(key));
   return k;

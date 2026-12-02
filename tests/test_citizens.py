@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pipeline.build import citizens as C
+from pipeline.build._pending import citizens as C
 
 
 def rec(scale=1.0, occupations=None, drop=()):

@@ -1,7 +1,8 @@
-// City View map layer: the metro's glowing border (world space) and, in screen space, the per-hex "tile yields"
-// (estimated residents + dominant land use), labels for the metro's resource sites and the district plaques (the
-// metro's real districts from districts.json, at schematic positions: see model.js placeDistricts). The border sits under the banners; the marks draw over the faded neighbour banners but under the open
-// city's own (see drawMarks). Share images get both (snapshot: true).
+// City View map layer: the urban area's glowing border (world space) and, in screen space, the per-hex "tile yields"
+// (estimated residents + dominant land use), labels for the urban area's resource sites and the district plaques
+// (its real districts from districts.json, at schematic positions: see model.js placeDistricts). The border sits
+// under the banners; the marks draw over the faded neighbour banners but under the open city's own (see drawMarks).
+// Share images get both (snapshot: true). Zoom thresholds are in hex-radius px (Rpx), so they hold at any R.
 import { drawIcon, hasIcon } from "../../icons.js";
 import { compact } from "./fmt.js";
 import { css } from "../../color.js";
@@ -115,15 +116,15 @@ export function createMapLayer(app, { focusRect = () => null } = {}) {
     draw(ctx, cam) {
       if (!view) return;
       const s = cam.scale;
-      const col = view.model.stateRGB;
+      const col = view.model.regionRGB;
       const t = animTime();
       const pulse = t >= 0 ? 0.5 + 0.5 * Math.sin(t / 520) : 0.6;
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
-      // A faint wash of the state colour lifts the metro off the dimmed map.
+      // A faint wash of the region colour lifts the urban area off the dimmed map.
       ctx.fillStyle = css(col, 0.07);
       ctx.fill(view.fill);
-      // Glow: wide soft strokes in the state colour, then a crisp bronze-and-colour line.
+      // Glow: wide soft strokes in the region colour, then a crisp bronze-and-colour line.
       ctx.strokeStyle = css(col, 0.14 + 0.08 * pulse);
       ctx.lineWidth = 16 / s;
       ctx.stroke(view.edge);
@@ -164,7 +165,7 @@ export function createMapLayer(app, { focusRect = () => null } = {}) {
   // The marks: tile-yield pills, district plaques and site labels, laid out together so they keep clear of each
   // other and of the open city's banner. Live, they draw in two passes around the banners (render/banners.js runs
   // between overlay z < 100 and z >= 100): whatever overlaps the open city's banner goes under it (z 8), everything
-  // else over the faded neighbour banners (z 120), so no other city's plate can bury the metro. Share images keep
+  // else over the faded neighbour banners (z 120), so no other city's plate can bury the urban area. Share images keep
   // a single pass under all banners (they only take overlays below z 100).
   function drawMarks(ctx, cam, pass) {
     if (!view) return;
@@ -232,7 +233,7 @@ export function createMapLayer(app, { focusRect = () => null } = {}) {
         if (onScreen(sx, sy, r * 3)) plaque(d, sx, sy - lift, r, label);
       }
       if (m.inCity.length && m.city.cell != null && Rpx >= 22) {
-        // Small metros: the remaining districts in a row across the lower part of the city's hex.
+        // Small towns: the remaining districts in a row across the lower part of the city's hex.
         const [cx, cy] = cam.toScreen(g.cx(m.city.cell), g.cy(m.city.cell));
         const n = m.inCity.length;
         const rMax = Math.max(8, Math.min(15, Rpx * 0.17));
@@ -262,6 +263,7 @@ export function createMapLayer(app, { focusRect = () => null } = {}) {
         if (!onScreen(sx, sy0, Rpx * 1.2)) continue;
         const sy = sy0 + Rpx * (m.placed.some((d) => d.cell === t.cell) ? 0.74 : 0.56);
         const W = pillWidth(ctx, t, full), h = full ? 16 : 13;
+        if (!W) continue;
         const rect = { x: sx - W / 2 - 2, y: sy - h / 2 - 2, w: W + 4, h: h + 4 };
         if (taken.some((o) => overlaps(o, rect)) || plaqueRects.some((o) => overlaps(o, rect))) continue;
         taken.push(rect);
@@ -272,7 +274,7 @@ export function createMapLayer(app, { focusRect = () => null } = {}) {
     for (const q of plaques) drawPlaque(...q);
     obstacles.push(...plaqueRects);
 
-    // 3. Resource sites of the metro: a label per hex (the biggest site, "+N" more). Each label tries a few spots
+    // 3. Resource sites of the urban area: a label per hex (the biggest site, "+N" more). Each label tries a few spots
     //    around its hex (above, higher, below the yield pill) and takes the first one clear of the plaques, the
     //    city's banner and the labels already placed; with no clear spot the name is left out (the site keeps its
     //    ring, and the Resources list names it). The focused site is placed first and always shown.
@@ -319,28 +321,27 @@ export function createMapLayer(app, { focusRect = () => null } = {}) {
     draw(ctx, cam) { if (live(cam)) drawMarks(ctx, cam, "over"); },
   };
 
-  function pillWidth(ctx, t, full) {
+  // A chip has a residents part (≈ people, only when the hex has a residents estimate: lens density data, M4) and a
+  // land-use part; a part without data is left out, never shown as a dash.
+  function pillParts(ctx, t, full) {
     const h = full ? 16 : 13;
     ctx.font = `600 ${full ? 10 : 9}px ${SANS}`;
-    const resTxt = t.residents != null ? `≈${compact(t.residents)}` : "–";
-    const landTxt = t.land && full ? `${Math.round(t.land.share * 100)}%` : "";
     const ic = h - 4;
-    const wRes = ic + 2 + ctx.measureText(resTxt).width;
+    const resTxt = t.residents != null ? `≈${compact(t.residents)}` : null;
+    const landTxt = t.land && full ? `${Math.round(t.land.share * 100)}%` : "";
+    const wRes = resTxt != null ? ic + 2 + ctx.measureText(resTxt).width : 0;
     const wLand = t.land ? ic + (landTxt ? 2 + ctx.measureText(landTxt).width : 0) : 0;
-    return 8 + wRes + (t.land ? 6 : 0) + wLand;
+    const gap = wRes && wLand ? 6 : 0;
+    return { h, ic, resTxt, landTxt, wRes, wLand, gap, W: wRes || wLand ? 8 + wRes + gap + wLand : 0 };
+  }
+
+  function pillWidth(ctx, t, full) {
+    return pillParts(ctx, t, full).W;
   }
 
   function pill(ctx, sx, sy, t, full) {
-    const h = full ? 16 : 13;
-    const fs = full ? 10 : 9;
-    ctx.font = `600 ${fs}px ${SANS}`;
-    const resTxt = t.residents != null ? `≈${compact(t.residents)}` : "–";
-    const landTxt = t.land && full ? `${Math.round(t.land.share * 100)}%` : "";
-    const ic = h - 4;
-    const wRes = ic + 2 + ctx.measureText(resTxt).width;
-    const wLand = t.land ? ic + (landTxt ? 2 + ctx.measureText(landTxt).width : 0) : 0;
-    const gap = t.land ? 6 : 0;
-    const W = 8 + wRes + gap + wLand;
+    const { h, ic, resTxt, landTxt, wRes, gap, W } = pillParts(ctx, t, full);
+    if (!W) return;
     const x = sx - W / 2, y = sy - h / 2;
     roundRect(ctx, x, y, W, h, h / 2);
     ctx.fillStyle = "rgba(8,12,18,.86)";
@@ -349,12 +350,13 @@ export function createMapLayer(app, { focusRect = () => null } = {}) {
     ctx.strokeStyle = "rgba(201,164,92,.55)";
     ctx.stroke();
     let px = x + 4;
-    drawIcon(ctx, "pop", px + ic / 2, sy, ic, { medallion: false, color: "#dfe8f2", shadow: false });
-    px += ic + 2;
-    ctx.fillStyle = "#f3e6c4";
     ctx.textAlign = "left";
-    ctx.fillText(resTxt, px, sy + 0.5);
-    px += wRes - ic - 2 + gap;
+    if (resTxt != null) {
+      drawIcon(ctx, "pop", px + ic / 2, sy, ic, { medallion: false, color: "#dfe8f2", shadow: false });
+      ctx.fillStyle = "#f3e6c4";
+      ctx.fillText(resTxt, px + ic + 2, sy + 0.5);
+      px += wRes + gap;
+    }
     if (t.land) {
       const rgb = LAND_COLORS[t.land.key];
       if (t.land.icon && hasIcon(t.land.icon)) {

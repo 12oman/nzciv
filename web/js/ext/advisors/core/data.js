@@ -1,30 +1,31 @@
-// The advisors' data model: three "levels" (states, metros, counties) of rows with typed fields, plus the links
-// between rows and the hex map (row → highlight, cell → row). Built once from app.data (counties.json optional).
+// The advisors' data model: three "levels" (regions, fuas = functional urban areas, tas = territorial authorities) of
+// rows with typed fields, plus the links between rows and the hex map (row → highlight, cell → row). Built once from
+// app.data (tas.json optional: until it is built, the TA level is null and every view says so).
 //
 //   level = {id, label, noun, rows: [row], fields: [field], field(key), value(row, key),
 //            highlight(rows, opts) → app.state.highlight, rowAtCell(cell) → row | null, focus(row), byKey: Map}
-//   row   = {key, name, sub, level, ref, v: {fieldKey: value}}
+//   row   = {key, name, sub, level, ref, ranked?, v: {fieldKey: value}}
 //   field = {key, label, format, unit, higher_is, source, description, lens?, group, derived?}
+//
+// Medians (income, rent, age) are shown only where Stats NZ publishes them for that area: they are never averaged or
+// rolled up (DECISIONS D5.9). Shares and densities can be rolled up from TAs to regions; those are marked ≈.
 import { fin, ratio } from "./util.js";
-import { frameBox } from "./frame.js";
+import { frameBox, rpxScale } from "./frame.js";
 
-const COUNTY_LENS = {
-  density: "density", income: "income", home_value: "home", poverty: "poverty", median_age: "age", foreign_born: "foreign_born",
-  bachelors: "bachelors", broadband: "broadband", commute: "commute", homeownership: "homeownership", uninsured: "uninsured",
-  forest: "forest", developed: "developed",
-  // county lenses: Religion Census, CDC PLACES wellbeing (id amenities), FEMA disasters, ACS veterans
-  faith: "faith", faith_tradition: "faith_tradition", amenities: "amenities", disasters: "disasters", veterans_pct: "veterans",
+// tas.json columns → the lenses.json lens with the same recipe (PORT_PLAN §5.7).
+const TA_LENS = {
+  density: "density", income: "income", rent: "rent", deprivation: "deprivation", median_age: "age", overseas_born: "overseas_born",
+  degree: "degree", internet: "internet", homeownership: "homeownership", te_reo: "te_reo", maori_descent: "maori_descent",
+  no_vehicle: "no_vehicle", forest: "forest", indigenous: "indigenous_forest", developed: "developed",
+  religion: "religion", largest_religion: "largest_religion", quakes: "quakes",
 };
-// County measures we can roll up to states and metros as population-weighted means.
-const ROLLUP = ["density", "poverty", "median_age", "foreign_born", "bachelors", "broadband", "commute", "homeownership", "uninsured", "faith", "amenities"];
-// Rolled-up means that only approximate the area's true value (a median, a mean of rates or of an index).
-const APPROX = new Set(["median_age", "commute", "faith", "amenities"]);
-// County counts summed to states and metros, with their share recomputed from the implied denominators
-// (count ÷ share = the county's base population), so the area's share is exact, not a mean of county shares.
-const SUMS = [["veterans", "veterans_pct"], ["armed_forces", "armed_forces_pct"]];
+// TA shares rolled up to regions as population-weighted means (≈: the TA's denominator is not its population, and a
+// TA that spans regions counts in full in the region holding its largest land part). Medians are never rolled up.
+const ROLLUP = ["overseas_born", "degree", "internet", "homeownership", "no_vehicle", "religion"];
 const LAND_KEYS = ["forest", "crop", "pasture", "grass", "shrub", "wetland", "developed"];
+// world.json `pct` groupings of LCDB v6.0 classes (DATA_CONTRACTS world.json).
 export const LAND_LABEL = {
-  forest: "Forest", crop: "Cropland", pasture: "Pasture & hay", grass: "Grassland", shrub: "Scrub & desert", wetland: "Wetland", developed: "Built-up",
+  forest: "Forest", crop: "Cropland & orchards", pasture: "Pasture", grass: "Tussock & grassland", shrub: "Scrub", wetland: "Wetland", developed: "Built-up",
 };
 export const LAND_COLOR = {
   forest: "#3f7a3a", crop: "#d2c457", pasture: "#93b852", grass: "#b9b06a", shrub: "#c9a874", wetland: "#4f9a86", developed: "#9a8f9e",
@@ -32,124 +33,108 @@ export const LAND_COLOR = {
 export { LAND_KEYS };
 
 export function buildData(app) {
-  const { cities = [], states = [], nation = {}, counties, resources, sources = [] } = app.data;
+  const { cities = [], regions = [], nation = {}, tas, resources, sources = [] } = app.data;
   const w = app.w;
   const grid = w.grid;
   const owner = w.raw.owner;
-  const countyOf = w.raw.county || [];
+  const taOf = w.raw.ta || [];
   const n = grid.size;
 
   // --- cell indexes ---------------------------------------------------------------------------------------------
-  const stateCells = new Map();
-  const countyCells = new Map();
+  const regionCells = new Map();
+  const taCells = new Map();
   for (let i = 0; i < n; i++) {
     const o = owner[i];
     if (!(o >= 0)) continue;
-    if (!stateCells.has(o)) stateCells.set(o, []);
-    stateCells.get(o).push(i);
-    const c = countyOf[i];
-    if (c >= 0) {
-      if (!countyCells.has(c)) countyCells.set(c, []);
-      countyCells.get(c).push(i);
+    if (!regionCells.has(o)) regionCells.set(o, []);
+    regionCells.get(o).push(i);
+    const t = taOf[i];
+    if (t >= 0) {
+      if (!taCells.has(t)) taCells.set(t, []);
+      taCells.get(t).push(i);
     }
   }
-  // cell → metro: footprints, smaller metros first so a bigger metro's majority wins; then every city's own cell.
-  const cellMetro = new Map();
-  for (let k = cities.length - 1; k >= 0; k--) for (const cell of cities[k].footprint || []) cellMetro.set(cell, cities[k]);
-  for (const c of cities) if (c.cell != null) cellMetro.set(c.cell, c);
+  // cell → FUA: footprints, smaller FUAs first so a bigger one's majority wins; then every city's own cell.
+  const cellFua = new Map();
+  for (let k = cities.length - 1; k >= 0; k--) for (const cell of cities[k].footprint || []) cellFua.set(cell, cities[k]);
+  for (const c of cities) if (c.cell != null) cellFua.set(c.cell, c);
 
   const srcTitle = new Map(sources.map((s) => [s.id, s]));
   const nat = nation.nation || {};
-  const vintage = nation.vintage || "ACS 1-year";
-  const countyVintage = counties?.vintage || "ACS 5-year";
+  const vintage = nation.vintage || "2023 Census";
+  const gdpVintage = nation.gdp_vintage || "Stats NZ regional GDP";
+  const growthVintage = nation.growth_vintage || "2018 and 2023 Censuses";
+  const taVintage = tas?.vintage || vintage;
+  const gdpYear = nation.gdp_year ? `YE March ${nation.gdp_year}` : "";
+  const yrs = (nation.growth_years || nat.growth_years || []).join("–");
 
   // --- fields ---------------------------------------------------------------------------------------------------
   const F = (key, label, format, o = {}) => ({ key, label, format, unit: o.unit || null, higher_is: o.higher_is || "neutral", source: o.source || "", description: o.description || "", lens: o.lens || null, group: o.group || "Economy", derived: !!o.derived });
-  const econFields = (src) => [
-    F("population", "Population", "int", { unit: "people", source: src, group: "People", description: `Residents (${vintage}, B01003).`, lens: "density" }),
-    F("growth", "Growth", "signed", { unit: "population change", higher_is: "neutral", source: "pep_population", group: "People", description: `Population change ${(nat.growth_years || []).join("–")} (Census population estimates, same borders both years).` }),
-    F("gdp", "GDP", "money", { unit: "$ per year", source: "bea_gdp", description: `${nation.gdp_vintage || "BEA"}: GDP in current dollars, counted where the work is done.` }),
-    F("gdp_pc", "GDP per person", "usd", { unit: "$ per resident", higher_is: "good", source: "bea_gdp", description: "GDP ÷ residents (BEA GDP year ÷ ACS population year)." }),
-    F("median_income", "Income", "usd", { unit: "median household income", higher_is: "good", source: src, group: "Prosperity", description: `Median household income (${vintage}).`, lens: "income" }),
-    F("median_rent", "Rent", "usd", { unit: "median gross rent / month", source: src, group: "Prosperity", description: `Median gross rent per month (${vintage}).` }),
-    F("home_value", "Home value", "usd", { unit: "median home value", source: src, group: "Prosperity", description: `Median value of owner-occupied homes (${vintage}).`, lens: "home" }),
-    F("affordability", "Home value ÷ income", "ratio", { unit: "years of income", higher_is: "bad", group: "Prosperity", description: "Median home value ÷ median household income: how many years of income a typical home costs.", derived: true }),
-    F("rent_burden", "Rent ÷ income", "pct", { unit: "median rent × 12 ÷ median income", higher_is: "bad", source: src, group: "Prosperity", description: "Median rent × 12 ÷ median household income (a ratio of medians, not the share of renters who are burdened)." }),
-    F("unemployment", "Unemployment", "pct", { unit: "unemployed ÷ labour force", higher_is: "bad", source: src, group: "Prosperity", description: `Unemployed ÷ civilian labour force (${vintage}, B23025).` }),
-    F("employed", "Employed", "int", { unit: "employed residents", source: src, description: `Employed residents, where they live (${vintage}).` }),
-    ...(nation.yields || []).filter((y) => y.unit !== "usd").map((y) => F(`y_${y.key}`, `${y.label} workers`, "int", { unit: "workers", source: src, group: "Yields", description: y.description })),
-  ];
-  const rollupFields = () => counties ? [...ROLLUP.map((k) => {
-    const f = counties.fields.find((x) => x.key === k);
-    if (!f) return null;
-    const approx = APPROX.has(k);
-    return F(k, f.label + (approx ? " ≈" : ""), f.format, {
-      unit: f.unit, higher_is: f.higher_is, source: f.source || "acs_5yr", group: groupOf(k), lens: COUNTY_LENS[k],
-      description: k === "density" ? `Residents ÷ land area, summed over member counties (${countyVintage}).`
-        : `${f.description} Rolled up from counties as a population-weighted mean${approx ? " (an approximation: not the area's own figure)" : ""}${f.source === "acs_5yr" || !f.source ? ` (${countyVintage})` : ""}.`,
-      derived: true,
-    });
-  }), ...SUMS.flatMap(([n, p]) => {
-    const fn = counties.fields.find((x) => x.key === n), fp = counties.fields.find((x) => x.key === p);
-    if (!fn || !fp) return [];
+  // level: "regions" (published Stats NZ rows) | "fuas" (sums of SA2/SA1 counts; GDP apportioned)
+  const econFields = (level) => {
+    const fua = level === "fuas";
+    const popSrc = fua ? "census23" : "place_summaries";
+    const counted = fua ? " Summed over the urban area's SA2s (SA1s where an SA2 is split), so it is a sum of randomly rounded counts (≈)." : " Randomly rounded to base 3.";
     return [
-      F(n, fn.label, fn.format, { unit: fn.unit, source: fn.source, group: groupOf(n), description: `${fn.description} Summed over member counties (${countyVintage}).`, derived: true }),
-      F(p, fp.label, fp.format, { unit: fp.unit, source: fp.source, group: groupOf(p), lens: COUNTY_LENS[p], description: `${fp.description} Summed counts over member counties ÷ their summed base populations (${countyVintage}).`, derived: true }),
+      F("population", "Population", "int", { unit: "people", source: popSrc, group: "People", lens: "density", description: `Census usually resident population (${vintage}).${counted}` }),
+      F("growth", "Growth", "signed", { unit: "population change", source: "census23", group: "People", description: `Change in the census usually resident population ${yrs} (${growthVintage}), both years on the same boundaries. Blank where a member area has no published count, or the change passes the 40% sanity cap.` }),
+      F("gdp", fua ? "GDP ≈" : "GDP", "money", {
+        unit: `NZD per year${gdpYear ? `, ${gdpYear}` : ""}`, source: "statsnz_regional_gdp",
+        description: fua
+          ? `≈ The urban area's share of each region's GDP, industry by industry, in proportion to its employees (Stats NZ Business Demography): an estimate, not a published figure (${gdpVintage}).`
+          : `Regional GDP in current prices, as published (${gdpVintage}). Tasman and Nelson, published together, are split by employee counts (≈).`,
+      }),
+      F("gdp_pc", fua ? "GDP per person ≈" : "GDP per person", "nzd", { unit: "NZD per resident", higher_is: "good", source: "statsnz_regional_gdp", description: `GDP ÷ census population (GDP ${gdpYear || "year"} ÷ ${vintage} residents: a year apart).${fua ? " The GDP is apportioned (≈)." : ""}` }),
+      F("median_income", "Income", "nzd", { unit: "median household income, NZD per year", higher_is: "good", source: "place_summaries", group: "Prosperity", lens: "income", description: `Median household income as Stats NZ publishes it (${vintage})${fua ? " for the urban area's main urban core" : ""}. Blank where none is published: medians are never averaged.` }),
+      F("median_rent", "Rent (weekly)", "nzd", { unit: "median weekly rent, NZD", source: "place_summaries", group: "Prosperity", lens: "rent", description: `Median weekly rent paid by renting households, as Stats NZ publishes it (${vintage})${fua ? " for the urban area's main urban core" : ""}.` }),
+      F("rent_share", "Rent ÷ income", "pct", { unit: "median rent × 52 ÷ median income", higher_is: "bad", group: "Prosperity", derived: true, description: "Median weekly rent × 52 ÷ median household income: a ratio of two published medians from different households, not the share of renters under pressure." }),
+      F("unemployment", "Unemployment", "pct", { unit: "unemployed ÷ labour force", higher_is: "bad", source: popSrc, group: "Prosperity", description: `Unemployed ÷ (employed full-time + part-time + unemployed), census usual residents 15+ (${vintage}).` }),
+      F("employed", "Employed", "int", { unit: "employed residents", source: popSrc, description: `Employed residents (full-time + part-time), counted where they live (${vintage}).${fua ? " ≈ (sum of rounded counts)." : ""}` }),
+      ...(nation.yields || []).filter((y) => y.unit !== "nzd").map((y) => F(`y_${y.key}`, `${y.label} workers`, "int", { unit: "workers", source: "census23", group: "Yields", description: y.description })),
     ];
-  })].filter(Boolean) : [];
+  };
+  const rollupFields = () => tas ? [...ROLLUP.map((k) => {
+    const f = tas.fields.find((x) => x.key === k);
+    if (!f) return null;
+    return F(k, `${f.label} ≈`, f.format, {
+      unit: f.unit, higher_is: f.higher_is, source: f.source || "census23", group: groupOf(k), lens: TA_LENS[k], derived: true,
+      description: `${f.description || ""} Rolled up from territorial authorities as a population-weighted mean (an approximation, not the region's own figure; a TA that spans regions counts in the region holding most of its land) (${taVintage}).`,
+    });
+  }), F("density", "Density ≈", "float", { unit: "people / km²", source: "place_summaries", group: "People", lens: "density", derived: true, description: `Residents ÷ land area, summed over the territorial authorities whose largest land part is in the region (${taVintage}).` }),
+  F("land_km2", "Land area ≈", "km2", { unit: "km²", source: "place_summaries", group: "Land", derived: true, description: "Land area of the territorial authorities whose largest land part is in the region (Stats NZ)." }),
+  ].filter(Boolean) : [];
 
-  // --- roll-ups from counties -------------------------------------------------------------------------------------
-  const roll = { states: new Map(), metros: new Map() };
-  const cRows = [];
-  if (counties) {
-    const col = Object.fromEntries(counties.columns.map((k, j) => [k, j]));
-    counties.rows.forEach((r, i) => cRows.push({ r, i }));
-    const add = (map, key, r) => {
-      if (key == null) return;
-      let a = map.get(key);
-      if (!a) map.set(key, (a = { pop: 0, land: 0, s: {}, wt: {}, n: {}, d: {}, dn: {}, dp: {}, zp: {} }));
+  // --- roll-ups from TAs to regions -------------------------------------------------------------------------------
+  const roll = new Map();
+  const tRows = [];
+  let col = {};
+  if (tas) {
+    col = Object.fromEntries(tas.columns.map((k, j) => [k, j]));
+    tas.rows.forEach((r, i) => tRows.push({ r, i }));
+    for (const { r } of tRows) {
+      const key = r[col.region];
+      if (key == null) continue;
+      let a = roll.get(key);
+      if (!a) roll.set(key, (a = { pop: 0, land: 0, s: {}, wt: {} }));
       const pop = r[col.population];
       if (fin(pop)) a.pop += pop;
       if (fin(r[col.land_km2])) a.land += r[col.land_km2];
       for (const k of ROLLUP) {
-        if (k === "density") continue;
         const v = r[col[k]];
         if (fin(v) && fin(pop) && pop > 0) {
           a.s[k] = (a.s[k] || 0) + v * pop;
           a.wt[k] = (a.wt[k] || 0) + pop;
         }
       }
-      for (const [n, p] of SUMS) {
-        if (col[n] == null) continue;
-        const c = r[col[n]], s = col[p] != null ? r[col[p]] : null;
-        if (!fin(c)) continue;
-        a.n[n] = (a.n[n] || 0) + c;
-        // A county with a zero count (share 0) has no implied base: it is estimated from its population at the
-        // base-to-population ratio of the other counties (if every county is zero the share stays null, not 0).
-        if (fin(s) && s > 0) {
-          a.d[n] = (a.d[n] || 0) + c / s;
-          a.dn[n] = (a.dn[n] || 0) + c;
-          if (fin(pop)) a.dp[n] = (a.dp[n] || 0) + pop;
-        } else if (c === 0 && fin(pop)) a.zp[n] = (a.zp[n] || 0) + pop;
-      }
-    };
-    for (const { r } of cRows) {
-      add(roll.states, r[col.state], r);
-      add(roll.metros, r[col.cbsa], r);
     }
   }
-  const rolled = (map, key) => {
-    const a = map.get(key);
+  const rolled = (key) => {
+    const a = roll.get(key);
     const out = {};
     if (!a) return out;
     out.density = a.land > 0 ? a.pop / a.land : null;
     out.land_km2 = a.land || null;
-    for (const k of ROLLUP) if (k !== "density") out[k] = a.wt[k] ? a.s[k] / a.wt[k] : null;
-    for (const [n, p] of SUMS) {
-      out[n] = a.n[n] ?? null;
-      const zeroBase = a.zp[n] && a.dp[n] ? (a.zp[n] * a.d[n]) / a.dp[n] : 0;
-      out[p] = a.d[n] > 0 ? a.dn[n] / (a.d[n] + zeroBase) : null;
-    }
+    for (const k of ROLLUP) out[k] = a.wt[k] ? a.s[k] / a.wt[k] : null;
     return out;
   };
 
@@ -158,145 +143,157 @@ export function buildData(app) {
     growth: o.growth ?? null,
     gdp: o.gdp ?? o.yields?.gold ?? null,
     gdp_pc: ratio(o.gdp ?? o.yields?.gold, o.population),
+    gdp_approx: Array.isArray(o.gdp_estimated) && o.gdp_estimated.length > 0,
     median_income: o.median_income ?? null,
     median_rent: o.median_rent ?? null,
-    home_value: o.home_value ?? null,
-    affordability: ratio(o.home_value, o.median_income),
-    rent_burden: o.rent_burden ?? null,
+    rent_share: fin(o.median_rent) && fin(o.median_income) && o.median_income > 0 ? (o.median_rent * 52) / o.median_income : null,
     unemployment: o.unemployment ?? null,
     employed: o.employed ?? null,
-    ...Object.fromEntries((nation.yields || []).filter((y) => y.unit !== "usd").map((y) => [`y_${y.key}`, o.yields?.[y.key] ?? null])),
+    ...Object.fromEntries((nation.yields || []).filter((y) => y.unit !== "nzd").map((y) => [`y_${y.key}`, o.yields?.[y.key] ?? null])),
   });
 
   // --- resources by place ---------------------------------------------------------------------------------------
   const items = resources?.items || [];
   const typeById = new Map((resources?.types || []).map((t) => [t.id, t]));
-  const mwByMetro = new Map();
+  const mwByFua = new Map();
   items.forEach((it) => {
-    if (typeById.get(it.type)?.unit !== "MW" || !fin(it.value) || !it.cbsa) return;
-    mwByMetro.set(it.cbsa, (mwByMetro.get(it.cbsa) || 0) + it.value);
+    if (typeById.get(it.type)?.unit !== "MW" || !fin(it.value) || !it.fua) return;
+    mwByFua.set(it.fua, (mwByFua.get(it.fua) || 0) + it.value);
   });
 
-  // --- states ---------------------------------------------------------------------------------------------------
-  const stateRows = (Array.isArray(states) ? states : []).map((s, idx) => ({
-    key: s.abbr, name: s.name, sub: s.abbr, level: "states", ref: idx,
+  // --- regions --------------------------------------------------------------------------------------------------
+  const regionList = Array.isArray(regions) ? regions : [];
+  const regionRows = regionList.map((s, idx) => ({
+    key: s.abbr, name: s.name, sub: s.ranked === false ? "not ranked" : s.abbr, level: "regions", ref: idx, ranked: s.ranked !== false,
     v: {
-      name: s.name, abbr: s.abbr, ...econValues(s), ...rolled(roll.states, s.abbr),
-      ...Object.fromEntries(LAND_KEYS.map((k) => [`land_${k}`, s.land?.[k] ?? null])),
+      name: s.name, abbr: s.abbr, ...econValues(s), ...rolled(s.abbr),
+      ...Object.fromEntries([...LAND_KEYS, "indigenous"].map((k) => [`land_${k}`, s.land?.[k] ?? null])),
       energy_mw: s.energy ? s.energy.total : null,
     },
   }));
-  const landFields = LAND_KEYS.map((k) => F(`land_${k}`, LAND_LABEL[k], "pct", { unit: "share of land", source: "nlcd", group: "Land", description: `Share of the land in ${LAND_LABEL[k].toLowerCase()} (NLCD, mean over the area's hexes).`, lens: k === "forest" ? "forest" : k === "developed" ? "developed" : null }));
-  const energyField = F("energy_mw", "Mapped power", "mw", { unit: "MW of mapped sites", source: "eia_860m", group: "Energy", description: "Capacity of the power sites mapped as resources (each type above its size threshold): not the total generating capacity." });
-  const states_ = makeLevel({
-    id: "states", label: "States", noun: "state",
-    rows: stateRows,
-    fields: [F("name", "State", "text", { group: "Name" }), ...econFields("acs_1yr"), ...rollupFields(), F("land_km2", "Land area", "km2", { unit: "km²", source: "census_gazetteer", group: "Land", derived: true }), ...landFields, energyField],
-    highlight: (rows) => ({ states: new Set(rows.map((r) => r.ref)) }),
-    rowAtCell: (cell, byKey) => (owner[cell] >= 0 ? stateRows[owner[cell]] || null : null),
-    focus: (row) => app.selectState(row.ref, { fly: true }),
-    cellsOf: (row) => stateCells.get(row.ref) || [],
+  const landFields = [...LAND_KEYS, "indigenous"].map((k) => F(`land_${k}`, k === "indigenous" ? "Native forest" : LAND_LABEL[k], "pct", {
+    unit: "share of land", source: "lcdb", group: "Land",
+    description: k === "indigenous"
+      ? "Share of the land in indigenous forest (LCDB 54 and 69; part of Forest), the mean over the region's hexes."
+      : `Share of the land in ${LAND_LABEL[k].toLowerCase()} (LCDB v6.0, the mean over the region's hexes).`,
+    lens: k === "forest" ? "forest" : k === "developed" ? "developed" : k === "indigenous" ? "indigenous_forest" : k === "crop" || k === "pasture" ? "farmland" : null,
+  }));
+  const energyField = F("energy_mw", "Mapped power", "mw", { unit: "MW of mapped sites", source: "ea_generation", group: "Energy", description: "Capacity of the power stations mapped as resources (each type above its size threshold): not the total generating capacity." });
+  const regions_ = makeLevel({
+    id: "regions", label: "Regions", noun: "region",
+    rows: regionRows,
+    fields: [F("name", "Region", "text", { group: "Name" }), ...econFields("regions"), ...rollupFields(), ...landFields, energyField],
+    highlight: (rows) => ({ regions: new Set(rows.map((r) => r.ref)) }),
+    rowAtCell: (cell) => (owner[cell] >= 0 ? regionRows[owner[cell]] || null : null),
+    focus: (row) => app.selectRegion?.(row.ref, { fly: true }),
+    cellsOf: (row) => regionCells.get(row.ref) || [],
   });
 
-  // --- metros ---------------------------------------------------------------------------------------------------
-  const metroRows = cities.map((c) => ({
-    key: c.id, name: c.name, sub: (c.states || []).join("–"), level: "metros", ref: c,
+  // --- functional urban areas -----------------------------------------------------------------------------------
+  const regionName = new Map(regionList.map((s) => [s.abbr, s.name]));
+  const fuaRows = cities.map((c) => ({
+    key: c.id, name: c.name, sub: (c.regions || []).join("–"), level: "fuas", ref: c,
     v: {
-      name: c.name, states: (c.states || []).join("–"), kind: c.metro === false ? "Micro" : "Metro",
-      ...econValues(c), ...rolled(roll.metros, c.id), energy_mw: mwByMetro.get(c.id) ?? 0,
+      name: c.name, regions: (c.regions || []).map((a) => regionName.get(a) || a).join(", "), kind: c.fua_class_name || c.fua_class || null,
+      ...econValues(c), energy_mw: mwByFua.get(c.id) ?? 0,
     },
   }));
-  const metroByCity = new Map(metroRows.map((r) => [r.ref, r]));
-  const metros = makeLevel({
-    id: "metros", label: "Metros", noun: "metro",
-    rows: metroRows,
-    fields: [F("name", "Metro", "text", { group: "Name" }), F("states", "States", "text", { group: "Name" }), F("kind", "Type", "text", { group: "Name", description: "Metropolitan (50,000+ urban core) or micropolitan area (OMB)." }), ...econFields("acs_1yr"), ...rollupFields(), F("land_km2", "Land area", "km2", { unit: "km²", source: "census_gazetteer", group: "Land", derived: true }), energyField],
+  const fuaByCity = new Map(fuaRows.map((r) => [r.ref, r]));
+  const fuas = makeLevel({
+    id: "fuas", label: "Urban areas", noun: "urban area",
+    rows: fuaRows,
+    fields: [
+      F("name", "Urban area", "text", { group: "Name" }),
+      F("regions", "Regions", "text", { group: "Name", description: "The regions the functional urban area touches, largest population first." }),
+      F("kind", "Class", "text", { group: "Name", description: "Stats NZ functional urban area class (2026): metropolitan area (100,000+ in the urban core), large regional centre (30,000–99,999), medium regional centre (10,000–29,999) or small regional centre." }),
+      ...econFields("fuas"), energyField,
+    ],
     highlight: (rows, o = {}) => {
       const cells = new Set();
       for (const r of rows) for (const c of r.ref.footprint || [r.ref.cell]) cells.add(c);
       return { cells, cities: rows.length <= (o.ringMax ?? 30) ? new Set(rows.map((r) => r.key)) : undefined };
     },
-    rowAtCell: (cell) => { const c = cellMetro.get(cell); return c ? metroByCity.get(c) : null; },
+    rowAtCell: (cell) => { const c = cellFua.get(cell); return c ? fuaByCity.get(c) : null; },
     focus: (row) => app.selectCity(row.ref, { fly: true }),
     cellsOf: (row) => row.ref.footprint || [row.ref.cell],
   });
 
-  // --- counties ---------------------------------------------------------------------------------------------------
-  let counties_ = null;
-  if (counties) {
-    const cols = counties.columns;
+  // --- territorial authorities ------------------------------------------------------------------------------------
+  let tas_ = null;
+  if (tas) {
+    const cols = tas.columns;
     const cityName = new Map(cities.map((c) => [c.id, c.name]));
-    // counties.json carries the faith_tradition category id; tables and filters read better with its name.
-    const tradName = new Map((app.lensById?.get("faith_tradition")?.categories || []).map((c) => [c.id, c.name]));
-    const countyRows = cRows.map(({ r, i }) => {
+    // tas.json carries the largest_religion category id; tables and filters read better with its name.
+    const relName = new Map((app.lensById?.get("largest_religion")?.categories || []).map((c) => [c.id, c.name]));
+    const taRows = tRows.map(({ r, i }) => {
       const v = {};
-      cols.forEach((k, j) => (v[k] = r[j]));
-      v.metro = v.cbsa ? cityName.get(v.cbsa) || null : null;
-      if (v.faith_tradition != null) v.faith_tradition = tradName.get(v.faith_tradition) || v.faith_tradition;
-      return { key: v.geoid, name: shortCounty(v.name), full: v.name, sub: v.state, level: "counties", ref: i, v };
+      cols.forEach((k, j) => (v[k] = Array.isArray(r[j]) ? r[j].join("–") : r[j]));
+      v.urban = v.fua ? cityName.get(v.fua) || null : null;
+      if (v.largest_religion != null) v.largest_religion = relName.get(v.largest_religion) || v.largest_religion;
+      return { key: v.code, name: shortTA(v.name), full: v.name, sub: v.region, level: "tas", ref: i, v };
     });
-    // counties.json rows follow world.json counties; map by geoid anyway in case they ever diverge.
-    const worldIdx = new Map((w.raw.counties || []).map((c, k) => [c.geoid, k]));
-    for (const row of countyRows) row.ref = worldIdx.get(row.key) ?? row.ref;
-    const rowByWorld = new Map(countyRows.map((r) => [r.ref, r]));
-    // Counties smaller than a hex own no cell: counties.json `cell` (the hex nearest the county's centre) stands in.
-    const cellsOfRow = (r) => countyCells.get(r.ref) || (Number.isInteger(r.v.cell) ? [r.v.cell] : []);
-    const fields = counties.fields.filter((f) => f.key !== "cbsa" && f.key !== "geoid" && f.key !== "cell").map((f) => ({
-      ...F(f.key, f.key === "name" ? "County" : f.label, f.format, { unit: f.unit, higher_is: f.higher_is, source: f.source, description: f.description, lens: COUNTY_LENS[f.key], group: groupOf(f.key) }),
+    // tas.json rows follow world.json tas; map by code anyway in case they ever diverge.
+    const worldIdx = new Map((w.raw.tas || []).map((t, k) => [t.code, k]));
+    for (const row of taRows) row.ref = worldIdx.get(row.key) ?? row.ref;
+    const rowByWorld = new Map(taRows.map((r) => [r.ref, r]));
+    // A TA smaller than a hex owns no cell: tas.json `cell` (the hex nearest its centroid) stands in.
+    const cellsOfRow = (r) => taCells.get(r.ref) || (Number.isInteger(r.v.cell) ? [r.v.cell] : []);
+    const skip = new Set(["fua", "code", "cell"]);
+    const fields = tas.fields.filter((f) => !skip.has(f.key)).map((f) => ({
+      ...F(f.key, f.key === "name" ? "Territorial authority" : f.label, f.format, { unit: f.unit, higher_is: f.higher_is, source: f.source, description: f.description, lens: TA_LENS[f.key], group: groupOf(f.key) }),
     }));
-    fields.splice(2, 0, F("metro", "Metro", "text", { group: "Name", description: "The metro or micro area the county belongs to (OMB), if it is on the map." }));
-    counties_ = makeLevel({
-      id: "counties", label: "Counties", noun: "county",
-      rows: countyRows, fields,
+    fields.splice(Math.min(2, fields.length), 0, F("urban", "Urban area", "text", { group: "Name", description: "The functional urban area holding the largest share of the TA's people, if any." }));
+    tas_ = makeLevel({
+      id: "tas", label: "Districts & cities", noun: "territorial authority",
+      rows: taRows, fields,
       highlight: (rows) => {
         const cells = new Set();
         for (const r of rows) for (const c of cellsOfRow(r)) cells.add(c);
         return { cells };
       },
-      rowAtCell: (cell) => (countyOf[cell] >= 0 ? rowByWorld.get(countyOf[cell]) || null : null),
+      rowAtCell: (cell) => (taOf[cell] >= 0 ? rowByWorld.get(taOf[cell]) || null : null),
       focus: (row) => {
         let cells = cellsOfRow(row);
-        // A county smaller than a hex owns no cell: frame its metro instead, or open its state.
-        if (!cells.length && row.v.cbsa) cells = cities.find((c) => c.id === row.v.cbsa)?.footprint || [];
-        if (!cells.length) return app.selectState(row.v.state, { fly: true });
+        // A TA smaller than a hex with no stand-in cell: frame its urban area instead, or open its region.
+        if (!cells.length && row.v.fua) cells = cities.find((c) => c.id === row.v.fua)?.footprint || [];
+        if (!cells.length) return app.selectRegion?.(row.v.region, { fly: true });
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
         for (const c of cells) {
           const x = grid.cx(c), y = grid.cy(c);
           x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
         }
-        const R = grid.R * 6;
-        frameBox(app, { x0: x0 - R, y0: y0 - R, x1: x1 + R, y1: y1 + R }, { pad: 24, maxScale: 2.4 });
+        const pad = Math.max(grid.R * 4, 15); // km
+        frameBox(app, { x0: x0 - pad, y0: y0 - pad, x1: x1 + pad, y1: y1 + pad }, { pad: 24, maxScale: rpxScale(app, 60) });
       },
       cellsOf: (row) => cellsOfRow(row),
     });
   }
 
-  const countiesOffMap = counties_ ? counties_.rows.filter((r) => !counties_.cellsOf(r).length).length : 0; // no hex, not even a stand-in
+  const tasOffMap = tas_ ? tas_.rows.filter((r) => !tas_.cellsOf(r).length).length : 0; // no hex, not even a stand-in
   return {
-    app, nation, nat, vintage, countyVintage, countiesOffMap,
-    levels: { states: states_, metros, counties: counties_ },
-    stateCells, countyCells, cellMetro, metroByCity,
+    app, nation, nat, vintage, gdpVintage, growthVintage, taVintage, tasOffMap,
+    levels: { regions: regions_, fuas, tas: tas_ },
+    regionCells, taCells, cellFua, fuaByCity,
     items, typeById,
     source: (id) => srcTitle.get(id) || null,
   };
 }
 
-/** "Los Angeles County" → "Los Angeles Co.", "Orleans Parish" → "Orleans Par." (tables and chart labels). */
-export function shortCounty(name) {
-  return String(name || "").replace(/ County$/, " Co.").replace(/ Parish$/, " Par.");
+/** "Waimakariri District" → "Waimakariri", "Chatham Islands Territory" → "Chatham Islands" (tables, chart labels).
+ *  City councils keep "City" ("Hamilton City"), so they are not mistaken for a region or an urban area. */
+export function shortTA(name) {
+  return String(name || "").replace(/ District$/, "").replace(/ Territory$/, "");
 }
 
 function groupOf(k) {
-  if (["population", "density", "median_age", "foreign_born", "growth"].includes(k)) return "People";
-  if (["income", "home_value", "poverty", "homeownership", "uninsured"].includes(k)) return "Prosperity";
-  if (["bachelors", "broadband"].includes(k)) return "Knowledge";
-  if (["commute"].includes(k)) return "Daily life";
-  if (["forest", "crop", "pasture", "developed", "land_km2"].includes(k)) return "Land";
-  if (["name", "state", "metro"].includes(k)) return "Name";
-  if (["faith", "faith_tradition"].includes(k)) return "Faith";
-  if (["amenities", "mhlth", "loneliness"].includes(k)) return "Wellbeing";
-  if (["disasters"].includes(k)) return "Hazards";
-  if (["veterans", "veterans_pct", "armed_forces", "armed_forces_pct"].includes(k)) return "Military";
+  if (["population", "density", "median_age", "overseas_born", "growth", "te_reo", "maori_descent"].includes(k)) return "People";
+  if (["income", "rent", "deprivation", "homeownership"].includes(k)) return "Prosperity";
+  if (["degree", "internet"].includes(k)) return "Knowledge";
+  if (["no_vehicle"].includes(k)) return "Daily life";
+  if (["forest", "indigenous", "crop", "pasture", "developed", "land_km2"].includes(k)) return "Land";
+  if (["name", "region", "regions", "urban"].includes(k)) return "Name";
+  if (["religion", "largest_religion"].includes(k)) return "Faith";
+  if (["quakes"].includes(k)) return "Hazards";
   return "Other";
 }
 
@@ -321,8 +318,8 @@ function makeLevel(def) {
 }
 
 // --- fields from files that load on demand ------------------------------------------------------------------------
-// extendData(data, names) loads the named files (military, districts, citizens) through app.loadData and adds their
-// columns to the levels once per data model. Missing files (null) add nothing. Returns the loaded files by name.
+// extendData(data, names) loads the named files (defence, districts, citizens) through app.loadData and adds their
+// columns to the levels once per data model. Missing files (null: not built yet) add nothing. Returns the files by name.
 const F4 = (key, label, format, o = {}) => ({ key, label, format, unit: o.unit || null, higher_is: o.higher_is || "neutral", source: o.source || "", description: o.description || "", lens: o.lens || null, group: o.group || "Other", derived: !!o.derived });
 
 export async function extendData(data, names) {
@@ -333,7 +330,7 @@ export async function extendData(data, names) {
     if (data.extended.has(n) || !files[n]) continue;
     data.extended.add(n);
     try {
-      if (n === "military") extendMilitary(data, files[n]);
+      if (n === "defence") extendDefence(data, files[n]);
       if (n === "districts") extendDistricts(data, files[n]);
       if (n === "citizens") extendCitizens(data, files[n]);
     } catch (err) {
@@ -343,116 +340,105 @@ export async function extendData(data, names) {
   return files;
 }
 
-function extendMilitary(data, mil) {
-  const { states, metros } = data.levels;
-  const v = mil.vintage || {};
-  const instBy = (k) => {
+function extendDefence(data, def) {
+  const { regions, fuas } = data.levels;
+  const v = def.vintage || {};
+  const sitesV = typeof v === "string" ? v : v.sites || "NZDF sites";
+  const count = (k) => {
     const m = new Map();
-    for (const it of mil.installations || []) if (it[k]) m.set(it[k], (m.get(it[k]) || 0) + 1);
+    for (const it of def.installations || []) if (it[k]) m.set(it[k], (m.get(it[k]) || 0) + 1);
     return m;
   };
-  const byState = instBy("state"), byMetro = instBy("cbsa");
-  const src = { personnel: "dmdc_personnel", spending: "oldcc_spending" };
-  states.addFields([
-    F4("mil_active", "Active-duty troops", "int", { unit: "people, by duty state", source: src.personnel, group: "Military", description: `Active-duty personnel of all services incl. Coast Guard, by duty state (${v.personnel || "DMDC"}). Excludes most deployed and temporary-duty personnel.` }),
-    F4("mil_guard_reserve", "Guard & Reserve", "int", { unit: "people", source: src.personnel, group: "Military", description: `National Guard and Reserve members by state (${v.personnel || "DMDC"}).` }),
-    F4("mil_civilian", "DoD civilians", "int", { unit: "people", source: src.personnel, group: "Military", description: `Civilian Defense Department employees by duty state (${v.personnel || "DMDC"}).` }),
-    F4("def_spending", "Defense spending", "money", { unit: "$ per year", source: src.spending, group: "Military", description: `Defense contracts, grants and payroll in the state (${v.spending || "OLDCC"}). Contracts follow the place of performance, not where bases are.` }),
-    F4("def_per_resident", "Defense $ per resident", "usd", { unit: "$ per resident", source: src.spending, group: "Military", description: `Defense spending ÷ residents, as published by OLDCC (${v.spending || "OLDCC"}).` }),
-    F4("def_pct_gdp", "Defense share of GDP", "pct", { unit: "of state GDP", source: src.spending, group: "Military", description: `Defense spending ÷ state GDP, as published by OLDCC (${v.spending || "OLDCC"}).` }),
-    F4("installations", "Installations", "int", { unit: "MIRTA sites", source: "mirta", group: "Military", description: `Active, semi-active and caretaker DoD installations in the state (${v.installations || "MIRTA"}), by the state MIRTA files them under. Sizes are not comparable: a site can be an office or a training range.` }),
+  const byRegion = count("region"), byFua = count("fua");
+  regions.addFields([
+    F4("installations", "Defence sites", "int", { unit: "mapped NZDF sites", source: "nzdf_sites", group: "Defence", description: `NZ Defence Force camps and bases in the region, from the curated list (${sitesV}). Sizes are not comparable: a site can be a headquarters or a training area.` }),
   ]);
-  for (const r of states.rows) {
-    const s = mil.states?.[r.key];
-    const p = s?.personnel, sp = s?.spending;
-    Object.assign(r.v, {
-      mil_active: p?.active?.total ?? null, mil_guard_reserve: p?.guard_reserve?.total ?? null, mil_civilian: p?.civilian?.total ?? null,
-      def_spending: sp?.total ?? null, def_per_resident: sp?.per_resident ?? null, def_pct_gdp: sp?.pct_gdp ?? null,
-      installations: s ? byState.get(r.key) || 0 : null,
-    });
-  }
-  metros.addFields([
-    F4("encampment", "Garrison", "text", { source: "mirta", group: "Military", description: `Fortress or garrison when the metro passes the Encampment rule; blank otherwise. ${mil.rules?.encampment || mil.rule || ""}` }),
-    F4("installations", "Installations", "int", { unit: "MIRTA sites", source: "mirta", group: "Military", description: `DoD installations (MIRTA) whose point lies in the metro's member counties (${v.installations || "MIRTA"}). Sizes are not comparable.` }),
+  for (const r of regions.rows) r.v.installations = byRegion.get(r.key) || 0;
+  fuas.addFields([
+    F4("encampment", "Encampment", "text", { source: "nzdf_sites", group: "Defence", description: `Fortress or garrison when the urban area passes the Encampment rule; blank otherwise. ${def.rule || ""}` }),
+    F4("installations", "Defence sites", "int", { unit: "mapped NZDF sites", source: "nzdf_sites", group: "Defence", description: `NZDF camps and bases in the urban area's footprint (${sitesV}).` }),
+    F4("defence_emp", "Defence employees ≈", "int", { unit: "employees, where they work", source: "statsnz_business_demography", group: "Defence", description: "Business Demography employee count in ANZSIC06 O760 Defence (February), at the workplace: randomly rounded, so ≈." }),
   ]);
-  for (const r of metros.rows) {
-    const c = mil.cities?.[r.key];
+  for (const r of fuas.rows) {
+    const c = def.cities?.[r.key];
     r.v.encampment = c ? (c.tier === "fortress" ? "Fortress" : "Garrison") + (c.naval ? " (naval)" : "") : null;
-    r.v.installations = byMetro.get(r.key) || 0;
+    r.v.installations = byFua.get(r.key) || 0;
+    r.v.defence_emp = c?.defence_emp ?? null;
   }
 }
 
 function extendDistricts(data, d) {
-  const { metros, counties } = data.levels;
+  const { fuas, tas } = data.levels;
   const cat = new Map((d.catalog || []).map((c) => [c.id, c]));
-  const vint = d.vintage || "BLS QCEW";
-  const lb = (x) => (x?.lower_bound ? " (at least)" : "");
-  metros.addFields([
-    F4("city_type", "City type", "text", { source: "bls_qcew", group: "Districts", description: `The city's badge: named after its strongest district, by its speciality when one is at least 3× the national share of jobs (${vint}). Blank: no district passes (a diversified economy).` }),
-    F4("districts", "Districts", "text", { source: "bls_qcew", group: "Districts", description: `Industry districts the metro qualifies for, strongest first. ${d.rule?.text || ""}` }),
-    F4("n_districts", "Number of districts", "int", { source: "bls_qcew", group: "Districts", description: "How many districts pass the rule (up to 5)." }),
-    F4("qcew_jobs", "Jobs (QCEW)", "int", { unit: "covered jobs, where the employer is", source: "bls_qcew", group: "Districts", description: `Annual average covered jobs, all ownerships, summed over member counties (${vint}). Counted where the employer is, unlike the ACS figures (where people live).` }),
-    F4("qcew_pay", "Average pay (QCEW)", "usd", { unit: "$ per job per year", source: "bls_qcew", group: "Districts", description: `Average annual pay per covered job (${vint}).` }),
-    F4("top_industry", "Most specialised industry", "text", { source: "bls_qcew", group: "Districts", description: "The detailed industry (of those this project fetches) with the highest location quotient and at least 1,000 jobs." }),
-    F4("top_lq", "Its location quotient", "lq", { unit: "× the national share of jobs", source: "bls_qcew", group: "Districts", description: "Location quotient of the most specialised industry: its share of the metro's jobs ÷ its share of US jobs. A lower bound where BLS withheld some counties." }),
+  const vint = d.vintage || "Stats NZ Business Demography";
+  const src = "statsnz_business_demography";
+  fuas.addFields([
+    F4("city_type", "City type", "text", { source: src, group: "Districts", description: `The city's badge: named after its strongest district, or its speciality when one is at least 3× the national share of jobs (${vint}). Blank: no district passes (a diversified economy).` }),
+    F4("districts", "Districts", "text", { source: src, group: "Districts", description: `Industry districts the urban area qualifies for, strongest first. ${d.rule?.text || ""}` }),
+    F4("n_districts", "Number of districts", "int", { source: src, group: "Districts", description: "How many districts pass the rule (up to 5)." }),
+    F4("bd_jobs", "Employees ≈", "int", { unit: "employees, where the business is", source: src, group: "Districts", description: `Employee count summed over the urban area's SA2s (${vint}). Counted where the business is, unlike the census figures (where people live); randomly rounded (≈).` }),
+    F4("top_industry", "Most specialised industry", "text", { source: src, group: "Districts", description: "The ANZSIC06 industry group with the highest location quotient among those with enough jobs." }),
+    F4("top_lq", "Its location quotient", "lq", { unit: "× the national share of jobs", source: src, group: "Districts", description: "Location quotient of the most specialised industry: its share of the urban area's employees ÷ its share of New Zealand's." }),
   ]);
-  for (const r of metros.rows) {
+  for (const r of fuas.rows) {
     const c = d.cities?.[r.key];
     const top = c?.top?.[0];
     Object.assign(r.v, {
       city_type: c?.badge?.label ?? null,
       districts: c ? (c.districts || []).map((x) => cat.get(x.id)?.name || x.id).join(", ") || null : null,
       n_districts: c ? (c.districts || []).length : null,
-      qcew_jobs: c?.emp ?? null, qcew_pay: c?.avg_pay ?? null,
-      top_industry: top ? `${d.industries?.[top.naics]?.title || top.naics}${lb(top)}` : null,
+      bd_jobs: c?.emp ?? null,
+      top_industry: top ? d.industries?.[top.anzsic]?.title || top.anzsic : null,
       top_lq: top?.lq ?? null,
     });
   }
-  if (counties && d.counties) {
-    counties.addFields([
-      F4("districts", "Districts", "text", { source: "bls_qcew", group: "Districts", description: `Industry districts the county qualifies for, strongest first (${vint}). ${d.rule?.county_note || ""}` }),
-      F4("qcew_jobs", "Jobs (QCEW)", "int", { unit: "covered jobs, where the employer is", source: "bls_qcew", group: "Districts", description: `Annual average covered jobs, all ownerships (${vint}).` }),
+  if (tas && d.tas) {
+    tas.addFields([
+      F4("districts", "Districts", "text", { source: src, group: "Districts", description: `Industry districts the territorial authority qualifies for, strongest first (${vint}). ${d.rule?.ta_note || ""}` }),
+      F4("bd_jobs", "Employees ≈", "int", { unit: "employees, where the business is", source: src, group: "Districts", description: `Employee count (${vint}), randomly rounded (≈).` }),
     ]);
-    for (const r of counties.rows) {
-      const c = d.counties[r.key];
+    for (const r of tas.rows) {
+      const c = d.tas[r.key];
       r.v.districts = c ? (c.districts || []).map((x) => cat.get(x[0])?.name || x[0]).join(", ") || null : null;
-      r.v.qcew_jobs = c?.emp ?? null;
+      r.v.bd_jobs = c?.emp ?? null;
     }
   }
 }
 
-// Citizens: a few telling shares of each ACS row (the City View draws the whole mix as person icons).
+// Citizens: a few telling shares of each census row (the City View draws the whole mix as person icons).
 const CZ = [
-  ["workforce", "executive", "Executives & managers"], ["workforce", "engineer", "Engineers & scientists"], ["workforce", "healer", "Health workers"],
-  ["workforce", "service", "Service workers"], ["workforce", "farmer", "Farmers & foresters"], ["workforce", "builder", "Builders & repairers"],
-  ["workforce", "maker", "Factory & transport workers"],
-  ["age", "child", "Children"], ["age", "young", "Young adults"], ["age", "elder", "Elders 65+"],
-  ["commute", "drove_alone", "Drive alone"], ["commute", "transit", "Public transit"], ["commute", "walk", "Walk to work"], ["commute", "home", "Work from home"],
-  ["education", "graduate", "Graduate degrees"],
-  ["nativity", "born_in_state", "Born in the state"], ["nativity", "foreign_born", "Born abroad (1-yr)"],
+  ["workforce", "executive", "Managers"], ["workforce", "professional", "Professionals"], ["workforce", "technician", "Technicians & trades"],
+  ["workforce", "healer", "Community & personal service"], ["workforce", "clerk", "Clerical & admin"], ["workforce", "service", "Sales workers"],
+  ["workforce", "maker", "Machine operators & drivers"], ["workforce", "labourer", "Labourers"],
+  ["age", "child", "Children"], ["age", "young", "Young adults"], ["age", "elder", "65 and over"],
+  ["commute", "drove", "Drive to work"], ["commute", "transit", "Public transport"], ["commute", "walk_cycle", "Walk or cycle"], ["commute", "home", "Work at home"],
+  ["education", "postgraduate", "Postgraduate degrees"],
+  ["nativity", "nz_born", "Born in New Zealand"],
 ];
 function extendCitizens(data, cz) {
-  const { metros } = data.levels;
-  const vint = cz.vintage || "ACS 1-year";
+  const { fuas } = data.levels;
+  const vint = cz.vintage || "2023 Census";
   const label = new Map(Object.entries(cz.groups || {}).flatMap(([row, list]) => list.map((g) => [`${row}.${g.key}`, g.label])));
   const rowDesc = cz.rows || {};
   const grp = { workforce: "Citizens: work", age: "Citizens: age", commute: "Citizens: commute", education: "Citizens: education", nativity: "Citizens: origin" };
-  metros.addFields([
-    ...CZ.map(([row, key, lbl]) => F4(`cz_${key}`, lbl, "pct", {
-      unit: `share of ${(rowDesc[row] || row).toLowerCase()}`, source: "acs_1yr", group: grp[row],
-      description: `${label.get(`${row}.${key}`) || lbl}: share of ${(rowDesc[row] || row).toLowerCase()} (${vint}). Blank where Census left the area out of that table.${row === "commute" ? " Shares of workers, not of all residents." : ""}`,
+  fuas.addFields([
+    ...CZ.map(([row, key, lbl]) => F4(`cz_${key}`, `${lbl} ≈`, "pct", {
+      unit: `share of ${(rowDesc[row] || row).toLowerCase()}`, source: "census23", group: grp[row],
+      description: `${label.get(`${row}.${key}`) || lbl}: share of ${(rowDesc[row] || row).toLowerCase()} (${vint}). Sums of randomly rounded counts (≈); blank where the counts are suppressed.${row === "commute" ? " Shares of people who stated a main means of travel to work, not of all residents." : ""}`,
     })),
-    F4("cz_median_age", "Median age (1-yr)", "years", { unit: "years", source: "acs_1yr", group: grp.age, description: `Median age of residents, ACS B01002 (${vint}): the area's own median, unlike the county roll-up.` }),
-    F4("cz_degree", "Bachelor's or more (1-yr)", "pct", { unit: "of adults 25+", source: "acs_1yr", group: grp.education, description: `Adults 25+ with a bachelor's degree or higher (${vint}, C15003).` }),
-    F4("cz_specialist", "Most over-represented citizen", "text", { source: "acs_1yr", group: "Citizens", description: `The category most over-represented against the national share (at least 1.5×). ${cz.rule?.text || ""}` }),
+    F4("cz_median_age", "Median age", "years", { unit: "years", source: "census23", group: grp.age, description: `Median age of residents where Stats NZ publishes it for the urban area (${vint}); blank otherwise.` }),
+    F4("cz_degree", "Bachelor's or higher ≈", "pct", { unit: "of people 15+ who stated a qualification", source: "census23", group: grp.education, description: `People 15+ with a bachelor's degree or higher (${vint}), ≈.` }),
+    F4("cz_overseas", "Born overseas ≈", "pct", { unit: "of people who stated a birthplace", source: "census23", group: grp.nativity, description: `People born overseas (${vint}), ≈.` }),
+    F4("cz_specialist", "Most over-represented citizen", "text", { source: "census23", group: "Citizens", description: `The category most over-represented against the national share (at least 1.5×). ${cz.rule?.text || ""}` }),
   ]);
-  for (const r of metros.rows) {
+  for (const r of fuas.rows) {
     const c = cz.cities?.[r.key];
     for (const [row, key] of CZ) r.v[`cz_${key}`] = c?.[row]?.shares?.[key] ?? null;
     r.v.cz_median_age = c?.age?.median ?? null;
-    r.v.cz_degree = c?.education?.bachelors_plus ?? null;
+    r.v.cz_degree = c?.education?.degree_plus ?? null;
+    r.v.cz_overseas = c?.nativity?.overseas_born ?? null;
     const sp = (c?.specialists || []).find((s) => s.ratio >= 1);
-    r.v.cz_specialist = sp ? `${label.get(`${sp.row}.${sp.key}`) || sp.key} ×${sp.ratio.toFixed(1)}${c.reliable === false ? " (micro: rough)" : ""}` : null;
+    r.v.cz_specialist = sp ? `${label.get(`${sp.row}.${sp.key}`) || sp.key} ×${sp.ratio.toFixed(1)}${c.reliable === false ? " (small centre: rough)" : ""}` : null;
   }
 }
 
@@ -460,6 +446,6 @@ function extendCitizens(data, cz) {
 export function rowsHighlight(level, rows, opts = {}) {
   if (!level || !rows || !rows.length) return null;
   const one = rows.length === 1 ? rows[0] : null;
-  const label = opts.label ?? (one ? (one.level === "states" ? one.name : `${one.full || one.name}${one.sub ? `, ${one.sub}` : ""}`) : "");
+  const label = opts.label ?? (one ? (one.level === "regions" ? one.name : `${one.full || one.name}${one.sub ? `, ${one.sub}` : ""}`) : "");
   return { ...level.highlight(rows, opts), dimOthers: !!opts.dim, color: opts.color, label };
 }

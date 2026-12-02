@@ -1,69 +1,43 @@
-"""The game-concept → real-data mapping, in one place.
+"""The game-concept → real-data mapping, in one place (PORT_PLAN §5.3, DATA_CONTRACTS nation.json).
 
-Each yield is defined once here and exported to the browser, so the UI and the
-Almanac always describe exactly what was computed. Gold is GDP (BEA); the
-other yields count workers by industry where they live (ACS C24030).
+Each yield is defined once here and exported to the browser, so the UI and the Almanac always describe exactly what
+was computed. Gold is GDP (Stats NZ regional GDP, apportioned to cities: DECISIONS D7, D8); the other yields count
+workers by ANZSIC06 division where they live (2023 Census, "Industry, by usual residence address").
+
+Helper module (no build()): used by cities.py and regions.py.
 """
 
 from __future__ import annotations
 
-import re
-
-# C24030 (Sex by Industry): line numbers in the "Male" block; the "Female"
-# block repeats them 27 lines later.
-INDUSTRY_LINES = {
-    "agriculture": (4, "Agriculture, forestry, fishing & hunting"),
-    "mining": (5, "Mining, quarrying, oil & gas"),
-    "construction": (6, "Construction"),
-    "manufacturing": (7, "Manufacturing"),
-    "wholesale": (8, "Wholesale trade"),
-    "retail": (9, "Retail trade"),
-    "transportation": (11, "Transportation & warehousing"),
-    "utilities": (12, "Utilities"),
-    "information": (13, "Information"),
-    "finance": (15, "Finance & insurance"),
-    "real_estate": (16, "Real estate"),
-    "professional": (18, "Professional, scientific & technical"),
-    "management": (19, "Management of companies"),
-    "admin": (20, "Administrative & waste services"),
-    "education": (22, "Educational services"),
-    "health": (23, "Health care & social assistance"),
-    "arts": (25, "Arts, entertainment & recreation"),
-    "accommodation": (26, "Accommodation & food services"),
-    "other": (27, "Other services"),
-    "public_admin": (28, "Public administration"),
+# ANZSIC06 divisions A–S: key → (division, label). The census fields are VAR_2_591 (A) … VAR_2_609 (S), in this order
+# (census23 VARS: "Industry, by usual residence address"); place_summaries "industry" uses the division letters.
+INDUSTRIES = {
+    "agriculture": ("A", "Agriculture, Forestry and Fishing"),
+    "mining": ("B", "Mining"),
+    "manufacturing": ("C", "Manufacturing"),
+    "utilities": ("D", "Electricity, Gas, Water and Waste Services"),
+    "construction": ("E", "Construction"),
+    "wholesale": ("F", "Wholesale Trade"),
+    "retail": ("G", "Retail Trade"),
+    "accommodation": ("H", "Accommodation and Food Services"),
+    "transportation": ("I", "Transport, Postal and Warehousing"),
+    "information": ("J", "Information Media and Telecommunications"),
+    "finance": ("K", "Financial and Insurance Services"),
+    "real_estate": ("L", "Rental, Hiring and Real Estate Services"),
+    "professional": ("M", "Professional, Scientific and Technical Services"),
+    "admin": ("N", "Administrative and Support Services"),
+    "public_admin": ("O", "Public Administration and Safety"),
+    "education": ("P", "Education and Training"),
+    "health": ("Q", "Health Care and Social Assistance"),
+    "arts": ("R", "Arts and Recreation Services"),
+    "other": ("S", "Other Services"),
 }
-FEMALE_OFFSET = 27
+INDUSTRY_FIELDS = {key: f"VAR_2_{591 + i}" for i, key in enumerate(INDUSTRIES)}  # census23 field per division
+POP_FIELD, POP_2018_FIELD = "VAR_1_3", "VAR_1_2"
+FULL_TIME, PART_TIME, UNEMPLOYED = "VAR_2_429", "VAR_2_430", "VAR_2_431"  # work and labour force status, 15+
+COUNT_FIELDS = [POP_2018_FIELD, POP_FIELD, FULL_TIME, PART_TIME, UNEMPLOYED, *INDUSTRY_FIELDS.values()]
 
-# BEA CAGDP2 line codes for the same industries (NAICS sectors). ACS "public
-# administration" has no GDP twin: BEA's "government" line also covers public
-# schools, hospitals and utilities run by governments, so it gets its own key.
-GDP_LINES = {
-    "agriculture": "3",
-    "mining": "6",
-    "construction": "11",
-    "manufacturing": "12",
-    "wholesale": "34",
-    "retail": "35",
-    "transportation": "36",
-    "utilities": "10",
-    "information": "45",
-    "finance": "51",
-    "real_estate": "56",
-    "professional": "60",
-    "management": "64",
-    "admin": "65",
-    "education": "69",
-    "health": "70",
-    "arts": "76",
-    "accommodation": "79",
-    "other": "82",
-    "government": "83",
-}
-GDP_INDUSTRIES = {k: INDUSTRY_LINES[k][1] for k in GDP_LINES if k in INDUSTRY_LINES} | {
-    "government": "Government & government enterprises (federal, state & local, incl. public schools & hospitals)"
-}
-
+_CENSUS = "2023 Census, Stats NZ: industry by usual residence address, so workers are counted where they live"
 YIELDS = [
     {
         "key": "food",
@@ -73,7 +47,7 @@ YIELDS = [
         "color": "#7fbf3f",
         "unit": "workers",
         "industries": ["agriculture"],
-        "description": "Workers in agriculture, forestry, fishing & hunting, counted where they live (ACS C24030).",
+        "description": f"Workers in agriculture, forestry and fishing (ANZSIC06 division A; {_CENSUS}).",
     },
     {
         "key": "production",
@@ -82,8 +56,8 @@ YIELDS = [
         "label": "Production",
         "color": "#d9823b",
         "unit": "workers",
-        "industries": ["manufacturing", "construction", "mining"],
-        "description": "Workers in manufacturing, construction and mining, counted where they live (ACS C24030).",
+        "industries": ["mining", "manufacturing", "construction"],
+        "description": f"Workers in mining, manufacturing and construction (ANZSIC06 B, C and E; {_CENSUS}).",
     },
     {
         "key": "gold",
@@ -91,12 +65,14 @@ YIELDS = [
         "emoji": "💰",
         "label": "Gold",
         "color": "#f2c94c",
-        "unit": "usd",
+        "unit": "nzd",
         "industries": [],
-        "description": "Gross domestic product per year in current dollars, counted where the work is done (BEA "
-        "CAGDP2, all industries). Metro GDP is the sum of the metro's counties (OMB 2023 delineations); for "
-        "Virginia's combined county + independent city areas BEA reports one figure, split here by population "
-        "only where the parts fall in different metros.",
+        "description": "Gross domestic product, NZD per year, current prices, year ended March 2024 (Stats NZ "
+        "regional GDP, the latest year with industry detail). Regions show the published values (Tasman and Nelson, "
+        "published together, are split by employee counts, ≈). A city's GDP is its share of each region's GDP, "
+        "industry by industry, in proportion to the employees working in the city (Stats NZ Business Demography, "
+        "February 2024, inside YE March 2024), so every city value is an estimate (≈). GDP is counted where people "
+        "work and population where they live, so GDP per person runs high in job centres and low in commuter towns.",
     },
     {
         "key": "science",
@@ -106,8 +82,8 @@ YIELDS = [
         "color": "#4fa3e0",
         "unit": "workers",
         "industries": ["professional", "information"],
-        "description": "Workers in professional, scientific & technical services and the information sector, counted "
-        "where they live (ACS C24030).",
+        "description": "Workers in professional, scientific and technical services and in information media and "
+        f"telecommunications (ANZSIC06 M and J; {_CENSUS}).",
     },
     {
         "key": "culture",
@@ -117,49 +93,45 @@ YIELDS = [
         "color": "#b07ce0",
         "unit": "workers",
         "industries": ["arts"],
-        "description": "Workers in arts, entertainment & recreation, counted where they live (ACS C24030).",
+        "description": f"Workers in arts and recreation services (ANZSIC06 division R; {_CENSUS}).",
     },
 ]
+YIELD_KEYS = [y["key"] for y in YIELDS]
 
 
-def industries(rec: dict) -> dict[str, int | None]:
-    """Workers per industry; None when the table is missing for this geography."""
+def worker_yields(jobs: dict, gdp: float | None) -> dict:
+    """{yield key: value}: worker yields sum their divisions (null if any is null); gold is the GDP."""
     out = {}
-    for key, (line, _) in INDUSTRY_LINES.items():
-        m = rec.get(f"C24030_{line:03d}")
-        f = rec.get(f"C24030_{line + FEMALE_OFFSET:03d}")
-        out[key] = None if m is None and f is None else int((m or 0) + (f or 0))
+    for y in YIELDS:
+        if y["key"] == "gold":
+            out["gold"] = gdp
+        else:
+            vals = [jobs.get(k) for k in y["industries"]]
+            out[y["key"]] = None if any(v is None for v in vals) else sum(vals)
     return out
 
 
-def economy(rec: dict, gdp: dict | None = None) -> dict:
-    """Yields + economic profile for one ACS geography record, plus optional GDP.
+def economy(population, jobs: dict, full_time, part_time, unemployed, gdp: dict | None = None,
+            median_income=None, median_rent=None, median_basis=None) -> dict:
+    """The economic shape shared by a city, a region and the nation (DATA_CONTRACTS cities.json).
 
-    `gdp` is {"total": usd|None, "year": int, "by_industry": {key: usd|None}}.
+    `gdp` is {"total", "year", "by_industry", "undisclosed", "estimated"} or None. `unemployment` =
+    unemployed ÷ (employed full-time + part-time + unemployed). home_value and rent_burden have no open NZ source.
     """
-    jobs = industries(rec)
     gdp = gdp or {}
-    yields = {}
-    for y in YIELDS:
-        if y["key"] == "gold":
-            yields["gold"] = gdp.get("total")
-        else:
-            vals = [jobs[k] for k in y["industries"]]
-            yields[y["key"]] = None if any(v is None for v in vals) else sum(vals)
-    labor = rec.get("B23025_003")
-    unemployed = rec.get("B23025_005")
-    income = rec.get("B19013_001")
-    rent = rec.get("B25064_001")
+    employed = full_time + part_time if full_time is not None and part_time is not None else None
+    labour = employed + unemployed if employed is not None and unemployed is not None else None
     return {
-        "population": rec.get("B01003_001"),
-        "yields": yields,
-        "jobs": jobs,
-        "employed": rec.get("C24030_001"),
-        "median_income": income,
-        "median_rent": rent,
-        "home_value": rec.get("B25077_001"),
-        "unemployment": round(unemployed / labor, 4) if labor and unemployed is not None else None,
-        "rent_burden": round(rent * 12 / income, 4) if rent and income else None,
+        "population": population,
+        "employed": employed,
+        "yields": worker_yields(jobs, gdp.get("total")),
+        "jobs": {k: jobs.get(k) for k in INDUSTRIES},
+        "median_income": median_income,
+        "median_rent": median_rent,
+        "median_basis": median_basis if (median_income is not None or median_rent is not None) else None,
+        "home_value": None,
+        "rent_burden": None,
+        "unemployment": round(unemployed / labour, 4) if labour else None,
         "gdp": gdp.get("total"),
         "gdp_year": gdp.get("year"),
         "gdp_by_industry": gdp.get("by_industry"),
@@ -168,160 +140,167 @@ def economy(rec: dict, gdp: dict | None = None) -> dict:
     }
 
 
-# CAGDP2 lines that are the sum of other lines. BEA withholds (D) a county's line to protect one business, but the
-# parent and the siblings are often published, so the withheld value follows by subtraction.
-GDP_IDENTITIES = [
-    ("1", ["2", "83"]),
-    ("2", ["91", "92"]),
-    ("91", ["87", "11", "12"]),
-    ("92", ["10", "88", "36", "45", "50", "59", "68", "75", "82"]),
-    ("87", ["3", "6"]),
-    ("88", ["34", "35"]),
-    ("89", ["36", "10"]),
-    ("90", ["12", "45"]),
-    ("12", ["13", "25"]),
-    ("50", ["51", "56"]),
-    ("59", ["60", "64", "65"]),
-    ("68", ["69", "70"]),
-    ("75", ["76", "79"]),
-]
+def published_economy(rec: dict | None, year: str = "2023") -> dict:
+    """Population, labour force and jobs from a place_summaries record (RC or NZ row), as economy() arguments."""
+    vals = (rec or {}).get("values", {})
+    lf = (vals.get("labour_force") or {}).get(year) or {}
+    ind = (vals.get("industry") or {}).get(year) or {}
+    return {
+        "population": (vals.get("curp") or {}).get(year),
+        "jobs": {k: ind.get(div) for k, (div, _) in INDUSTRIES.items()},
+        "full_time": lf.get("1"),
+        "part_time": lf.get("2"),
+        "unemployed": lf.get("3"),
+        "median_income": (vals.get("median_household_income") or {}).get(year),
+        "median_rent": (vals.get("median_rent") or {}).get(year),
+    }
 
 
-# Apportioning order: the finest groups first, so a sector's remainder is split among as few lines as possible.
-APPORTION_ORDER = ["87", "88", "89", "90", "12", "50", "59", "68", "75", "91", "92", "2", "1"]
+# ---------------------------------------------------------------- GDP (Gold)
+
+# The gdp_by_industry keys: the 17 lines of Stats NZ regional GDP that make up "Total All Industries", plus taxes
+# (GDP = industries + taxes). key → (label, source lines in statsnz_regional_gdp, weight). The weight says how the
+# line is apportioned to cities: a list of Business Demography codes (ANZSIC06 divisions or subdivisions) whose
+# employee counts are the weights, "population" (owner-occupied property has no employees; imputed rent follows
+# where people live) or "industries" (taxes follow the city's share of the region's industry total).
+GDP_LINES = {
+    "farming": ("Agriculture", ["agriculture"], ["A01"]),
+    "forestry_mining_utilities": ("Forestry, Fishing, Mining, Electricity, Gas, Water and Waste Services",
+                                  ["primary_utilities"], ["A02", "A03", "A04", "A05", "B", "D"]),
+    "manufacturing": ("Manufacturing", ["manufacturing"], ["C"]),
+    "construction": ("Construction", ["construction"], ["E"]),
+    "wholesale": ("Wholesale Trade", ["wholesale"], ["F"]),
+    "retail": ("Retail Trade", ["retail"], ["G"]),
+    "accommodation": ("Accommodation and Food Services", ["accommodation", "food_beverage"], ["H"]),
+    "transportation": ("Transport, Postal and Warehousing", ["transport"], ["I"]),
+    "information_arts_other": ("Information Media, Telecommunications and Other Services", ["information_other"],
+                               ["J", "R", "S"]),
+    "finance": ("Financial and Insurance Services", ["financial"], ["K"]),
+    "real_estate": ("Rental, Hiring and Real Estate Services", ["rental_real_estate"], ["L"]),
+    "owner_occupied": ("Owner-Occupied Property Operation", ["owner_occupied"], "population"),
+    "professional": ("Professional, Scientific and Technical Services", ["professional"], ["M"]),
+    "admin": ("Administrative and Support Services", ["administrative"], ["N"]),
+    "public_admin": ("Public Administration and Safety", ["public_admin"], ["O"]),
+    "education": ("Education and Training", ["education"], ["P"]),
+    "health": ("Health Care and Social Assistance", ["health"], ["Q"]),
+    "taxes": ("GST on Production, Import Duties and Other Taxes", ["taxes"], "industries"),
+}
+GDP_INDUSTRIES = {k: label for k, (label, _, _) in GDP_LINES.items()}
+INDUSTRY_LINE_KEYS = [k for k, (_, _, w) in GDP_LINES.items() if w != "industries"]
+EC_LINE_CODES = {k: w for k, (_, _, w) in GDP_LINES.items() if isinstance(w, list)}
+ROUND_UNIT = 100_000  # exact-sum rounding to NZD 0.1 m
+GDP_BASIS = ("Apportioned from Stats NZ regional GDP by Business Demography employee counts (by industry, "
+             "February 2024, inside the GDP year YE March 2024); owner-occupied property by census population, taxes by "
+             "the industry total. GDP is counted where people work and population where they live, so GDP per person "
+             "is high in job centres and low in commuter towns. Employee counts are randomly rounded, so a small industry "
+             "line can show as 0 (≈ 0, not a true zero).")
 
 
-def _exact(out: dict) -> bool:
-    changed = False
-    for parent, kids in GDP_IDENTITIES:
-        terms = [parent, *kids]
-        if any(t not in out for t in terms):
-            continue
-        unknown = [t for t in terms if out[t] is None]
-        if len(unknown) != 1:
-            continue
-        u = unknown[0]
-        known = sum(out[k] for k in kids if k != u)
-        out[u] = round(out[parent] - known) if u != parent else round(known)
-        changed = True
-    return changed
-
-
-def fill_suppressed(lines: dict, ref: dict | None = None, estimated: set | None = None) -> dict:
-    """{line: usd|None} with withheld lines recovered.
-
-    First exactly: an identity (parent = sum of its lines) with one unknown term gives it by subtraction. BEA
-    suppresses complementary cells, so a county often has two or more unknown lines under a known parent; with
-    `ref` (a fully disclosed row set, e.g. the nation) that remainder is then split among them in proportion to
-    `ref`, and those lines are added to `estimated`.
-    """
-    out = dict(lines)
-    while _exact(out):
-        pass
-    if ref is None:
-        return out
-    idents = dict(GDP_IDENTITIES)
-    progress = True
-    while progress:
-        progress = False
-        for parent in APPORTION_ORDER:
-            kids = idents[parent]
-            if out.get(parent) is None or any(k not in out for k in kids):
-                continue
-            unknown = [k for k in kids if out[k] is None]
-            if len(unknown) < 2:
-                continue
-            rest = max(0.0, out[parent] - sum(out[k] for k in kids if out[k] is not None))
-            weights = [max(0.0, ref.get(k) or 0.0) for k in unknown]
-            tw = sum(weights)
-            for k, wgt in zip(unknown, weights):
-                out[k] = round(rest * (wgt / tw if tw > 0 else 1 / len(unknown)))
-                if estimated is not None:
-                    estimated.add(k)
-            while _exact(out):
-                pass
-            progress = True
-    return out
-
-
-def gdp_profile(lines: dict | None, year: int, estimated: set | None = None) -> dict:
-    """A BEA row set {line: usd|None} → the `gdp` argument of economy(). Withheld lines are recovered from their
-    parent and sibling lines where possible; what stays withheld is reported as `undisclosed` (the total minus the
-    disclosed industries), so shares can be taken of the real total."""
-    if not lines:
-        return {"total": None, "year": year, "by_industry": None, "undisclosed": None, "estimated": None}
-    lines = fill_suppressed(lines)
-    by = {k: lines.get(line) for k, line in GDP_LINES.items()}
-    est = sorted(k for k, line in GDP_LINES.items() if estimated and line in estimated and by.get(k) is not None)
-    total = lines.get("1")
-    undisclosed = None
-    if total is not None and any(v is None for v in by.values()):
-        undisclosed = max(0, round(total - sum(v for v in by.values() if v is not None)))
-    return {"total": total, "year": year, "by_industry": by, "undisclosed": undisclosed, "estimated": est or None}
-
-
-def bea_combos(bea: dict, gaz_counties: dict) -> dict[str, list[str]]:
-    """BEA combination areas → component county FIPS, by matching names to the Gazetteer.
-
-    Virginia: 'Fairfax, Fairfax City + Falls Church, VA*' = Fairfax County + Fairfax city + Falls Church city.
-    Hawaii: 'Maui + Kalawao, HI*' = Maui County + Kalawao County.
-    """
-    by_name = {(g["usps"], g["name"].lower()): geoid for geoid, g in gaz_counties.items()}
+def gdp_lines(by_industry: dict | None) -> dict | None:
+    """Source industry values {statsnz key: nzd|None} → {gdp key: nzd|None} (a line is None if a part is None)."""
+    if not by_industry:
+        return None
     out = {}
-    for fips, name in bea["county_names"].items():
-        if " + " not in name:
-            continue
-        body, _, st = name.rpartition(", ")
-        st = st.rstrip("*")
-        parts = re.split(r", | \+ ", body)
-        names = [f"{parts[0]} County"] + [
-            re.sub(r" City$", "", p) + (" city" if st == "VA" else " County") for p in parts[1:]
-        ]
-        comps = [by_name.get((st, n.lower())) for n in names]
-        if None in comps:
-            raise RuntimeError(f"cannot resolve BEA area {fips} {name!r} → {names}")
-        out[fips] = comps
+    for key, (_, parts, _) in GDP_LINES.items():
+        vals = [by_industry.get(p) for p in parts]
+        out[key] = None if any(v is None for v in vals) else int(round(sum(vals)))
     return out
 
 
-def sum_counties(fips_list: list[str], bea: dict, combos: dict, pop: dict, estimated: set | None = None) -> tuple[dict, bool]:
-    """Add up BEA lines over counties. Returns ({line: usd|None}, split_used). Lines that needed an apportioned
-    county value are added to `estimated`.
+def largest_remainder(total: int, weights: list[float], unit: int = ROUND_UNIT) -> list[int]:
+    """Split integer `total` in proportion to `weights` (≥ 0) into multiples of `unit` that sum exactly to `total`.
 
-    Withheld county lines are first recovered from their parent and sibling lines (fill_suppressed: exactly where
-    possible, else the parent's remainder split in the nation's proportions); a line is None if any county's value
-    is still unknown. A combination area counts in full
-    when all its parts are in the list, otherwise by the parts' share of population.
+    Hamilton's method: floor each share in units, then hand the leftover units to the largest remainders (ties to
+    the earlier entry). A total that is not a multiple of `unit` leaves its sub-unit part on the last entry, so the
+    sum is always exact; put the "rest" bucket last. All-zero weights give everything to the last entry.
     """
-    wanted = set(fips_list)
-    part_of = {c: (combo, comps) for combo, comps in combos.items() for c in comps}
-    shares: dict[str, float] = {}
-    split = False
-    for f in wanted:
-        if f in bea["counties"]:
-            shares[f] = 1.0
-        elif f in part_of:
-            combo, comps = part_of[f]
-            if combo in shares:
-                continue
-            inside = [c for c in comps if c in wanted]
-            if len(inside) == len(comps):
-                shares[combo] = 1.0
-            else:
-                total = sum(pop.get(c) or 0 for c in comps)
-                shares[combo] = sum(pop.get(c) or 0 for c in inside) / total if total else None
-                split = True
+    if not weights:
+        return []
+    sign = -1 if total < 0 else 1
+    total_abs = abs(int(total))
+    units, sub = divmod(total_abs, unit)
+    w = [max(0.0, float(x)) for x in weights]
+    tw = sum(w)
+    if tw <= 0:
+        out = [0] * len(w)
+        out[-1] = total_abs
+        return [sign * v for v in out]
+    exact = [units * x / tw for x in w]
+    base = [int(e) for e in exact]
+    left = units - sum(base)
+    order = sorted(range(len(w)), key=lambda i: (-(exact[i] - base[i]), i))
+    for i in order[:left]:
+        base[i] += 1
+    out = [b * unit for b in base]
+    out[-1] += sub
+    return [sign * v for v in out]
+
+
+def apportion_gdp(region: dict, weights: dict, totals: dict) -> tuple[dict, dict]:
+    """Split one region's GDP lines between its FUAs (DECISIONS D7, D8).
+
+    region: {gdp key: nzd|None} (the 18 lines, see GDP_LINES) and "gdp": the published total.
+    weights: {gdp key: {fua id: weight}} for every line weighted by employees or population (FUA ∩ region).
+    totals: {gdp key: weight of the whole region} (the same measure summed over the region, ≥ Σ FUA weights).
+
+    For line i the FUA part is GDP(r, i) × w(FUA, i) / W(r, i) and the rest is what is left, rounded exact-sum to
+    NZD 0.1 m (largest remainder, the rest last). Taxes are split by each FUA's share of the region's industry total.
+    A null line gives null parts. An FUA's `gdp` is the sum of its lines; the rest's `gdp` is the published total
+    minus the FUAs, so Σ FUAs + rest = the published total exactly (the rest absorbs Stats NZ's rounding residual).
+
+    Returns ({fua id: {gdp key: nzd|None, "gdp": nzd|None}}, {gdp key: nzd|None, "gdp": nzd|None}).
+    """
+    fuas = sorted({f for w in weights.values() for f in w})
+    parts = {f: {} for f in fuas}
+    rest = {}
+    for key in INDUSTRY_LINE_KEYS:
+        total = region.get(key)
+        w = weights.get(key, {})
+        if total is None:
+            for f in fuas:
+                parts[f][key] = None
+            rest[key] = None
+            continue
+        W = totals.get(key) or 0.0
+        fw = [w.get(f, 0.0) for f in fuas]
+        if W <= 0 or sum(fw) <= 0:
+            split = [0] * len(fuas) + [total]
         else:
-            shares[f] = None  # not in BEA at all
-    filled = {f: fill_suppressed(bea["counties"].get(f, {}), bea.get("nation"), estimated) for f in shares}
-    out: dict[str, float | None] = {}
-    for line in bea["lines"]:
-        acc = 0.0
-        for f, share in shares.items():
-            v = filled[f].get(line)
-            if v is None or share is None:
-                acc = None
-                break
-            acc += v * share
-        out[line] = round(acc) if acc is not None else None
-    return out, split
+            split = largest_remainder(total, fw + [max(0.0, W - sum(fw))])
+        for f, v in zip(fuas, split):
+            parts[f][key] = v
+        rest[key] = split[-1]
+    known = [k for k in INDUSTRY_LINE_KEYS if region.get(k) is not None]
+    taxes = region.get("taxes")
+    if taxes is None or not known:
+        for f in fuas:
+            parts[f]["taxes"] = None
+        rest["taxes"] = None
+    else:
+        ind_total = sum(region[k] for k in known)
+        fw = [sum(parts[f][k] for k in known) for f in fuas]
+        split = largest_remainder(taxes, fw + [max(0, ind_total - sum(fw))])
+        for f, v in zip(fuas, split):
+            parts[f]["taxes"] = v
+        rest["taxes"] = split[-1]
+    published = region.get("gdp")
+    for f in fuas:
+        lines = [parts[f][k] for k in GDP_LINES]
+        parts[f]["gdp"] = None if published is None or any(v is None for v in lines) else sum(lines)
+    if published is None or any(parts[f]["gdp"] is None for f in fuas):
+        rest["gdp"] = None
+    else:
+        rest["gdp"] = published - sum(parts[f]["gdp"] for f in fuas)
+    return parts, rest
+
+
+def gdp_profile(lines: dict | None, total: float | None, year: int, estimated: list | None = None) -> dict:
+    """The `gdp` argument of economy() from {gdp key: nzd|None} and the total. A line left null (CONFIDENTIAL, not
+    recoverable) is counted in `undisclosed` = total − the disclosed lines, so shares can be taken of the real total."""
+    if total is None:
+        return {"total": None, "year": year, "by_industry": None, "undisclosed": None, "estimated": None}
+    by = {k: (lines or {}).get(k) for k in GDP_LINES}
+    undisclosed = None
+    if any(v is None for v in by.values()):
+        undisclosed = max(0, round(total - sum(v for v in by.values() if v is not None)))
+    return {"total": total, "year": year, "by_industry": by, "undisclosed": undisclosed, "estimated": estimated}

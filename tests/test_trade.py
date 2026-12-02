@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pipeline.build import trade
+from pipeline.build._pending import trade
 from pipeline.core.hexgrid import HexGrid
 
 GRID = HexGrid(10.0, 12, 10)

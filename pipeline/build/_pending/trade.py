@@ -28,9 +28,9 @@ import math
 from collections import defaultdict
 from pathlib import Path
 
-from ..core.hexgrid import HexGrid
-from ..core.paths import WEB_DATA
-from ..core.store import load_interim, load_interim_payload, write_web
+from ...core.hexgrid import HexGrid
+from ...core.paths import WEB_DATA
+from ...core.store import load_interim, load_interim_payload, write_web
 
 REQUIRES = ["_world", "faf5", "census_boundaries", "cities.json", "infrastructure.json"]
 PRODUCES = ["trade.json"]

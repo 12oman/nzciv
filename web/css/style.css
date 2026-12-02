@@ -218,7 +218,7 @@ kbd {
 .tooltip .muted { color: var(--ink-dim); }
 .tooltip svg.icon { vertical-align: -2px !important; }
 
-/* ---------- city / state panel ---------- */
+/* ---------- city / region panel ---------- */
 #city-panel {
   position: fixed; top: 52px; right: calc(12px + var(--dock-right, 0px)); bottom: 12px; width: 370px; z-index: 12;
   overflow-y: auto; padding: 0 0 12px; overscroll-behavior: contain;
@@ -372,6 +372,9 @@ body.panel-open #lens-area { right: calc(394px + var(--dock-right, 0px)); }
 .ml-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink-dim); transition: left .12s; }
 .ml-row.on .ml-switch { background: #5a4a24; border-color: var(--gold-bright); }
 .ml-row.on .ml-switch::after { left: 14px; background: var(--gold-bright); }
+.ml-row.na { cursor: default; opacity: .55; }
+.ml-row.na:hover { background: none; }
+.ml-na { display: block; font-size: 10.5px; color: var(--ink-dim); }
 /* The details toggle only matters beside a docked dashboard (advisors), where the legend is a compact strip at the
    top right of the map instead of a card over the south-east. */
 .lg-more { display: none; width: 20px; height: 20px; font-size: 14px; line-height: 1; }

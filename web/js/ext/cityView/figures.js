@@ -8,7 +8,7 @@
 //
 //   loadPainter() → Promise<void>          try render/art/people.js once
 //   figureCanvas(row, key, cssH, dpr) → canvas   a cached canvas of one figure, cssH css px tall, 2:3 aspect
-//   CATEGORY_COLOR[row][key]                the colour a category uses in legends and the U.S. bar
+//   CATEGORY_COLOR[row][key]                the colour a category uses in legends and the NZ bar
 
 let external = null; // render/art/people.js's drawCitizen, once loaded
 let tried = null;
@@ -28,19 +28,28 @@ export function loadPainter() {
 }
 
 // Category colours (clothing / vehicle body). Picked to stay apart within a row and readable on the dark dock.
+// Keys are citizens.json groups (DATA_CONTRACTS v3).
 export const CATEGORY_COLOR = {
   workforce: {
-    executive: "#3d4f86", engineer: "#2f8fc4", scholar: "#8a5bc4", healer: "#d8dde4", service: "#d07a3a",
-    clerk: "#c9a23a", farmer: "#6c9a3a", builder: "#e0b020", maker: "#8a5a3a",
+    executive: "#3d4f86", professional: "#2f8fc4", technician: "#e0b020", healer: "#d8dde4", clerk: "#c9a23a",
+    service: "#d07a3a", maker: "#8a5a3a", labourer: "#6c9a3a",
   },
   age: { child: "#7cc4e8", young: "#5fae6a", midlife: "#c08a4a", elder: "#a8a4b8" },
   commute: {
-    drove_alone: "#c0503a", carpool: "#d0a040", transit: "#3a8ad0", walk: "#5fae6a", other: "#9a6ac4", home: "#c9a45c",
+    drove: "#c0503a", passenger: "#d0a040", transit: "#3a8ad0", walk_cycle: "#5fae6a", home: "#c9a45c", other: "#9a6ac4",
   },
   education: {
-    less_than_hs: "#7a7f88", high_school: "#a88a5a", some_college: "#5f9ac4", bachelors: "#3a6ad0", graduate: "#7a3ac4",
+    none: "#7a7f88", school: "#a88a5a", post_school: "#5f9ac4", bachelors: "#3a6ad0", postgraduate: "#7a3ac4",
   },
-  nativity: { born_in_state: "#c9a45c", other_state: "#5f9a7a", native_abroad: "#5a8ac0", foreign_born: "#c45a7a" },
+  nativity: { nz_born: "#c9a45c", pacific: "#3aa8a0", asia: "#c45a7a", uk_ireland: "#5a8ac0", other_overseas: "#9a6ac4" },
+};
+
+// citizens.json keys → the fallback painter that draws them (the painters keep their original names).
+const PAINTER = {
+  workforce: { professional: "engineer", technician: "builder", labourer: "farmer" },
+  commute: { drove: "drove_alone", passenger: "carpool", walk_cycle: "walk" },
+  education: { none: "less_than_hs", school: "high_school", post_school: "some_college", postgraduate: "graduate" },
+  nativity: { pacific: "globe", asia: "passport", uk_ireland: "suitcase", other_overseas: "globe" },
 };
 
 const SKIN = "#e9cfa4"; // one parchment tone for every figure: the rows show occupations, ages and journeys, not race
@@ -169,7 +178,7 @@ function rect(ctx, x, y, w, h, fill, lw = 0.07) {
 }
 
 function paint(ctx, row, key, color) {
-  const f = PAINT[row]?.[key];
+  const f = PAINT[row]?.[PAINTER[row]?.[key] || key];
   if (f) f(ctx, color);
   else person(ctx, color);
 }
@@ -636,7 +645,7 @@ const PAINT = {
     },
   },
   nativity: {
-    born_in_state(ctx, c) {
+    nz_born(ctx, c) {
       const p = person(ctx, c, { hair: "#4a3420" });
       // a small home pennant
       ctx.beginPath();
@@ -653,7 +662,7 @@ const PAINT = {
       outlined(ctx, "#e6bd55", 0.04);
       void p;
     },
-    other_state(ctx, c) {
+    suitcase(ctx, c) {
       person(ctx, c, { hair: "#2a1e14", stride: 0.1 });
       // suitcase
       rect(ctx, 1.36, 2.1, 0.5, 0.48, "#8a5a2a");
@@ -666,7 +675,7 @@ const PAINT = {
       ctx.lineWidth = 0.05;
       ctx.stroke();
     },
-    native_abroad(ctx, c) {
+    passport(ctx, c) {
       person(ctx, c, { hair: "#3a2a1a" });
       // a passport booklet
       rect(ctx, 1.38, 1.9, 0.42, 0.56, "#2a3a7a");
@@ -676,7 +685,7 @@ const PAINT = {
       ctx.lineWidth = 0.035;
       ctx.stroke();
     },
-    foreign_born(ctx, c) {
+    globe(ctx, c) {
       person(ctx, c, { hair: "#2a1e14" });
       // a globe
       ctx.beginPath();
