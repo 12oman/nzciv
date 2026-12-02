@@ -36,8 +36,6 @@ async function loadJSON(name, optional = false) {
 // Optional data files (docs/DATA_CONTRACTS.md). Small map-layer files are fetched right after the first frame; the
 // others only when something asks for them (app.loadData(name)). A missing file (404) loads as null.
 const EAGER_DATA = ["infrastructure", "defence", "wonders", "trade"];
-// usaciv file names that nzciv never builds (states → regions, counties → tas, military → defence): null, no request.
-const RETIRED_DATA = new Set(["states", "counties", "military"]);
 const DATA_NAME = /^[a-z0-9_-]+$/;
 
 // render/snapshot.js draws a whole view into any canvas; optional, with a local fallback.
@@ -1186,7 +1184,7 @@ async function main() {
   function loadData(name) {
     if (!DATA_NAME.test(String(name))) return Promise.reject(new Error(`loadData: bad name "${name}"`));
     if (!dataLoads.has(name)) {
-      dataLoads.set(name, (RETIRED_DATA.has(name) ? Promise.resolve(null) : loadJSON(name, true)).then((d) => {
+      dataLoads.set(name, loadJSON(name, true).then((d) => {
         app.data[name] = d ?? null;
         events.emit("data", { name, data: app.data[name] });
         return app.data[name];

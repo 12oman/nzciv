@@ -1,7 +1,7 @@
 // Derived, render-ready data computed once from world.json (+ lens colours on demand).
 // Reads world.json v3 (docs/DATA_CONTRACTS.md: `regions`, `tas`, `ta`, `projection`); the v2 arrays (water / relief /
-// cover / pct / tables) are unchanged, and v1 files (`terrain` codes) still load. A v2 file's `states` list is read as
-// the regions, so the dev gallery's synthetic worlds keep working.
+// cover / pct / tables) are unchanged, and v1 files (`terrain` codes) still load. A file without
+// `regions` gets an empty list, so the dev gallery's synthetic worlds still load.
 import { makeGrid, hash01 } from "./hex.js";
 import { V1_TERRAIN, resolveTables, elevColor, OCEAN_DEEP, SNOW_LINE_M } from "./terrain.js";
 import { css, mix, shade, desaturate, rampColor, parseHex, REGION_PALETTE } from "./color.js";
@@ -39,9 +39,8 @@ export function prepareWorld(world, cities, extras = {}) {
     shadeK[i] = Math.max(-0.32, Math.min(0.32, illum * 0.03));
   }
 
-  // world.regions (v3); a v2 world's `states` are read the same way. Normalised onto world.regions so every reader
-  // (panels, tooltips, search) finds them there.
-  if (!Array.isArray(world.regions)) world.regions = Array.isArray(world.states) ? world.states : [];
+  // world.regions (v3), always an array so every reader (panels, tooltips, search) can rely on it.
+  if (!Array.isArray(world.regions)) world.regions = [];
   const regions = world.regions;
 
   // Region colours: greedy graph colouring so neighbours differ.
@@ -494,7 +493,7 @@ export const foldName = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300
 /**
  * Resolve a region reference to its index in world.json `regions`, or -1: an index (number), an ISO abbr ("WGN",
  * "wgn"), a REGC code ("09", "9"), a name ("Manawatu-Whanganui", case- and macron-insensitive, either half of a "/"
- * dual name), or {index | abbr | code}. (v2 worlds: postal abbr or FIPS code.)
+ * dual name), or {index | abbr | code}.
  */
 export function regionIndex(w, ref) {
   if (ref == null) return -1;
@@ -502,14 +501,14 @@ export function regionIndex(w, ref) {
   if (typeof ref === "number") return Number.isInteger(ref) && ref >= 0 && ref < regions.length ? ref : -1;
   if (typeof ref === "object") {
     if (Number.isInteger(ref.index)) return regionIndex(w, ref.index);
-    ref = ref.abbr ?? ref.code ?? ref.fips ?? null;
+    ref = ref.abbr ?? ref.code ?? null;
     if (ref == null) return -1;
   }
   const t = String(ref).trim();
   if (!t) return -1;
   const code = /^\d{1,2}$/.test(t) ? t.padStart(2, "0") : null;
   const up = t.toUpperCase();
-  let k = regions.findIndex((r) => r.abbr === up || (code != null && (r.code === code || r.fips === code)));
+  let k = regions.findIndex((r) => r.abbr === up || (code != null && r.code === code));
   if (k >= 0) return k;
   const key = foldName(t);
   const names = (r) => [r.name, r.full, ...String(r.name || "").split("/")].filter(Boolean).map(foldName);
