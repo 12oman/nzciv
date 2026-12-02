@@ -182,7 +182,8 @@ def water_table(radius: float) -> list[dict]:
             "keep a channel: around the LINZ Gazetteer point of " + ", ".join(n for n, _, _ in SOUNDS) + ", a land hex "
             "within 10–12 km whose area is at least 20% sea (Fiordland) or 40% sea (Marlborough) in the LINZ coastline "
             "is sea; at Manukau Heads (the mouth of Manukau Harbour), a land hex within 5 km that is at least 30% "
-            "sea. Around the Gazetteer point of " + ", ".join(n for n, _, _ in HARBOURS) + ", a hex within 6 km that is "
+            "sea. A hex this rule would make sea but that has no water link to the open sea stays land (it would "
+            "read as an inland lake). Around the Gazetteer point of " + ", ".join(n for n, _, _ in HARBOURS) + ", a hex within 6 km that is "
             "at least 40% sea is sea (so the harbour keeps its water).")},
         {"id": LAKE, "name": "Lake", "color": "#3a80b0", "rule": (
             f"LINZ Topo50 lakes larger than {LAKE_MIN_KM2:g} km² cover at least {LAKE_MIN_SHARE:.0%} of the hex "
@@ -207,8 +208,12 @@ WATER_NOTE = (
 
 def relief_table() -> list[dict]:
     return [
-        {"id": FLAT, "name": "Flat", "rule": f"Elevation standard deviation inside the hex under {HILLS_STD_M} m."},
-        {"id": HILLS, "name": "Hills", "rule": f"Elevation standard deviation ≥ {HILLS_STD_M} m."},
+        {"id": FLAT, "name": "Flat", "rule": (
+            f"Elevation standard deviation inside the hex (ETOPO samples ≈ 1.85 km apart; see the relief note) under "
+            f"{HILLS_STD_M} m, or a hills hex eased one class because it is mostly valley floor or plain.")},
+        {"id": HILLS, "name": "Hills", "rule": (
+            f"Elevation standard deviation ≥ {HILLS_STD_M} m, or a mountains hex eased one class because it is mostly "
+            "valley floor or plain.")},
         {"id": MOUNTAINS, "name": "Mountains", "rule": (
             f"Elevation standard deviation ≥ {MOUNTAINS_STD_M} m, or mean elevation ≥ {MOUNTAINS_MEAN_M:,} m.")},
         {"id": PEAKS, "name": "Peaks", "rule": (
@@ -823,11 +828,22 @@ def build() -> None:
     print(f"    small-island rule added {len(islands_added)} hexes: {islands_added}")
 
     # Sounds and fiords narrower than a hex keep a channel (SOUNDS; written into tables.water).
-    gaz_by_name = {g["name"]: g for g in gaz["names"]}
+    gaz_rows: dict[str, list[dict]] = {}
+    for g in gaz["names"]:
+        gaz_rows.setdefault(g["name"], []).append(g)
+
+    def gaz_point(name: str, prefer: tuple[str, ...]) -> dict | None:
+        """The gazetteer row for `name`, preferring the categories in `prefer` and then the lowest name id, so the
+        choice does not depend on the publisher's row order ("Aoraki/Mount Cook" is both the summit and the village)."""
+        rows = gaz_rows.get(name)
+        if not rows:
+            return None
+        return min(rows, key=lambda g: (g["category"] not in prefer, g["id"] if g["id"] is not None else 1 << 62))
+
     sea_lattice = hex_lattice(radius, SOUND_STEP_KM)
     sound_cells: set[int] = set()
     for name, reach, share in SOUNDS:
-        g = gaz_by_name.get(name)
+        g = gaz_point(name, ("bay", "cape", "peak"))
         if g is None:
             print(f"    WARNING sound {name!r} is not in the gazetteer")
             continue
@@ -843,12 +859,28 @@ def build() -> None:
                 added.append(i)
         for i in added:
             water[i] = OCEAN
-            region_pts[i] = []
         sound_cells.update(added)
-    print(f"    sounds and fiords: {len(sound_cells)} land hexes made sea")
+    # A sound hex the rule left with no water link to the open sea (an arm whose channel is narrower than the hex
+    # beside it, such as Breaksea Sound's Vancouver Arm) would read as an inland lake: it stays land.
+    reached, stack = set(), [i for i in sound_cells
+                             if any(water[j] not in (LAND, LAKE) and j not in sound_cells for j in grid.neighbours(i))]
+    while stack:
+        i = stack.pop()
+        if i in reached:
+            continue
+        reached.add(i)
+        stack.extend(j for j in grid.neighbours(i) if j in sound_cells and j not in reached)
+    cut_off = sorted(sound_cells - reached)
+    for i in cut_off:
+        water[i] = LAND
+    sound_cells = reached
+    for i in sound_cells:
+        region_pts[i] = []
+    print(f"    sounds and fiords: {len(sound_cells)} land hexes made sea; {len(cut_off)} cut off from the sea left as land: "
+          f"{cut_off}")
     harbour_cells: set[int] = set()
     for name, reach, share in HARBOURS:
-        g = gaz_by_name.get(name)
+        g = gaz_point(name, ("bay",))
         if g is None:
             print(f"    WARNING harbour {name!r} is not in the gazetteer")
             continue
@@ -1022,7 +1054,7 @@ def build() -> None:
     # Named summits (SUMMITS): the hex under the summit is a peak with the published height, its neighbours mountains.
     summit_cells = []
     for name, summit_m in SUMMITS:
-        g = gaz_by_name.get(name)
+        g = gaz_point(name, ("peak",))
         i = grid.cell_at(*proj(g["lon"], g["lat"])) if g else -1
         if i < 0 or water[i] != LAND:
             print(f"    WARNING summit {name!r} is not on a land hex")

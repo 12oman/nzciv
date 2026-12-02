@@ -536,3 +536,39 @@ Calls made while fixing the M5 review; the contract sections in `docs/DATA_CONTR
 - **Licences**: MoT's CC BY 4.0 confirmed from the Internet Archive copy of its copyright statement (snapshot
   20260214061901); sources.json files fetched from the Internet Archive now also carry `original_url` and `snapshot`;
   resources.json lists every source per type (`types[].sources`) and in a top-level `sources`.
+
+## D10 — M7 verification fixes and allow-lists (2026-12-02, M7-fix)
+
+- **Gazetteer order**: `linz_gazetteer` sorts its interim by name id, and world.py picks a gazetteer point by category
+  (a peak for `SUMMITS`, a bay for `SOUNDS`/`HARBOURS`), then lowest id. "Aoraki/Mount Cook" is both the summit (Hill)
+  and the village (Town); the summit was chosen only because it was the later row.
+- **Online rebuilds**: the byte-identical rebuild criterion applies to `--offline` from the same cache. An online run
+  differs in provenance only (`sources.json` retrieval times, checksums and sizes of re-served files; `original_url`
+  and `snapshot` when a publisher bot-walls and the Internet Archive copy is used). The vintage strings of
+  universities, nzdf_personnel, nzhs_regional and mot_freight no longer add "(Internet Archive copy)", so the built
+  data does not depend on the fetch path; sources.json still records it.
+- **Sound hexes cut off from the sea** stay land (Breaksea Sound's Vancouver Arm, cell 25915, drew as an inland
+  lake). Fiords and the Marlborough Sounds still read only as notches at R 5 km: drawing them as sub-hex coastline art
+  is left for later (known limitation).
+- **Search scope**: the 55 urban areas (FUAs) and 17 regions, with the region's other map name (the inset label
+  "Chatham Islands / Rēkohu") and apostrophes dropped ("hawkes" finds Hawke's Bay). Localities (Paekākāriki), TAs and
+  te reo alternates not in the data (Ōtautahi) are not indexed: the map has no selection for them, as usaciv searched
+  only metros and states. `full` keeps Stats NZ's published FUA name ("Kapiti Coast functional urban area") beside
+  the macronned display name (D5.7, `DISPLAY_NAMES` in cities.py).
+- **Labels and banners**: banners now keep off the Chathams inset label (it is recorded with the region-name boxes)
+  and out from under the minimap. Region names are still placed before banners, so at the home view a plate may sit
+  on a region name (Bay of Plenty, Hawke's Bay) when every candidate spot costs something: known limitation.
+- **Regional GDP estimates**: the Explorer marks Tasman's and Nelson's GDP and GDP per person with ≈ per row
+  (`gdp_approx`), as the Economy advisor does.
+- **Mapped power of 0 MW** (Gisborne, West Coast, Nelson, Marlborough, Chathams) is kept: the field is "Mapped power"
+  (MW of mapped sites) with its note, and the Energy advisor lists these regions as "No mapped power station".
+- **US-term grep allow-list** (M6/M7 "zero hits outside credits"): hits are allowed in (1) planning and contract
+  docs (PORT_PLAN.md, PLAN.md, DECISIONS.md, docs/DATA_CONTRACTS.md); (2) rename tables and tests asserting that old
+  US names are rejected; (3) code comments and docstrings recording usaciv lineage; (4) compatibility paths kept for
+  the dev gallery's synthetic v2 worlds and older links: world.js reading a v2 world's `states` and `ref.fips`, and
+  main.js `RETIRED_DATA` (usaciv file names answered with null and never requested). None is user-visible. The
+  unused usaciv glyphs `m-marines` and `m-guard` were removed from icons.js.
+- **Dev pages**: `web/dev/` (art gallery, trailer maker) and the `nzciv-source.zip` link are local-dev only under
+  `pipeline serve`: the zip exists only in the package (dist/nzciv), and the dev pages are left out of it.
+- **Package hygiene**: `package` leaves out git-ignored files and warns about untracked ones it ships.
+- **Social card**: og-image is a JPEG (≈ 190 kB, was a 973 kB PNG).

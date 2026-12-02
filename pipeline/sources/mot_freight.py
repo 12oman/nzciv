@@ -309,7 +309,7 @@ class MotFreight(Source):
               f"{summary['inter_regional_m']} m t, by mode {summary['by_mode_m']}, worst mode-sum gap "
               f"{summary['worst_mode_sum_gap_m']} m t; pdf {'archived ' + entry['snapshot'] if archived else 'direct'}")
         return {
-            "vintage": f"{TITLE} (final report, October 2019)" + (" (Internet Archive copy)" if archived else ""),
+            "vintage": f"{TITLE} (final report, October 2019)",  # fetch path is recorded in sources.json, not here
             "_files": [PDF_FILE],
             "title": TITLE,
             "year": YEAR,

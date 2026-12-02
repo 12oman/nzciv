@@ -446,9 +446,10 @@ function renderWater() {
 // --- 5. icons ------------------------------------------------------------------------------------------------------
 
 function renderIcons() {
-  // usaciv icons nzciv never draws (US-only lenses and services) stay in icons.js but are left out of the gallery.
-  const US_ONLY = new Set(["l-veterans", "l-poverty", "m-marines", "m-guard", "d-aqueduct"]);
-  const ids = ICON_IDS.filter((id) => !(id in ALIASES) && !US_ONLY.has(id)).sort();
+  // Inherited icons nzciv's own data never asks for by these ids (l-poverty is drawn as its alias l-deprivation) stay
+  // in icons.js but are left out of the gallery.
+  const UNUSED = new Set(["l-veterans", "l-poverty"]);
+  const ids = ICON_IDS.filter((id) => !(id in ALIASES) && !UNUSED.has(id)).sort();
   const sec = section("icons", `Icons (${ids.length})`,
     "Every icon in <code>icons.js</code> as drawn on the map by <code>drawIcon()</code>: medallions at 14, 20 and 32 px, then the bare glyph at 32 px. " +
     "Aliases are left out.");

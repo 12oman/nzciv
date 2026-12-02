@@ -350,8 +350,7 @@ class NzdfPersonnel(Source):
               f"{t['reserve']:,} Reserve Force + {t['civilian']:,} civilian staff (matches the stated total); "
               f"report {'archived copy ' + manifest['snapshot'] if archived else 'direct'}")
         return {
-            "vintage": f"NZDF Annual Report 2026, personnel as at {found['as_of']}"
-                       + (" (Internet Archive copy)" if archived else ""),
+            "vintage": f"NZDF Annual Report 2026, personnel as at {found['as_of']}",  # fetch path is recorded in sources.json, not here
             "_files": [REPORT_FILE],
             "report": REPORT_TITLE,
             "section": REPORT_SECTION,

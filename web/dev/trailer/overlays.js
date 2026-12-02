@@ -2,6 +2,7 @@
 // chips, the lens legend, the City View panel and the moving caravans on trade routes. Canvas 2D only, using the
 // app's own icon and citizen painters.
 import { drawIcon, hasIcon } from "../../js/icons.js";
+import { koru } from "../../js/app/share.js";
 import { drawCitizen } from "../../js/render/art/people.js";
 
 export const SERIF = '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
@@ -50,19 +51,7 @@ function bottomShade(ctx, W, H, h, a) {
   ctx.fillRect(0, H - h, W, h);
 }
 
-// A small gold star emblem, as on the app's share images.
-function star(ctx, cx, cy, R, r, fill) {
-  ctx.beginPath();
-  for (let k = 0; k < 10; k++) {
-    const a = -Math.PI / 2 + (k * Math.PI) / 5;
-    const rr = k % 2 ? r : R;
-    ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
-  }
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-}
-
+// The brand emblem: the koru in a gold-ringed blue disc, as on the app's share images and the top bar.
 function emblem(ctx, x, y, r) {
   ctx.beginPath(); ctx.arc(x, y, r + 3, 0, Math.PI * 2); ctx.fillStyle = "#120d06"; ctx.fill();
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -70,7 +59,7 @@ function emblem(ctx, x, y, r) {
   g.addColorStop(0, "#f1d690"); g.addColorStop(1, "#9c7633");
   ctx.fillStyle = g; ctx.fill();
   ctx.beginPath(); ctx.arc(x, y, r * 0.84, 0, Math.PI * 2); ctx.fillStyle = "#2a4d8f"; ctx.fill();
-  star(ctx, x, y + r * 0.04, r * 0.5, r * 0.21, "#f8f0d8");
+  koru(ctx, x, y, "#f8f0d8", (1.5 * r * 0.84) / 24.5);
 }
 
 // An ornamental rule: line – diamond – line.

@@ -155,8 +155,7 @@ class Universities(Source):
               f"{' (Internet Archive copy ' + manifest['snapshot'] + ')' if archived else ''}: "
               + ", ".join(f"{u['short']} {u['enrolment']}" for u in unis))
         return {
-            "vintage": f"Wikidata (main-campus coordinates); Education Counts {EC_RELEASE}, enrolments {year or 'n/a'}"
-                       + (" (Internet Archive copy)" if archived else ""),
+            "vintage": f"Wikidata (main-campus coordinates); Education Counts {EC_RELEASE}, enrolments {year or 'n/a'}",  # fetch path is recorded in sources.json, not here
             "_files": files,
             "enrolment_basis": "Students enrolled at any time during the year in formal qualifications of more than "
                                "one week's full-time duration, domestic and international, all campuses and distance "

@@ -9,4 +9,4 @@ Milestones from PORT_PLAN.md §1.2. Tick as they land; the decisions behind each
 - [x] M4 Lenses and TA table: lens-unit gate (TA/SA3/SA2), every lens with caveat, Māori data caveats
 - [x] M5 Optional layers: resources (EMI, NZP&M, APS farms), infrastructure, districts, citizens, wonders, defence, disasters, trade
 - [x] M6 Copy, art, branding, Almanac, og-image, docs/images, trailer storyboard
-- [ ] M7 Hardening: zero-FAIL check, VERIFICATION.md, hand checks, US-term grep, Playwright parity, fresh-clone test, package
+- [x] M7 Hardening: zero-FAIL check, VERIFICATION.md, hand checks, US-term grep, Playwright parity, fresh-clone test, package

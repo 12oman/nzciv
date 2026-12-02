@@ -583,6 +583,8 @@ function popFloor(Rpx) {
  * above the plate (the hit rect includes it).
  * bannerBounds (optional {x0, x1} css px): plates of cities near or just past those edges (default: the screen) are
  * slid inside them, with the pointer still aimed at the city.
+ * bannerKeepOut (optional [{x, y, w, h}] css px): screen furniture over the map (the minimap) that plates keep out of,
+ * except the selected city's.
  */
 export function drawBanners(ctx, cam, w, state, yields, nation = state.nation) {
   const { grid } = w;
@@ -605,13 +607,18 @@ export function drawBanners(ctx, cam, w, state, yields, nation = state.nation) {
   // Horizontal room for plates: the screen, or state.bannerBounds {x0, x1} (css px) beside an open dock.
   const bx0 = state.bannerBounds?.x0 ?? 0, bx1 = state.bannerBounds?.x1 ?? cam.w;
   const badges = state.cityBadges || null; // Map id → {label, color}: the city-type tab on tiered banners
-  const blocked = (r) => placed.some((p) => r.x < p.x + p.w && p.x < r.x + r.w && r.y < p.y + p.h && p.y < r.y + r.h);
+  // Screen furniture that floats over the map (the minimap: state.bannerKeepOut, css px rects) blocks plates like a
+  // placed plate does, except the selected city's.
+  const keepOut = state.bannerKeepOut || [];
+  let pinnedNow = false;
+  const overlapsAny = (r, list) => list.some((p) => r.x < p.x + p.w && p.x < r.x + r.w && r.y < p.y + p.h && p.y < r.y + r.h);
+  const blocked = (r) => overlapsAny(r, placed) || (!pinnedNow && overlapsAny(r, keepOut));
   // The region names on screen (render/map.js records them in map km), as axis-aligned boxes: soft obstacles.
   const labelRects = (w.regionLabelBoxes || []).map((b) => {
     const [cx, cy] = cam.toScreen(b.x, b.y);
     const hw = (b.hw * Math.abs(b.ux) + b.hh * Math.abs(b.uy)) * cam.scale;
     const hh = (b.hw * Math.abs(b.uy) + b.hh * Math.abs(b.ux)) * cam.scale;
-    return { x: cx - hw, y: cy - hh, w: 2 * hw, h: 2 * hh };
+    return { x: cx - hw, y: cy - hh, w: 2 * hw, h: 2 * hh, cost: b.cost ?? 1 };
   });
   // The anchor spots (a small box just above the city) of every other city that may get a banner in this frame.
   const hitsRect = (r, p) => r.x < p.x + p.w && p.x < r.x + r.w && r.y < p.y + p.h && p.y < r.y + r.h;
@@ -623,11 +630,13 @@ export function drawBanners(ctx, cam, w, state, yields, nation = state.nation) {
     if (ax < 0 || ay < 0 || ax > cam.w || ay > cam.h) continue;
     anchors.push({ city: c, x: ax - 6, y: ay - 14, w: 12, h: 16 });
   }
-  const onLabel = (r) => labelRects.some((p) => r.x < p.x + p.w && p.x < r.x + r.w && r.y < p.y + p.h && p.y < r.y + r.h);
+  // The cost of covering names: 1 for a region name, more for a box that asks for it (the Chathams inset label).
+  const onLabel = (r) => labelRects.reduce((m, p) => (r.x < p.x + p.w && p.x < r.x + r.w && r.y < p.y + p.h && p.y < r.y + r.h ? Math.max(m, p.cost) : m), 0);
   let shown = 0, tiers = 0;
 
   for (let k = sel ? -1 : 0; k < cities.length; k++) {
     const pinned = k < 0; // the selected city goes first, whatever its size
+    pinnedNow = pinned;
     const city = pinned ? sel : cities[k];
     if (!pinned) {
       if (city === sel) continue; // already placed
@@ -682,7 +691,9 @@ export function drawBanners(ctx, cam, w, state, yields, nation = state.nation) {
       for (const [sl, up] of spots) {
         layout(sl, up);
         if (blocked(rect) || (up && rect.y < 0)) continue;
-        const cost = 2 * anchors.some((a) => a.city !== city && hitsRect(rect, a)) + onLabel(rect);
+        // A plate hung below its city covers the land south of it (Rakiura under Invercargill's), which no name
+        // marks: it costs as much as covering a region name, so it only wins when every spot above costs more.
+        const cost = 2 * anchors.some((a) => a.city !== city && hitsRect(rect, a)) + onLabel(rect) + (up < 0 ? 1 : 0);
         if (!cost) return true;
         if (!best || cost < best[0]) best = [cost, sl, up];
       }

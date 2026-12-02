@@ -150,6 +150,9 @@ class LinzGazetteer(Source):
     def process(self):
         with open(self.raw_dir / FILE, encoding="utf-8-sig", newline="") as f:
             names, rows = parse(f)
+        # The publisher's row order changes between downloads; sort by name id so the interim (and anything that
+        # picks among rows sharing a name) does not depend on it.
+        names.sort(key=lambda r: (r["id"] is None, r["id"] or 0))
         by_cat: dict[str, int] = {}
         for r in names:
             by_cat[r["category"]] = by_cat.get(r["category"], 0) + 1

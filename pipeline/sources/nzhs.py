@@ -274,7 +274,7 @@ class Nzhs(Source):
         print(f"    K10 high/very high {latest}: NZ {nz[0]:.3f} [{nz[1]:.3f}, {nz[2]:.3f}]; regions "
               f"{vals[0]:.3f} to {vals[-1]:.3f}; zip {'archived copy ' + manifest['snapshot'] if archived else 'direct'}")
         return {
-            "vintage": f"{RELEASE}, pooled {latest}" + (" (Internet Archive copy)" if archived else ""),
+            "vintage": f"{RELEASE}, pooled {latest}",  # fetch path is recorded in sources.json, not here
             "_files": files,
             "release": RELEASE,
             "citation": CITATION,

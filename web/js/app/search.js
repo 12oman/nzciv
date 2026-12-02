@@ -2,9 +2,11 @@
 import { esc, popShort } from "../format.js";
 import { icon } from "../ui/icon.js";
 
-// Case- and macron-insensitive (NFD, combining marks stripped); punctuation, including the "/" of dual names, becomes
-// a space, so either half of "Aoraki / Mount Cook" matches as a word prefix.
-const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// Case- and macron-insensitive (NFD, combining marks stripped); apostrophes are dropped ("Hawke's" = "hawkes", as in
+// #region=); other punctuation, including the "/" of dual names, becomes a space, so either half of
+// "Aoraki / Mount Cook" matches as a word prefix.
+const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/['’]/g, "")
+  .replace(/[^a-z0-9]+/g, " ").trim();
 const MAX = 8;
 
 /**
@@ -28,7 +30,8 @@ export function initSearch(opts) {
   }
   (opts.regions || []).forEach((s, index) => {
     if (!s) return;
-    // `full` holds the ISO abbr and Stats NZ's full name ("Northland Region", "Area Outside Region" for the Chathams).
+    // `full` holds the ISO abbr, Stats NZ's full name ("Northland Region", "Area Outside Region" for the Chathams) and
+    // any other name the map shows for the region ("Chatham Islands / Rēkohu", the inset's label).
     entries.push({ kind: "region", index, name: s.name, n: norm(s.name), full: norm(`${s.abbr || ""} ${s.full || ""}`),
       abbr: (s.abbr || "").toLowerCase(), pop: s.population || 0, sub: "Region", label: s.name });
   });

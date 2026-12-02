@@ -198,12 +198,13 @@ function fit(ctx, text, maxW) {
   return t + "…";
 }
 
-// The brand's koru (the same path as the favicon and the top-bar emblem, drawn on a 24-unit box).
+// The brand's koru (the same path as the favicon and the top-bar emblem, drawn on a 24-unit box), centred on (x, y) at
+// `k` px per unit: 1.5 fits the share image's 24.5 px disc. The trailer's title cards draw it too.
 const KORU = "M8.5 21c0-5-3.5-6.5-3.5-11a7 7 0 0 1 14 0a5 5 0 0 1-10 0a3 3 0 0 1 6 0a1.4 1.4 0 0 1-2.8 0";
-function koru(ctx, x, y, color) {
+export function koru(ctx, x, y, color, k = 1.5) {
   ctx.save();
-  ctx.translate(x - 18, y - 19);
-  ctx.scale(1.5, 1.5);
+  ctx.translate(x - 12 * k, y - (38 / 3) * k);
+  ctx.scale(k, k);
   ctx.strokeStyle = color;
   ctx.lineWidth = 2.4;
   ctx.lineCap = "round";

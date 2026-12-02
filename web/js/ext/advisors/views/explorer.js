@@ -266,10 +266,13 @@ export async function mount(ctx) {
         const est = / ≈$/.test(f.label);
         const short0 = SHORT[k] || (k.startsWith("y_") ? esc(f.label.replace(/ workers$/, "")) : null);
         const short = est && short0 ? `${short0} ≈` : short0;
+        // ...and a row whose own value is estimated gets ≈ even under a plain label: Tasman's and Nelson's GDP (and GDP
+        // per person) are the published combined series split by employee counts (regions.json gdp_estimated).
+        const estOf = (r) => est || ((k === "gdp" || k === "gdp_pc") && !!r.v?.gdp_approx);
         // The name column already carries the region as a suffix, so a region column goes first when space is short.
         const isRegion = k === "region" || k === "regions";
         return numeric(f)
-          ? { key: k, label: f.label, short, title, nosort, value: (r) => val(r, k), text: (r) => { const v = val(r, k); const c = coreOf(r, k); if (c) return `${fmtCell(f.format, c[k], f.unit)}*`; const t = fmtCell(f.format, v, f.unit); return est && fin(v) ? `≈${t}` : t; }, tip: (r) => blankTip(r, k) || fmtF(f, val(r, k)), bar: k === sortKey ? { max: maxOf(k), color: "rgba(154,123,201,.32)" } : null }
+          ? { key: k, label: f.label, short, title, nosort, value: (r) => val(r, k), text: (r) => { const v = val(r, k); const c = coreOf(r, k); if (c) return `${fmtCell(f.format, c[k], f.unit)}*`; const t = fmtCell(f.format, v, f.unit); return estOf(r) && fin(v) ? `≈${t}` : t; }, tip: (r) => blankTip(r, k) || (estOf(r) && fin(val(r, k)) ? "≈" : "") + fmtF(f, val(r, k)), bar: k === sortKey ? { max: maxOf(k), color: "rgba(154,123,201,.32)" } : null }
           : { key: k, label: f.label, short, title, nosort, align: "l", width: isRegion ? "minmax(0,.55fr)" : "minmax(0,.8fr)", hideBelow: isRegion ? 480 : 0, value: (r) => val(r, k), text: (r) => val(r, k) ?? "–" };
       }),
     ];
@@ -385,7 +388,7 @@ export async function mount(ctx) {
       + plotted.map((f) => `<p><b>${esc(f.label)}</b>${f.unit ? ` <span class="sub">${esc(f.unit)}</span>` : ""}: ${esc(f.maori_caveat ? (f.description || "").split(f.maori_caveat).join(" ") : f.description || "")}</p>`).join("");
     const srcIds = [fx, fy, fs, fc].filter(Boolean).map((f) => f.source).filter(Boolean);
     srcEl.innerHTML = sourcesHtml(data, [...srcIds, "census23", "place_summaries"], [
-      "Columns marked ≈ are estimates: urban-area GDP is apportioned from regional GDP, urban-area counts are sums of randomly rounded counts, and region columns rolled up from territorial authorities are population-weighted means.",
+      "Columns marked ≈ are estimates: urban-area GDP is apportioned from regional GDP, urban-area counts are sums of randomly rounded counts, and region columns rolled up from territorial authorities are population-weighted means. Tasman's and Nelson's GDP (≈) split Stats NZ's combined Nelson–Tasman series by employee counts.",
       `Census data are the ${esc(data.vintage)}; GDP is ${esc(data.gdpVintage)}, by where businesses employ people, while census jobs are counted where people live.`,
       "Medians (income, rent, age) are the values Stats NZ publishes for each area; where none is published the cell is blank (never averaged).",
       "The Chatham Islands are a region-level row of their own, drawn in an inset, and are not ranked among the regions.",

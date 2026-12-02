@@ -66,7 +66,7 @@ export function renderToCanvas(target, cam, w, state, nation, opts = {}) {
   let hits = [];
   if (banners) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    hits = drawBanners(ctx, tmp, w, state, nation?.yields ?? [], nation ?? state.nation);
+    hits = drawBanners(ctx, tmp, w, { ...state, bannerKeepOut: null }, nation?.yields ?? [], nation ?? state.nation);
   }
   if (overlays.length) drawOverlays(ctx, tmp, overlays, app, { dpr, zMin: 100 });
   ctx.restore();

@@ -246,11 +246,22 @@ async function main() {
     // Plates of cities beside an open dock stay clear of it (desktop docks only; phones use a bottom sheet).
     const d = isMobile() ? null : dockState();
     state.bannerBounds = d && d.open ? { x0: d.l, x1: cam.w - d.r } : null;
+    state.bannerKeepOut = minimapKeepOut();
     hits = drawBanners(ctx, cam, w, state, nation.yields, nation);
     if (overlays.length) drawOverlays(ctx, cam, overlays, app, { dpr, zMin: 100 });
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     minimap.draw();
     record(perf.frame, performance.now() - t0);
+  }
+
+  // The minimap's box (css px, relative to the map canvas) while it is shown, so city plates keep out from under it.
+  const minimapWrap = document.getElementById("minimap-wrap");
+  function minimapKeepOut() {
+    if (!minimapWrap) return null;
+    const r = minimapWrap.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    const c = canvas.getBoundingClientRect();
+    return [{ x: r.left - c.left, y: r.top - c.top, w: r.width, h: r.height }];
   }
 
   function frame(now) {
@@ -689,7 +700,13 @@ async function main() {
 
   const search = initSearch({
     cities,
-    regions: w.raw.regions.map((s, i) => ({ name: regions?.[i]?.name || s.name, full: s.full, abbr: s.abbr, population: regions?.[i]?.population })),
+    regions: w.raw.regions.map((s, i) => {
+      const name = regions?.[i]?.name || s.name;
+      // An inset labelled with the region's dual name ("Chatham Islands / Rēkohu") makes the other half searchable.
+      const alt = (w.raw.projection?.insets || []).map((t) => t.label || "")
+        .filter((l) => l.split("/").some((p) => p.trim() === name));
+      return { name, full: [s.full, ...alt].join(" "), abbr: s.abbr, population: regions?.[i]?.population };
+    }),
     onPick(r) {
       if (r.kind === "city") selectCity(r.city, { fly: true });
       else selectRegion(r.index, { fly: true });
@@ -731,6 +748,11 @@ async function main() {
     // ...and, zoomed out, keep the whole height of the land (with the northern banners) in the frame.
     const sNoFog = Math.min(cssW / (world.width * 1.2), (cssH - 16) / (landBox.y1 - landBox.y0));
     snap.scale = Math.min(sCover, Math.max(sContain, sNoFog));
+    // Zoomed out (at or near the home view's scale), the whole land box (Cape Reinga to
+    // Rakiura) must fit: the screen's fit runs under the lens dock, so "contain" on the visible area can crop the south.
+    const landH = landBox.y1 - landBox.y0;
+    const zoomedOut = cam.scale <= fitScale() * 1.1;
+    if (zoomedOut) snap.scale = Math.min(snap.scale, (cssH - 16) / landH);
     // Keep the frame (nearly) inside the world rectangle: it may overhang by a tenth of its size, which the
     // vignette turns into open water, so a coastal selection is not shoved against the image edge.
     const fw = cssW / snap.scale, fh = cssH / snap.scale;
@@ -740,7 +762,11 @@ async function main() {
     };
     snap.x = inside(cx, fw, world.width);
     snap.y = inside(cy - 14 / snap.scale, fh, world.height); // nudged up: banners stand above their cities
-    const shot = { ...state, hoverCell: -1 };
+    // ...and slide the frame so the land box stays inside it.
+    if (zoomedOut && fh >= landH) {
+      snap.y = Math.min(Math.max(snap.y, landBox.y1 - fh / 2), landBox.y0 + fh / 2);
+    }
+    const shot = { ...state, hoverCell: -1, bannerKeepOut: null };
     const c = target.getContext("2d");
     c.fillStyle = OCEAN_BG;
     c.fillRect(0, 0, W, H);

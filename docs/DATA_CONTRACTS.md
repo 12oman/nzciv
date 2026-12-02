@@ -360,8 +360,10 @@ lake hexes, Nelson 6, and world.json is 1,181 kB raw / 126 kB gzip. The current 
 * **Sounds and fiords** (`SOUNDS` in world.py): around the LINZ Gazetteer point of Milford Sound / Piopiotahi,
   Doubtful Sound / Patea, Tamatea / Dusky Sound, Te Puaitaha / Breaksea Sound (within 10–12 km, a land hex at least
   20% sea on a 0.5 km lattice) and Queen Charlotte Sound / Tōtaranui and Pelorus Sound / Te Hoiere (within 10 km, at
-  least 40% sea), land hexes become sea, so the drowned valleys show as channels (14 hexes at R 5). The sliver fix
-  never turns them back. Wellington Harbour is not listed: its only candidate hex is Lower Hutt / Petone's urban hex.
+  least 40% sea), land hexes become sea, so the drowned valleys show as channels (14 hexes at R 5). A hex the rule
+  would make sea but that has no water link to the open sea stays land, so it does not read as an inland lake (one
+  at R 5: Breaksea Sound's Vancouver Arm, cell 25915). The sliver fix never turns them back. Gazetteer points are
+  chosen by category (a bay for sounds and harbours, a peak for SUMMITS), then lowest name id, never by row order. Wellington Harbour is not listed: its only candidate hex is Lower Hutt / Petone's urban hex.
 * **Rivers**: Natural Earth 10m `rivers_lake_centerlines`, NZ subset, any scale rank, at least 0.5 km long, simplified
   to 1 km. Lake centerlines are kept only where they cross land hexes. `rank` is Natural Earth's `scalerank`. Names
   are the LINZ Gazetteer's official stream name (folded match of "<name> River" or "<name>", nearest the line) without

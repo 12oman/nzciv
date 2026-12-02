@@ -467,6 +467,12 @@ function drawInsetLabels(ctx, vp, w) {
       ctx.strokeText(ln, sx, y);
       ctx.fillText(ln, sx, y);
     });
+    // Recorded with the region names (map km), so city banners keep off the label, more firmly than off a region name
+    // (cost 1.5: a plate would rather cover a region name than the only label saying what the inset is).
+    const tw = Math.max(...lines.map((ln) => ctx.measureText(ln).width)) + 4;
+    const th = lines.length * px * 1.15 + 4;
+    const cx = east ? sx - tw / 2 : sx + tw / 2, cy = sy - 5 - th / 2 + px * 0.3;
+    (w.regionLabelBoxes ||= []).push({ x: vp.x0 + cx / s, y: vp.y0 + cy / s, hw: tw / 2 / s, hh: th / 2 / s, ux: 1, uy: 0, cost: 1.5 });
     ctx.restore();
   }
 }

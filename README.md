@@ -73,9 +73,9 @@ API key.
   - Every view has a link (the URL hash holds it), and share images are rendered off-screen.
   - Search with `/`. It ignores macrons and case, so "taupo" finds Taupō. Press `?` for keyboard help.
   - Works on phones.
-- **Art gallery** at `/dev/art.html`: every terrain, city, water, icon, banner and map-layer specimen at four zoom
-  levels, for working on the art.
-- **Trailer maker** at `/dev/trailer.html`: renders a 30-second 1080p MP4 trailer of the map frame by frame, entirely
+- **Art gallery** at `web/dev/art.html` (local only: served by `pipeline serve`, left out of the deploy package):
+  every terrain, city, water, icon, banner and map-layer specimen at four zoom levels, for working on the art.
+- **Trailer maker** at `web/dev/trailer.html` (local only, like the gallery): renders a 34-second 1080p MP4 trailer of the map frame by frame, entirely
   in the browser (WebCodecs H.264 and AAC, and a small hand-written MP4 writer, with no tools to install). Its
   soundtrack is synthesised in code with the Web Audio API and timed to the cuts (`web/dev/trailer/score.js`). The
   shots, captions, title and URL are in `web/dev/trailer/storyboard.js`.
@@ -86,7 +86,7 @@ You need [uv](https://docs.astral.sh/uv/), which fetches a suitable Python for y
 installing.
 
 ```bash
-uv run python -m pipeline serve        # http://127.0.0.1:8765
+uv run --frozen python -m pipeline serve        # http://127.0.0.1:8765
 ```
 
 The built data (`web/data/`, about 2.6 MB) is included, so that is all it takes to run it. `web/` is a self-contained
@@ -95,7 +95,7 @@ static site that you can upload to any static host (GitHub Pages, Netlify, S3…
 To make a deploy package:
 
 ```bash
-uv run python -m pipeline package      # → nzciv.zip: one file to upload
+uv run --frozen python -m pipeline package      # → nzciv.zip: one file to upload
 ```
 
 `nzciv.zip` unzips to a `nzciv/` folder: `web/` without the dev pages, plus `nzciv-source.zip`, which the in-app help
@@ -107,7 +107,7 @@ unzipped, is in `dist/nzciv/`. If you publish your own copy, change the address 
 To rebuild the data from the original publishers:
 
 ```bash
-uv run python -m pipeline all          # download (cached) → process → build web/data/*.json → check
+uv run --frozen python -m pipeline all          # download (cached) → process → build web/data/*.json → check
 ```
 
 The first full run downloads about 470 MB into `data/raw/` (not included in the source zip). Later runs reuse the
@@ -160,22 +160,27 @@ the Advisors and the map layers are all **extensions** built on it, and so can a
 ### Commands
 
 ```bash
-uv run python -m pipeline list                        # sources and builders (in build order)
-uv run python -m pipeline fetch [source …]            # download raw files (cached; --force re-downloads)
-uv run python -m pipeline process [source …]          # raw → data/interim/<source>.json
-uv run python -m pipeline build [builder …]           # interim → web/data; up-to-date builders are skipped
-uv run python -m pipeline build cities --deps         # …also run the builders `cities` depends on
-uv run python -m pipeline build --force               # rebuild everything
-uv run python -m pipeline check                       # validate web/data + data-quality report (exit 1 on FAIL)
-uv run python -m pipeline all [--offline]             # fetch + process + build + check
-uv run python -m pipeline serve [--port 8765]         # serve web/
-uv run python -m pipeline package                     # nzciv.zip: the site to upload, with the source inside
-uv run python -m unittest discover -s tests           # tests
+uv run --frozen python -m pipeline list                        # sources and builders (in build order)
+uv run --frozen python -m pipeline fetch [source …]            # download raw files (cached; --force re-downloads)
+uv run --frozen python -m pipeline process [source …]          # raw → data/interim/<source>.json
+uv run --frozen python -m pipeline build [builder …]           # interim → web/data; up-to-date builders are skipped
+uv run --frozen python -m pipeline build cities --deps         # …also run the builders `cities` depends on
+uv run --frozen python -m pipeline build --force               # rebuild everything
+uv run --frozen python -m pipeline check                       # validate web/data + data-quality report (exit 1 on FAIL)
+uv run --frozen python -m pipeline all [--offline]             # fetch + process + build + check
+uv run --frozen python -m pipeline serve [--port 8765]         # serve web/
+uv run --frozen python -m pipeline package                     # nzciv.zip: the site to upload, with the source inside
+uv run --frozen python -m unittest discover -s tests           # tests
 ```
 
 `--offline` never touches the network: it uses the newest complete cached release of each source.
 
-If you are working on a clone of the repository, `uv run --frozen …` stops uv from rewriting `uv.lock`.
+`--frozen` stops uv from rewriting `uv.lock`; keep it on every command.
+
+An `--offline` rebuild from the same cache reproduces `web/data` byte for byte. An online rebuild does not, and is not
+meant to: `sources.json` records each file's retrieval time, size and checksum, and publishers re-serve files whose
+bytes change while their content does not (page timestamps, row order). When a publisher refuses scripts that day and
+the pinned Internet Archive copy is used instead, the file's `sources.json` entry carries `original_url` and `snapshot`.
 
 ### Adding a data source
 
@@ -185,7 +190,7 @@ If you are working on a clone of the repository, `uv run --frozen …` stops uv 
 2. Use it from a builder: extend an existing one or add a module to `pipeline/build/` with `REQUIRES`, `PRODUCES`
    and `build()`. A new lens is just another entry in `lenses.json`. Document any new file shape in
    `docs/DATA_CONTRACTS.md` first.
-3. Run `uv run python -m pipeline fetch <name> && uv run python -m pipeline process <name> && uv run python -m pipeline build --deps <builder> && uv run python -m pipeline check`.
+3. Run `uv run --frozen python -m pipeline fetch <name> && uv run --frozen python -m pipeline process <name> && uv run --frozen python -m pipeline build --deps <builder> && uv run --frozen python -m pipeline check`.
 
 ## Data sources
 
@@ -283,7 +288,7 @@ The site is static, so GitHub Pages can serve it from a branch without any Actio
 `dist/nzciv/` (which is `web/` without the dev pages, plus `nzciv-source.zip`) on a `gh-pages` branch:
 
 ```bash
-uv run python -m pipeline package                      # → dist/nzciv/ and nzciv.zip
+uv run --frozen python -m pipeline package                      # → dist/nzciv/ and nzciv.zip
 git worktree add --orphan -b gh-pages ../nzciv-pages   # first time only (git 2.42+);
                                                        # later: git worktree add ../nzciv-pages gh-pages
 rsync -a --delete --exclude .git dist/nzciv/ ../nzciv-pages/
