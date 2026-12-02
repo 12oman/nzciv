@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>nzciv — Aotearoa New Zealand as a strategy-game map</title>
+  <meta name="description" content="Aotearoa New Zealand drawn like a 4X strategy map: 5 km hex terrain, towns and cities with yields, census lenses and resources, all from public data (Stats NZ, LINZ and others). NZ dollars, metric units.">
+  <meta name="theme-color" content="#131e2a">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='31' fill='%23120d06'/%3E%3Ccircle cx='32' cy='32' r='29' fill='%23c9a45c'/%3E%3Ccircle cx='32' cy='32' r='24' fill='%232a4d8f'/%3E%3Cpath transform='translate(14 13) scale(1.5)' d='M8.5 21c0-5-3.5-6.5-3.5-11a7 7 0 0 1 14 0a5 5 0 0 1-10 0a3 3 0 0 1 6 0a1.4 1.4 0 0 1-2.8 0' fill='none' stroke='%23f8f0d8' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <!-- Social cards. Crawlers need absolute URLs: if you host your own copy, change https://12oman.github.io/nzciv/ to its
+       address (og:url, og:image, twitter:image, canonical). og-image.jpg is a 1200x630 render (JPEG, quality 88) of the NZ home view. -->
+  <link rel="canonical" href="https://12oman.github.io/nzciv/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="nzciv">
+  <meta property="og:title" content="Aotearoa New Zealand as a strategy-game map">
+  <meta property="og:description" content="New Zealand's real economy drawn like a 4X strategy map: hex terrain, towns and cities with yields, lenses and resources, all from public data (Stats NZ, LINZ, Manaaki Whenua and others).">
+  <meta property="og:url" content="https://12oman.github.io/nzciv/">
+  <meta property="og:image" content="https://12oman.github.io/nzciv/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Hex map of Aotearoa New Zealand with town and city banners, in the style of a strategy game">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Aotearoa New Zealand as a strategy-game map">
+  <meta name="twitter:description" content="New Zealand's real economy drawn like a 4X strategy map, from public data.">
+  <meta name="twitter:image" content="https://12oman.github.io/nzciv/og-image.jpg">
+  <meta name="twitter:image:alt" content="Hex map of Aotearoa New Zealand with town and city banners, in the style of a strategy game">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand" title="Aotearoa New Zealand"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M8.5 21c0-5-3.5-6.5-3.5-11a7 7 0 0 1 14 0a5 5 0 0 1-10 0a3 3 0 0 1 6 0a1.4 1.4 0 0 1-2.8 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="brand-text">Aotearoa New Zealand</span></div>
+    <div id="yields" class="yields" aria-label="National yields"></div>
+    <div class="spacer"></div>
+    <div class="search" role="search">
+      <span class="search-ic" aria-hidden="true"></span>
+      <input id="search-input" type="search" placeholder="Search places" autocomplete="off" spellcheck="false"
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results" aria-label="Search towns, cities and regions (/ or Ctrl K)">
+      <kbd class="search-kbd" aria-hidden="true">/</kbd>
+    </div>
+    <div id="turn" class="turn"></div>
+    <div class="tb-buttons">
+      <button id="btn-share" class="btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Share this view" title="Share: copy a link or download an image"></button>
+      <button id="btn-help" class="btn btn-icon" aria-label="Keyboard and mouse help" title="Help (?)"></button>
+      <button id="btn-pedia" class="btn" aria-label="Open the Almanac" title="What every number means and where it comes from"></button>
+    </div>
+  </header>
+
+  <canvas id="map" role="img" aria-label="Hex map of Aotearoa New Zealand"></canvas>
+
+  <div id="tooltip" class="tooltip" hidden></div>
+  <aside id="city-panel" class="panel" hidden role="region" aria-label="Details"></aside>
+
+  <div id="lens-area">
+    <div id="lens-picker" class="panel lens-picker" hidden role="dialog" aria-label="Choose a lens"></div>
+    <div id="legend" class="panel legend" hidden role="group" aria-label="Lens legend"></div>
+    <div id="lens-dock" class="panel lens-dock" role="toolbar" aria-label="Map lenses">
+      <button id="btn-res" class="lens-btn res-toggle" aria-pressed="true" aria-label="Resources on tiles (R)" title="Show or hide resources on tiles (R)" hidden></button>
+      <div id="lens-quick" class="lens-quick"></div>
+      <button id="btn-lenses" class="lens-btn lens-more" aria-haspopup="dialog" aria-expanded="false" aria-controls="lens-picker"></button>
+    </div>
+  </div>
+
+  <div id="minimap-wrap" class="panel"><canvas id="minimap" aria-label="Minimap: click to jump" role="img"></canvas></div>
+  <button id="btn-minimap" class="panel minimap-toggle" aria-pressed="false" aria-controls="minimap-wrap" aria-label="Show the minimap"></button>
+
+  <div id="search-results" class="panel search-results" role="listbox" aria-label="Search results" hidden></div>
+  <div id="share-pop" class="panel share-pop" role="dialog" aria-label="Share" hidden></div>
+  <div id="yield-report" class="panel yield-report" role="dialog" aria-label="National report" tabindex="-1" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div id="announce" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <div id="pedia" class="modal" hidden>
+    <div class="modal-card panel" role="dialog" aria-modal="true" aria-label="Almanac">
+      <button class="close icon-btn" data-close aria-label="Close the Almanac">✕</button>
+      <nav id="pedia-nav" aria-label="Almanac pages"></nav>
+      <article id="pedia-body"></article>
+    </div>
+  </div>
+
+  <div id="help" class="modal" hidden>
+    <div class="help-card panel" role="dialog" aria-modal="true" aria-labelledby="help-title"></div>
+  </div>
+
+  <div id="loading">Surveying the land…</div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
