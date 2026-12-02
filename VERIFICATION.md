@@ -317,7 +317,7 @@ Both are known limitations at R 5 km (D10).
 | Generic English, code identifiers or NZ terms (the app `state` object; NZ state highway; NEMA "state of local emergency"; Bowen State Building; KiwiRail metro status; 12 nautical miles; "the Americas") | 513 | yes |
 | Port-history docs and negative tests (PORT_PLAN 98, DATA_CONTRACTS about 45, DECISIONS 6, tests 16) | 173 | yes (D10 allow-list) |
 | Dev comments recording usaciv lineage | 51 | yes (D10 allow-list) |
-| Compatibility code (world.js v2 `states`/`fips`; main.js `RETIRED_DATA`) | 9 | yes (D10 allow-list) |
+| Compatibility code (world.js v2 `states`/`fips`; main.js `RETIRED_DATA`) | 9 | removed after M7 (0 now) |
 | **Total** | **797** | |
 
 **Results:**
@@ -331,7 +331,7 @@ Both are known limitations at R 5 km (D10).
 - D10 now defines the allow-list behind "zero hits outside credits".
 
 **Re-grep for this file (post-fix):**
-- `web/data`, `web/index.html` and `web/js` give only the allow-listed compatibility hits (`counties` ×2 in main.js; `fips`/`FIPS` ×3 in world.js).
+- `web/data`, `web/index.html` and `web/js` give 0 geographic hits. The compatibility code (`counties` in main.js, `fips` in world.js) was deleted after M7.
 - `m-marines` and `m-guard` give 0 hits.
 
 ## 9. Honesty rules
@@ -379,12 +379,11 @@ There are **0 WARN** and **0 FAIL** lines, here and in every verification run. T
 6. Relief under-reads in 2 of 30 sampled hexes because of the documented stride-4 sampling. Only the rule text was changed.
 7. Online rebuilds differ from the committed files in `sources.json` provenance (timestamps, re-served checksums, archive or direct URL). Byte-identity holds for `--offline` from the same cache.
 8. Four sources depend on Internet Archive copies or a mirror when publishers bot-wall or fail (D5.5). A removed snapshot would need a manual seed (NEEDS.md).
-9. US compatibility paths (v2 `states`/`fips` in world.js, and `RETIRED_DATA`) still ship. They are allow-listed and are not user-visible.
 
 **A second verification run should:**
-1. Commit the M7 fixes, including `web/og-image.jpg` and the deletion of `og-image.png`. Then re-run the package and confirm that the untracked-file warning is gone.
+1. (Done after M7: the fixes are committed, the package builds with no untracked-file warning, and a fresh clone of the final commit served under `/nzciv/` with external hosts blocked gave 0 external requests, 0 console errors and 0 HTTP errors across home, lenses, City View, a region, two advisors and `dev/art.html`.)
 2. Repeat the fresh-clone online `pipeline all` at the new commit. Confirm that the only differences from the committed files are in `sources.json` provenance; wonders, defence and trade should now be identical.
-3. Repeat the subpath serve test from a fresh clone of the new commit, now that og-image and the trailer changed.
+3. (Done; see item 1.)
 4. Re-run the baseline sweep with `--extra-query Taupo --extra-query Taupō` (57 shots), so the counts compare directly with the pre-fix run.
 5. Re-run the 30-hex check with a new seed, and include cell 25915 and its neighbours.
 6. Re-run the US-term scan against the committed tree, apply the D10 allow-list mechanically, and report a single "outside allow-list" count, which should be 0.
