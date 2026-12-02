@@ -422,6 +422,10 @@ async function renderBanners() {
     return;
   }
   const big = cities.filter((c) => c.population >= 1e5 && c.cell != null);
+  if (!big.length) {
+    sec.insertAdjacentHTML("beforeend", `<p class="err">No cities of 100,000+ in this data build yet (cities.json is empty until M3).</p>`);
+    return;
+  }
   const byLen = [...big].sort((a, b) => a.name.length - b.name.length);
   const pick = [
     { c: byLen[0], note: "short name" },
@@ -444,7 +448,7 @@ async function renderBanners() {
     const w = {
       grid: { R: Rpx, cx: (i) => pos[i][0], cy: (i) => pos[i][1] },
       raw: { owner: pick.map((_, k) => k % STATE_PALETTE.length) },
-      stateColor: STATE_PALETTE, dim: null,
+      regionColor: STATE_PALETTE, dim: null,
     };
     const cam = { scale: 1, w: cssW, h: cssH, toScreen: (x, y) => [x, y] };
     const selected = list.find((c, k) => pick[k].selected) || null;

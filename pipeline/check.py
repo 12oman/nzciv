@@ -1,4 +1,4 @@
-"""Validate web/data/*.json against docs/DATA_CONTRACTS.md (v2) and report data quality.
+"""Validate web/data/*.json against docs/DATA_CONTRACTS.md (v3; world.json ported, the rest still v2) and report data quality.
 
     uv run python -m pipeline check
 
@@ -34,10 +34,13 @@ from .core.paths import INTERIM, WEB_DATA
 # land-share formula, so this mainly catches dropped or double-counted people.
 CONSERVATION_TOLERANCE = 0.005
 LENS_NULL_WARN = 0.05  # share of US cells with a null lens value
-CONUS_EXCLUDE = {"02", "15", "60", "66", "69", "72", "78"}  # AK, HI, territories
+CONUS_EXCLUDE = {"02", "15", "60", "66", "69", "72", "78"}  # AK, HI, territories (v2 quality checks; goes in M3/M4)
 
-REQUIRED = ["world.json", "cities.json", "states.json", "nation.json", "lenses.json", "sources.json"]
-OPTIONAL = ["resources.json", "counties.json"]
+# During the port only world.json is required (M2). The other files become required again as their milestones land
+# (PORT_PLAN §1.2: cities/nation/regions M3, lenses/tas M4); until then a missing one is a NOTE, so check runs on a
+# web/data that holds only the NZ world.
+REQUIRED = ["world.json"]
+OPTIONAL = ["cities.json", "states.json", "nation.json", "lenses.json", "sources.json", "resources.json", "counties.json"]
 
 WATER_IDS = range(0, 4)
 RELIEF_IDS = range(0, 4)
@@ -45,7 +48,15 @@ COVER_KEYS = [
     "none", "forest_deciduous", "forest_evergreen", "forest_mixed", "scrub", "grassland",
     "pasture", "cropland", "wetland", "urban", "barren", "ice",
 ]
-PCT_KEYS = ["forest", "crop", "pasture", "grass", "shrub", "wetland", "developed"]
+PCT_KEYS = ["forest", "crop", "pasture", "grass", "shrub", "wetland", "developed", "indigenous"]
+PCT_SUBSETS = {"indigenous": "forest"}  # a subset share (not added into the 100%) and its parent
+PROJECTION_KEYS = ["kind", "lat1", "lat2", "lat0", "lon0", "R", "min_x", "max_y", "margin", "insets"]
+REGION_CODE = re.compile(r"^\d{2}$")
+REGION_ABBR = re.compile(r"^[A-Z]{3}$")
+TA_CODE = re.compile(r"^(?!999)\d{3}$")
+CHATHAMS_CODE = "99"
+INSET_REGION = {"chathams": "CIT"}  # inset id → the region abbr it holds
+INSET_BUFFER_HEXES = 3
 YIELD_KEYS = ["food", "production", "gold", "science", "culture"]
 LENS_FORMATS = {"int", "usd", "pct", "float", "minutes", "years", "category"}
 LENS_SCALES = {"log", "linear"}
@@ -146,14 +157,105 @@ def check_cells(r: Report, name: str, arr, n: int, lo=None, hi=None, *, kind="in
 # ---------------------------------------------------------------- validators
 
 
+def _projection(r: Report, w: dict):
+    """Validate world.json `projection` (required in v3) and return a MapProjection, or None."""
+    p = w.get("projection")
+    if p is None:
+        r.fail("world.json projection: missing (required in v3; the browser has no built-in copy)")
+        return None
+    if not need_keys(r, "world.json projection", p, PROJECTION_KEYS):
+        return None
+    if p["kind"] != "albers" or not all(is_num(p[k]) for k in PROJECTION_KEYS if k not in ("kind", "insets")):
+        r.fail(f"world.json projection: kind must be 'albers' and the parameters numbers, got {_sample(p.items(), 10)}")
+        return None
+    insets = p["insets"]
+    if not isinstance(insets, list):
+        r.fail("world.json projection.insets: must be a list")
+        return None
+    fixed = []
+    for ins in insets:
+        what = f"world.json projection.insets[{ins.get('id') if isinstance(ins, dict) else '?'}]"
+        if not need_keys(r, what, ins, ["id", "dx", "dy", "frame", "geo"]):
+            return None
+        geo, frame = ins["geo"], ins["frame"]
+        if not (isinstance(frame, list) and len(frame) == 4 and all(is_num(v) for v in frame) and frame[0] < frame[2] and frame[1] < frame[3]):
+            r.fail(f"{what}: frame must be [x0, y0, x1, y1] with x0 < x1, y0 < y1, got {frame!r}")
+            return None
+        if not (isinstance(geo, list) and len(geo) == 4 and all(is_num(v) for v in geo) and geo[1] < geo[3]):
+            r.fail(f"{what}: geo must be [lon_min, lat_min, lon_max, lat_max], got {geo!r}")
+            return None
+        fixed.append({**ins, "lon_min": geo[0], "lat_min": geo[1], "lon_max": geo[2], "lat_max": geo[3]})
+    try:
+        from .core.geo import MapProjection
+
+        proj = MapProjection(**{**p, "insets": fixed})
+    except Exception as exc:  # a bad dict must not take the report down
+        r.fail(f"world.json projection: MapProjection rejects it ({type(exc).__name__}: {exc})")
+        return None
+    W, H = w.get("width"), w.get("height")
+    probes = [((f[0] + f[2]) / 2, (f[1] + f[3]) / 2) for f in (i["frame"] for i in fixed)]
+    if is_num(W) and is_num(H):
+        probes.append(next(((x, y) for x, y in ((W / 2, H / 2), (W / 3, H / 3), (W / 4, H / 2)) if proj.inset_for_xy(x, y) is None), (W / 2, H / 2)))
+    worst = 0.0
+    for x, y in probes:
+        x2, y2 = proj(*proj.inverse(x, y))
+        worst = max(worst, math.hypot(x2 - x, y2 - y))
+    if worst > 0.001:
+        r.fail(f"world.json projection: map → lon/lat → map round trip is off by {worst * 1000:.1f} m (> 1 m)")
+        return None
+    r.ok(f"world.json projection: albers ({p['lat1']}, {p['lat2']}, {p['lat0']}, {p['lon0']}), {len(fixed)} inset(s), "
+         f"round trip within 1 m inside and outside the insets")
+    return proj
+
+
+def _check_insets(r: Report, w: dict, proj, grid, owner, water, regions) -> None:
+    """Inset rules (DATA_CONTRACTS "Chatham Islands inset"): the inset's land (and only it) lies inside the frame, and
+    INSET_BUFFER_HEXES hexes of open ocean separate the frame from any other land or coast."""
+    from .core.hexgrid import HexGrid
+
+    g = HexGrid(**grid)
+    w_hex = math.sqrt(3) * g.radius
+    centres = [g.center(*g.col_row(i)) for i in range(g.size)]
+    for ins in proj.insets:
+        fails_before = r.count("FAIL")
+        x0, y0, x1, y1 = ins["frame"]
+        inside = [x0 <= x <= x1 and y0 <= y <= y1 for x, y in centres]
+        if not (0 <= x0 and x1 <= (w.get("width") or math.inf) and 0 <= y0 and y1 <= (w.get("height") or math.inf)):
+            r.fail(f"inset {ins['id']}: frame {ins['frame']} is not inside the map")
+        held = {owner[i] for i in range(g.size) if inside[i] and owner[i] >= 0}
+        cit = [k for k, reg in enumerate(regions) if reg.get("abbr") == INSET_REGION.get(ins["id"])]
+        expect = set(cit) if cit else held
+        if held - expect or len(held) > 1:
+            r.fail(f"inset {ins['id']}: land cells inside the frame belong to {sorted(held)}, expected only {sorted(expect)}")
+        outside = [i for i in range(g.size) if not inside[i] and owner[i] in expect]
+        if outside:
+            r.fail(f"inset {ins['id']}: {len(outside)} cells of the inset's region lie outside its frame (cells {_sample(outside)})")
+        if not held:
+            r.fail(f"inset {ins['id']}: no land cell inside the frame")
+        if water is not None:
+            reach = INSET_BUFFER_HEXES * w_hex
+            near = [i for i, (x, y) in enumerate(centres) if not inside[i]
+                    and math.hypot(max(x0 - x, 0, x - x1), max(y0 - y, 0, y - y1)) <= reach and water[i] != 1]
+            if near:
+                r.fail(f"inset {ins['id']}: {len(near)} land/coast/lake cells within {INSET_BUFFER_HEXES} hexes of the frame "
+                       f"(need open ocean; cells {_sample(near)})")
+        if r.count("FAIL") == fails_before:
+            r.ok(f"inset {ins['id']}: {sum(1 for i in range(g.size) if inside[i] and owner[i] >= 0)} land cells, all inside the "
+                 f"frame and all {', '.join(regions[k].get('abbr', '?') for k in sorted(held))}; ≥ {INSET_BUFFER_HEXES} hexes of "
+                 f"open ocean around it")
+
+
 def check_world(r: Report, w) -> dict | None:
-    """Validate world.json. Returns a small context (n, owner, states, …) for the other checks, or None."""
+    """Validate world.json (v3). Returns a small context (n, owner, regions, tas, …) for the other checks, or None.
+
+    The context also carries "states" and "counties" in the v2 shape (fips/geoid = code) for the sections not yet
+    ported to v3 (cities, states, lenses, resources, counties: PORT_PLAN M3–M5)."""
     if not isinstance(w, dict):
         r.fail("world.json: not an object")
         return None
     fails_before = r.count("FAIL")
-    if w.get("version") != 2:
-        r.fail(f"world.json: version is {w.get('version')!r}, expected 2 (still v1?)")
+    if w.get("version") != 3:
+        r.fail(f"world.json: version is {w.get('version')!r}, expected 3 (still the v2 US world?)")
     if not need_keys(r, "world.json grid", w.get("grid"), ["radius", "cols", "rows"]):
         return None
     g = w["grid"]
@@ -161,21 +263,35 @@ def check_world(r: Report, w) -> dict | None:
         r.fail(f"world.json grid: bad values {g}")
         return None
     n = g["cols"] * g["rows"]
-    need_keys(r, "world.json", w, ["width", "height", "margin", "owner", "county", "elev", "water", "relief", "cover", "pct", "tables", "states", "counties", "rivers"])
+    need_keys(r, "world.json", w, ["width", "height", "margin", "projection", "owner", "ta", "elev", "water", "relief",
+                                   "cover", "pct", "tables", "regions", "tas", "rivers"])
     for k in ("width", "height", "margin"):
         if k in w and not is_num(w[k]):
             r.fail(f"world.json {k}: not a number ({w[k]!r})")
 
-    states, counties = w.get("states") or [], w.get("counties") or []
-    if not all(isinstance(s, dict) and {"fips", "abbr", "name"} <= s.keys() for s in states):
-        r.fail("world.json states: every entry needs fips, abbr, name")
-    if not all(isinstance(c, dict) and {"geoid", "name"} <= c.keys() for c in counties):
-        r.fail("world.json counties: every entry needs geoid, name")
+    regions, tas = w.get("regions") or [], w.get("tas") or []
+    bad = [x for x in regions if not isinstance(x, dict) or not {"code", "abbr", "name", "full", "ranked"} <= x.keys()
+           or not REGION_CODE.match(str(x["code"])) or not REGION_ABBR.match(str(x["abbr"]))
+           or not isinstance(x["ranked"], bool) or not isinstance(x["name"], str) or not x["name"]]
+    if bad:
+        r.fail(f"world.json regions: {len(bad)} entries need code (2 digits), abbr (3 capitals), name, full, ranked (bool): {_sample(bad, 2)}")
+    for key in ("code", "abbr"):
+        dup = [v for v, k in Counter(x.get(key) for x in regions if isinstance(x, dict)).items() if k > 1]
+        if dup:
+            r.fail(f"world.json regions: duplicate {key} {dup}")
+    chat = [k for k, x in enumerate(regions) if isinstance(x, dict) and x.get("code") == CHATHAMS_CODE]
+    if chat and (chat[0] != len(regions) - 1 or regions[chat[0]].get("ranked") is not False or regions[chat[0]].get("abbr") != "CIT"):
+        r.fail("world.json regions: the Chatham Islands entry (99, CIT) must be last and ranked: false")
+    unranked = [x.get("abbr") for x in regions if isinstance(x, dict) and x.get("ranked") is False and x.get("code") != CHATHAMS_CODE]
+    if unranked:
+        r.fail(f"world.json regions: only the Chatham Islands may be unranked, got {unranked}")
+    if not all(isinstance(t, dict) and {"code", "name"} <= t.keys() and TA_CODE.match(str(t["code"])) for t in tas):
+        r.fail("world.json tas: every entry needs code (3 digits, not 999) and name")
 
     ok = True
     owner = w.get("owner")
-    ok &= check_cells(r, "world.json owner", owner, n, -2, len(states) - 1)
-    ok &= check_cells(r, "world.json county", w.get("county"), n, -1, len(counties) - 1)
+    ok &= check_cells(r, "world.json owner", owner, n, -2, len(regions) - 1)
+    ok &= check_cells(r, "world.json ta", w.get("ta"), n, -1, len(tas) - 1)
     ok &= check_cells(r, "world.json elev", w.get("elev"), n)
     if "elev_max" in w:
         ok &= check_cells(r, "world.json elev_max", w["elev_max"], n, 0, 9000)
@@ -187,8 +303,43 @@ def check_world(r: Report, w) -> dict | None:
     if "cover" in w:
         ok &= check_cells(r, "world.json cover", w["cover"], n, 0, len(COVER_KEYS) - 1)
     owner_ok = isinstance(owner, list) and len(owner) == n and all(is_int(v) for v in owner)
+    water_ok = isinstance(water, list) and len(water) == n and all(is_int(v) for v in water)
 
-    if owner_ok and isinstance(water, list) and len(water) == n:
+    if owner_ok:
+        foreign = [i for i, o in enumerate(owner) if o == -2]
+        if foreign:
+            r.fail(f"world.json owner: {len(foreign)} cells are -2 (foreign land); nzciv has none (cells {_sample(foreign)})")
+        counts = Counter(o for o in owner if o >= 0)
+        empty = [x.get("abbr") for k, x in enumerate(regions) if isinstance(x, dict) and not counts[k]]
+        if empty:
+            r.fail(f"world.json regions without a hex: {empty}")
+        elif regions and not foreign:
+            k_min = min(range(len(regions)), key=lambda k: counts[k])
+            r.ok(f"world.json owner: {sum(counts.values())} land cells, no -2; every region has a hex "
+                 f"(fewest: {regions[k_min].get('abbr')} {counts[k_min]})")
+        ta = w.get("ta")
+        if isinstance(ta, list) and len(ta) == n:
+            stray = [i for i in range(n) if owner[i] < 0 and is_int(ta[i]) and ta[i] >= 0]
+            if stray:
+                r.fail(f"world.json ta: {len(stray)} water cells have a TA (cells {_sample(stray)})")
+            no_ta = sum(1 for i in range(n) if owner[i] >= 0 and ta[i] == -1)
+            if no_ta:
+                r.note(f"world.json ta: {no_ta} land cells have no TA (-1)")
+            # Owner is a 7-sample majority and TA a centre rule, so a cell's TA can sit in another region. Count the
+            # cells whose owner differs from their TA's most common owner, so a regression shows.
+            by_ta: dict = {}
+            for o, t in zip(owner, ta):
+                if o >= 0 and is_int(t) and t >= 0:
+                    by_ta.setdefault(t, Counter())[o] += 1
+            off = sum(sum(c.values()) - c.most_common(1)[0][1] for c in by_ta.values())
+            r.note(f"world.json ta: {off} land cells lie outside their TA's main region (owner ≠ the TA's most common owner)")
+            ta_list = w.get("tas")
+            if isinstance(ta_list, list):
+                missing = [x.get("code") for k, x in enumerate(ta_list) if isinstance(x, dict) and k not in by_ta]
+                if missing:
+                    r.note(f"world.json ta: TAs with no land cell: {missing}")
+
+    if owner_ok and water_ok:
         wet_land = sum(1 for o, wt in zip(owner, water) if o != -1 and wt != 0)
         dry_water = sum(1 for o, wt in zip(owner, water) if o == -1 and wt == 0)
         if wet_land or dry_water:
@@ -208,13 +359,17 @@ def check_world(r: Report, w) -> dict | None:
         if need_keys(r, "world.json pct", pct, PCT_KEYS):
             for k in PCT_KEYS:
                 ok &= check_cells(r, f"world.json pct.{k}", pct[k], n, 0, 100)
-            if owner_ok and all(isinstance(pct[k], list) and len(pct[k]) == n for k in PCT_KEYS):
-                over = [i for i in range(n) if sum(pct[k][i] or 0 for k in PCT_KEYS if is_num(pct[k][i])) > 100 + len(PCT_KEYS)]
+            if owner_ok and all(isinstance(pct[k], list) and len(pct[k]) == n and all(is_num(v) for v in pct[k]) for k in PCT_KEYS):
+                additive = [k for k in PCT_KEYS if k not in PCT_SUBSETS]
+                over = [i for i in range(n) if sum(pct[k][i] for k in additive) > 100 + len(additive)]
                 outside = [i for i in range(n) if owner[i] < 0 and any(pct[k][i] for k in PCT_KEYS)]
+                subset = [i for i in range(n) for k, sup in PCT_SUBSETS.items() if pct[k][i] > pct[sup][i] + 1]
                 if over:
                     r.fail(f"world.json pct: {len(over)} cells sum above 100% (cells {_sample(over)})")
                 if outside:
-                    r.fail(f"world.json pct: {len(outside)} non-US cells have non-zero land-cover shares (must be 0)")
+                    r.fail(f"world.json pct: {len(outside)} non-land cells have non-zero land-cover shares (must be 0)")
+                if subset:
+                    r.fail(f"world.json pct: {len(subset)} cells have a subset share above its parent ({PCT_SUBSETS}; cells {_sample(subset)})")
 
     tables = w.get("tables")
     if "tables" in w and need_keys(r, "world.json tables", tables, ["water", "relief", "cover"]):
@@ -223,9 +378,10 @@ def check_world(r: Report, w) -> dict | None:
             if got != list(ids) or not all("name" in e for e in tables[t]):
                 r.fail(f"world.json tables.{t}: expected ids {list(ids)} with names, got {got}")
         bad = [e for e in tables["cover"] if not isinstance(e, dict) or not is_int(e.get("id")) or not 0 <= e["id"] < len(COVER_KEYS)
-               or e.get("key") != COVER_KEYS[e["id"]] or "name" not in e or (e["id"] and not COLOR.match(str(e.get("color", ""))))]
+               or e.get("key") != COVER_KEYS[e["id"]] or "name" not in e or (e["id"] and not COLOR.match(str(e.get("color", ""))))
+               or (e["id"] and not (isinstance(e.get("lcdb"), list) and all(is_int(c) for c in e["lcdb"])))]
         if bad:
-            r.fail(f"world.json tables.cover: {len(bad)} entries don't match the fixed cover ids/keys or lack name/color: {_sample(bad, 2)}")
+            r.fail(f"world.json tables.cover: {len(bad)} entries don't match the fixed cover ids/keys or lack name/color/lcdb: {_sample(bad, 2)}")
 
     rivers = w.get("rivers") or []
     bad = [i for i, rv in enumerate(rivers) if not isinstance(rv, dict) or not {"name", "rank", "pts"} <= rv.keys()
@@ -233,10 +389,19 @@ def check_world(r: Report, w) -> dict | None:
     if bad:
         r.fail(f"world.json rivers: {len(bad)} malformed (need name, int rank, pts=[x0,y0,x1,y1,…])")
 
+    proj = _projection(r, w)
+    if proj is not None and owner_ok and all(-2 <= o < len(regions) for o in owner) and all(isinstance(x, dict) for x in regions):
+        _check_insets(r, w, proj, g, owner, water if water_ok else None, regions)
+
     if ok and r.count("FAIL") == fails_before:
-        r.ok(f"world.json: {g['cols']}×{g['rows']} grid, {len(states)} states, {len(counties)} counties, {len(rivers)} rivers")
+        land = sum(1 for o in owner if o >= 0) if owner_ok else "?"
+        r.ok(f"world.json: {g['cols']}×{g['rows']} grid (R {g['radius']:g} km), {land} land cells, {len(regions)} regions, "
+             f"{len(tas)} TAs, {len(rivers)} rivers")
+    states = [{"fips": x.get("code"), "abbr": x.get("abbr"), "name": x.get("name")} for x in regions if isinstance(x, dict)]
+    counties = [{"geoid": t.get("code"), "name": t.get("name")} for t in tas if isinstance(t, dict)]
     return {
-        "n": n, "grid": g, "owner": owner if owner_ok else None, "states": states, "counties": counties,
+        "n": n, "grid": g, "owner": owner if owner_ok else None, "regions": regions, "tas": tas,
+        "states": states, "counties": counties,
         "width": w.get("width"), "height": w.get("height"), "rivers": rivers,
     }
 
@@ -411,7 +576,7 @@ def check_states(r: Report, states, ctx: dict | None, yield_keys=YIELD_KEYS) -> 
         land = s.get("land", "missing")
         if land is not None and not (isinstance(land, dict) and set(land) == set(PCT_KEYS)
                                      and all(is_num(v) and 0 <= v <= 1 for v in land.values())
-                                     and sum(land.values()) <= 1 + 0.01 * len(PCT_KEYS)):
+                                     and sum(v for k, v in land.items() if k not in PCT_SUBSETS) <= 1 + 0.01 * len(PCT_KEYS)):
             r.fail(f"{what}: land must be null or {{{', '.join(PCT_KEYS)}}} 0..1 fractions, got {land!r}"[:240])
         _check_energy(r, what, s.get("energy", "missing"))
         if r.count("FAIL") - fails_before > 20:
@@ -676,10 +841,12 @@ def check_counties(r: Report, doc, ctx: dict | None, city_ids: set | None) -> No
             errs["cbsa not a cities.json id"] += 1
     if errs:
         r.fail(f"counties.json: {dict(errs)}")
-    if ctx and ctx["counties"]:
-        want = [c.get("geoid") for c in ctx["counties"] if isinstance(c, dict)]
+    want = [c.get("geoid") for c in ctx["counties"] if isinstance(c, dict)] if ctx and ctx["counties"] else None
+    if want and all(isinstance(g, str) and re.fullmatch(r"\d{5}", g) for g in want):
         if [row[cols.index("geoid")] for row in rows] != want:
             r.fail("counties.json: rows must be world.json counties, in the same order")
+    elif want:
+        r.note("counties.json (v2) not compared with world.json tas (v3); tas.json replaces it in M4")
     if r.count("FAIL") == fails_before:
         r.ok(f"counties.json: {len(rows)} counties × {len(cols)} columns ({doc['vintage']})")
 
@@ -834,7 +1001,8 @@ def quality_counties(r: Report, ctx: dict, world_interim: dict | None, county_po
     (at least most of) them are placed.
     """
     if not world_interim or "county_samples" not in world_interim:
-        r.note("county coverage: _world interim missing")
+        r.note("county coverage: no US county samples in the _world interim (v2 check; the NZ TA/unit coverage check "
+               "replaces it in M4)" if world_interim else "county coverage: _world interim missing")
         return
     geoids = world_interim.get("counties") or [c.get("geoid") for c in ctx["counties"]]
     hit = {k for s in world_interim["county_samples"] for k in s if k >= 0}
@@ -881,6 +1049,22 @@ def quality_counties(r: Report, ctx: dict, world_interim: dict | None, county_po
             + ("the density ratio is consistent with them being snapped onto land" if placed else "unless a builder snaps them they are dropped"))
     else:
         r.ok("county coverage: every unsampled county's centre is on a US land cell")
+
+
+def quality_world_samples(r: Report, ctx: dict, world_interim: dict | None) -> None:
+    """NZ _world sample coverage: every TA should be hit by a land-hex sample; the share of lens units (SA3) and SA2s
+    hit is reported for gate D6 (small urban units are often missed and must be placed by their centre)."""
+    if not world_interim or "ta_samples" not in world_interim:
+        return
+    tas = world_interim.get("tas") or []
+    hit = {k for smp in world_interim["ta_samples"] for k in smp if is_int(k) and k >= 0}
+    miss = [tas[k] for k in range(len(tas)) if k not in hit]
+    (r.warn if miss else r.ok)(f"TA coverage: {len(hit)} of {len(tas)} TAs hit by a land-hex sample"
+                               + (f"; missed: {_sample(miss)}" if miss else ""))
+    for key, codes, what in (("unit_samples", "units", world_interim.get("unit", "lens unit")), ("sa2_samples", "sa2s", "sa2")):
+        if key in world_interim and codes in world_interim:
+            n_hit = len({k for smp in world_interim[key] for k in smp if is_int(k) and k >= 0})
+            r.note(f"{what} coverage: {n_hit} of {len(world_interim[codes])} hit by a land-hex sample (gate D6 input)")
 
 
 def quality_lens_nulls(r: Report, ctx: dict, lenses: dict) -> None:
@@ -964,7 +1148,7 @@ def run(web_dir: Path = WEB_DATA, interim_dir: Path = INTERIM, quiet: bool = Fal
     instead; [] to skip part 3.
     """
     r = Report(quiet)
-    r.section("contracts (docs/DATA_CONTRACTS.md v2)")
+    r.section("contracts (docs/DATA_CONTRACTS.md v3)")
     docs = {name: _load(r, web_dir, name, True) for name in REQUIRED}
     docs.update({name: _load(r, web_dir, name, False) for name in OPTIONAL})
     ctx = check_world(r, docs["world.json"]) if docs["world.json"] is not None else None
@@ -994,7 +1178,9 @@ def run(web_dir: Path = WEB_DATA, interim_dir: Path = INTERIM, quiet: bool = Fal
     world_interim = wi.get("data") if wi else None
     acs5 = _interim(interim_dir, "acs_5yr")
     gaz = _interim(interim_dir, "census_gazetteer")
-    geoids = [c.get("geoid") for c in ctx["counties"] if isinstance(c, dict)]
+    # v2 county quality checks (density conservation against the ACS) run only where the _world interim still lists
+    # US counties; the NZ census conservation check replaces them in M4.
+    geoids = (world_interim or {}).get("counties") or [c.get("geoid") for c in ctx["counties"] if isinstance(c, dict)]
     geoids = [g for g in geoids if isinstance(g, str) and g[:2] not in CONUS_EXCLUDE]
     county_pop = county_population(acs5, geoids) if acs5 else {}
     samples = world_interim.get("county_samples") if world_interim else None
@@ -1014,6 +1200,7 @@ def run(web_dir: Path = WEB_DATA, interim_dir: Path = INTERIM, quiet: bool = Fal
         quality_growth(r, f"states ({len(states) - 1} + DC)" if any(s.get("abbr") == "DC" for s in states)
                        else "states", states)
     quality_rivers(r, ctx)
+    quality_world_samples(r, ctx, world_interim)
     run_builder_checks(r, web_dir, builder_checks_)
     return r
 

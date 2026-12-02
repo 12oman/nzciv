@@ -1,6 +1,6 @@
 // Draws the hex world. Two layers:
 //  * drawStatic(): everything that only depends on the view, the lens and toggles (ocean, tiles, biome and
-//    relief glyphs, rivers, borders, city tiles, resources, edge fog, state names). main.js renders it into an
+//    relief glyphs, rivers, borders, inset frames, city tiles, resources, edge fog, region names). main.js renders it into an
 //    offscreen cache and blits it.
 //  * drawOverlay(): hover and selection, drawn every frame on top.
 // `vp` is the static layer's viewport: {x0, y0, x1, y1} in km, `s` = css px per km, `dpr` = device pixel ratio.
@@ -8,10 +8,10 @@
 //
 // The tile ART lives in render/art/: terrain.js (cover + relief glyphs), city.js (city tiles, capital landmark)
 // and water.js (ocean texture, foam, lakes, rivers). This file orders the layers and draws the map furniture
-// (borders, resources, state names, fog, selection). web/dev/art.html shows every art piece side by side.
+// (borders, resources, region names, fog, selection). web/dev/art.html shows every art piece side by side.
 import { css, smoothstep } from "../color.js";
 import { OCEAN_DEEP_CSS } from "../terrain.js";
-import { LABEL_FONT, LABEL_SPACING, stateIndex, stateOutline } from "../world.js";
+import { LABEL_FONT, LABEL_SPACING, regionIndex, regionOutline } from "../world.js";
 import { drawIcon, hasIcon } from "../icons.js";
 import { drawTerrainGlyphs, GLYPHS_MIN_RPX } from "./art/terrain.js";
 import { drawCityTile, cityTileVisible, cityIsDot, metroSpill } from "./art/city.js";
@@ -29,8 +29,8 @@ export { cityIsDot } from "./art/city.js";
  *   55  roads and railroads (above rivers and borders, below the city tiles)
  *   58  restricted ground / protected land hatching on hexes
  *   65  sites on hexes: ports, airports, forts, wonders, district plaques (above city tiles, under the fog)
- *   85  trade routes and other long lines over everything on the map (above resources, below state names)
- *   95  labels above the state names (rarely needed)
+ *   85  trade routes and other long lines over everything on the map (above resources, below region names)
+ *   95  labels above the region names (rarely needed)
  */
 export const Z = Object.freeze({
   WATER: 10, LAND: 20, GRID: 30, GLYPHS: 40, RIVERS_BORDERS: 50, CITIES: 60, FOG: 70, RESOURCES: 80, LABELS: 90,
@@ -81,7 +81,7 @@ function layerOpts(ctx, vp, w, opts, extra) {
  *   resourceFilter  {types?: Set<typeId>, minValue?: number} | null: only matching resources are drawn
  *   selectedCity    the selected city (passed to the city art as `selected`)
  *   edgeFog = true  sea mist beyond the world's edges
- *   labels = true   the big state names
+ *   labels = true   the big region names, inset frame labels
  *   hits            optional object; gets hits.resources = [{item, x, y, r}] (x, y in km, r in css px)
  *   timings         optional {section: ms} for profiling (registered layers time as "layer:<id>")
  *   layers          registered static layers ({id, z, draw(ctx, vp, w, o), visible?, minRpx?, maxRpx?}, see
@@ -197,6 +197,7 @@ export function drawStatic(ctx, vp, w, opts) {
   ctx.clip();
   drawRivers(ctx, w, { s, Rpx, lod, lens: !!opts.lens });
   drawBorders(ctx, w, s, Rpx, !!opts.lens);
+  drawInsetFrames(ctx, w, s);
   ctx.restore();
 
   // 6. City tiles.
@@ -210,7 +211,7 @@ export function drawStatic(ctx, vp, w, opts) {
   if (opts.edgeFog !== false) drawEdgeFog(ctx, vp, W, H);
   lap("fog");
 
-  // 8. Screen-space bits: resources, then the big state names.
+  // 8. Screen-space bits: resources, then the big region names and inset labels.
   upTo(Z.RESOURCES);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const placed = opts.showResources && w.resources ? drawResources(ctx, vp, w, r0, r1, c0, c1, Rpx, opts.resourceFilter) : [];
@@ -218,7 +219,10 @@ export function drawStatic(ctx, vp, w, opts) {
   lap("resources");
   upTo(Z.LABELS);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (opts.labels !== false) drawStateLabels(ctx, vp, w, Rpx);
+  if (opts.labels !== false) {
+    drawRegionLabels(ctx, vp, w, Rpx);
+    drawInsetLabels(ctx, vp, w);
+  }
   lap("labels");
   upTo(Infinity);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -236,7 +240,7 @@ function drawCityTiles(ctx, w, Rpx, s, lod, selectedCity, vp) {
       const x = grid.cx(cell), y = grid.cy(cell);
       if (x < vp.x0 - m || x > vp.x1 + m || y < vp.y0 - m || y > vp.y1 + m) continue;
     }
-    const stateColor = w.stateColor[w.raw.owner[cell]] || [200, 200, 200];
+    const stateColor = w.regionColor[w.raw.owner[cell]] || [200, 200, 200]; // city.js still calls it stateColor
     drawCityTile(ctx, city, grid.cx(cell), grid.cy(cell), R, { Rpx, s, lod, stateColor, seed: cell, selected: city === selectedCity });
   }
   // Big metros spill their mid-rise blocks into the most built-up neighbouring hexes, so a skyline reads as a
@@ -245,7 +249,7 @@ function drawCityTiles(ctx, w, Rpx, s, lod, selectedCity, vp) {
     if (cityIsDot(spill, Rpx) || !cityTileVisible(spill.of, Rpx) || cityIsDot(spill.of, Rpx)) continue;
     const x = grid.cx(cell), y = grid.cy(cell);
     if (vp && (x < vp.x0 - m || x > vp.x1 + m || y < vp.y0 - m || y > vp.y1 + m)) continue;
-    const stateColor = w.stateColor[w.raw.owner[cell]] || [200, 200, 200];
+    const stateColor = w.regionColor[w.raw.owner[cell]] || [200, 200, 200];
     drawCityTile(ctx, spill, x, y, R, { Rpx, s, lod, stateColor, seed: cell });
   }
 }
@@ -319,27 +323,122 @@ function drawEdgeFog(ctx, vp, W, H) {
 }
 
 
+const BAND_MIN_PX = 2, BAND_MAX_GROW = 4;
+// Zoomed far out (NZ's home view: hexes of about 3 px), the regions also get a light wash of their colour, fading out
+// by REGION_TINT_RPX[1] where the bands and the region names carry them.
+const REGION_TINT_ALPHA = 0.12, REGION_TINT_RPX = [4, 9];
+
+/** One Path2D of hexes per region (Map region → path), cached on w. */
+function regionPaths(w) {
+  if (!w._regionPaths) {
+    const { grid } = w, owner = w.raw.owner, paths = new Map();
+    for (let i = 0; i < grid.size; i++) {
+      const o = owner[i];
+      if (o < 0) continue;
+      let p = paths.get(o);
+      if (!p) paths.set(o, (p = new Path2D()));
+      const x = grid.cx(i), y = grid.cy(i);
+      p.moveTo(x + grid.corners[0][0], y + grid.corners[0][1]);
+      for (let k = 1; k < 6; k++) p.lineTo(x + grid.corners[k][0], y + grid.corners[k][1]);
+      p.closePath();
+    }
+    w._regionPaths = paths;
+  }
+  return w._regionPaths;
+}
+
 function drawBorders(ctx, w, s, Rpx, lens) {
-  // Inner colour band per state (Civ-style), then the edge lines.
+  const tint = lens ? 0 : REGION_TINT_ALPHA * (1 - smoothstep(REGION_TINT_RPX[0], REGION_TINT_RPX[1], Rpx));
+  if (tint > 0.01 && typeof Path2D !== "undefined") {
+    for (const [st, path] of regionPaths(w)) {
+      ctx.fillStyle = css(w.regionColor[st], tint);
+      ctx.fill(path);
+    }
+  }
+  // Inner colour band per region (Civ-style), then the edge lines. The band is 0.16 R deep (world.js); zoomed far
+  // out (small R in px, e.g. NZ's 5 km hexes at the home view) it is widened to about BAND_MIN_PX, up to
+  // BAND_MAX_GROW times, so the region colours still read.
+  const grow = Math.min(BAND_MAX_GROW, Math.max(1, BAND_MIN_PX / (0.16 * Rpx)));
   for (const [st, segs] of w.bands) {
     ctx.beginPath();
     for (let k = 0; k < segs.length; k += 8) {
+      const ix0 = segs[k] + (segs[k + 4] - segs[k]) * grow, iy0 = segs[k + 1] + (segs[k + 5] - segs[k + 1]) * grow;
+      const ix1 = segs[k + 2] + (segs[k + 6] - segs[k + 2]) * grow, iy1 = segs[k + 3] + (segs[k + 7] - segs[k + 3]) * grow;
       ctx.moveTo(segs[k], segs[k + 1]);
       ctx.lineTo(segs[k + 2], segs[k + 3]);
-      ctx.lineTo(segs[k + 6], segs[k + 7]);
-      ctx.lineTo(segs[k + 4], segs[k + 5]);
+      ctx.lineTo(ix1, iy1);
+      ctx.lineTo(ix0, iy0);
       ctx.closePath();
     }
-    ctx.fillStyle = css(w.stateColor[st], lens ? 0.45 : 0.62);
+    ctx.fillStyle = css(w.regionColor[st], lens ? 0.45 : 0.62);
     ctx.fill();
   }
   // The smoothed shore (render/art/water.js drawShore) draws the waterline; a stroke along the hex edges here would
   // bring the hex staircase back, so it is only drawn when hexes are too small for the shore pass's lobes.
   if (Rpx < 4) strokeSegs(ctx, w.coastLines, "rgba(240,226,180,.5)", 1.1 / s);
-  strokeSegs(ctx, w.stateLines, "rgba(15,10,5,.55)", Math.max(0.8, Math.min(2, Rpx * 0.08)) / s);
+  if (Rpx < 8) {
+    // Zoomed out a thin dark line is lost on forest and hill shading: a dark casing with a pale core reads on both.
+    const k = 1 - smoothstep(5, 8, Rpx);
+    strokeSegs(ctx, w.regionLines, `rgba(15,10,5,${(0.55 + 0.1 * k).toFixed(2)})`, (1.0 + 1.2 * k) / s);
+    if (k > 0.02) strokeSegs(ctx, w.regionLines, `rgba(255,240,200,${(0.6 * k).toFixed(2)})`, 0.8 / s);
+  } else strokeSegs(ctx, w.regionLines, "rgba(15,10,5,.55)", Math.max(0.8, Math.min(2, Rpx * 0.08)) / s);
   strokeSegs(ctx, w.nationLines, "rgba(255,232,160,.85)", Math.max(1.2, Math.min(3, Rpx * 0.12)) / s);
 }
 
+
+// --- inset frames (the Chatham Islands) -----------------------------------------------------------------------------
+
+// world.json projection.insets: places drawn away from their true position (same projection, moved by a fixed
+// offset). Each gets a frame line (world units, with the borders) and a small label (screen space, with the region
+// names): "Chatham Islands / Rēkohu", not to position. Nothing crosses a frame.
+const insetsOf = (w) => w.projection?.insets || [];
+
+function drawInsetFrames(ctx, w, s) {
+  for (const ins of insetsOf(w)) {
+    const [x0, y0, x1, y1] = ins.frame;
+    ctx.lineJoin = "miter";
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "rgba(10,16,26,.55)";
+    ctx.lineWidth = 3.2 / s;
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.strokeStyle = "rgba(240,226,180,.8)";
+    ctx.lineWidth = 1.3 / s;
+    ctx.setLineDash([6 / s, 4 / s]);
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.setLineDash([]);
+  }
+}
+
+/** Screen-space labels of the inset frames: above the frame's top edge, two lines split at " / ". The text hangs
+ *  toward the middle of the map from the frame's outer edge, so a frame near the map's edge keeps its label on
+ *  screen (the Chathams sit near the east edge). */
+function drawInsetLabels(ctx, vp, w) {
+  const { s } = vp;
+  for (const ins of insetsOf(w)) {
+    const text = ins.label || ins.id;
+    if (!text) continue;
+    const [x0, y0, x1] = ins.frame;
+    const east = (x0 + x1) / 2 > w.raw.width / 2;
+    const sx = ((east ? x1 : x0) - vp.x0) * s, sy = (y0 - vp.y0) * s;
+    if (sx < -300 || sy < -100 || sx > vp.cssW + 300 || sy > vp.cssH + 200) continue;
+    const px = Math.max(10, Math.min(15, (x1 - x0) * s * 0.11));
+    const lines = String(text).split(/\s+\/\s+/);
+    ctx.save();
+    ctx.font = `italic ${px.toFixed(1)}px ${LABEL_FONT}`;
+    ctx.textAlign = east ? "right" : "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = Math.max(2.5, px * 0.22);
+    ctx.strokeStyle = "rgba(10,16,26,.75)";
+    ctx.fillStyle = "rgba(255,246,222,.9)";
+    lines.forEach((ln, k) => {
+      const y = sy - 5 - (lines.length - 1 - k) * px * 1.15;
+      ctx.strokeText(ln, sx, y);
+      ctx.fillText(ln, sx, y);
+    });
+    ctx.restore();
+  }
+}
 
 export function hexPath(ctx, grid, i, f = 1) {
   const x = grid.cx(i), y = grid.cy(i);
@@ -352,9 +451,9 @@ export function hexPath(ctx, grid, i, f = 1) {
 
 // --- resources (screen space) --------------------------------------------------------------------------------------
 
-export const RESOURCE_MIN_RPX = 11; // below this only each state's headline sites show (overview mode)
+export const RESOURCE_MIN_RPX = 11; // below this only each region's headline sites show (overview mode)
 const RESOURCE_OVERVIEW_MIN_RPX = 2.5; // nothing at all below this
-const RESOURCE_OVERVIEW_PER_STATE = 2;
+const RESOURCE_OVERVIEW_PER_REGION = 2;
 // Slots inside a hex (in R units) for 1, 2 and 3 icons; city cells push them off the skyline.
 const RES_SLOTS = {
   free: [[[0, 0.08]], [[-0.36, 0.12], [0.36, 0.12]], [[-0.4, 0.22], [0.4, 0.22], [0, -0.34]]],
@@ -368,15 +467,15 @@ export function resourceIconSize(Rpx, norm = 0) {
   return base + 5 * smoothstep(0.45, 1, norm);
 }
 
-// Zoomed out: each state's few headline sites, so the resource layer still says something at the national view.
-// Per state: the biggest site of each type (relative to the largest site of that type nationally), then up to
-// RESOURCE_OVERVIEW_PER_STATE of distinct types, with types already picked often elsewhere discounted so the
+// Zoomed out: each region's few headline sites, so the resource layer still says something at the national view.
+// Per region: the biggest site of each type (relative to the largest site of that type nationally), then up to
+// RESOURCE_OVERVIEW_PER_REGION of distinct types, with types already picked often elsewhere discounted so the
 // overview isn't a wall of coal plants. Cached on the prepared resources as Map<cell, item>.
 function overviewItems(w, filter = null, sig = "") {
   const res = w.resources;
   if (res.overview && res.overviewSig === sig) return res.overview;
   const owner = w.raw.owner;
-  const cand = new Map(); // state -> Map<type, item>
+  const cand = new Map(); // region -> Map<type, item>
   for (const [i, list] of res.byCell) {
     const st = owner[i];
     if (st == null || st < 0) continue;
@@ -390,9 +489,9 @@ function overviewItems(w, filter = null, sig = "") {
   }
   const used = new Map();
   const out = new Map();
-  const states = [...cand.keys()].sort((a, b) => a - b);
-  for (let round = 0; round < RESOURCE_OVERVIEW_PER_STATE; round++) {
-    for (const st of states) {
+  const regionIds = [...cand.keys()].sort((a, b) => a - b);
+  for (let round = 0; round < RESOURCE_OVERVIEW_PER_REGION; round++) {
+    for (const st of regionIds) {
       const m = cand.get(st);
       let best = null, bestScore = 0.02;
       for (const it of m.values()) {
@@ -555,73 +654,98 @@ function drawBandEdge(ctx, w, r0, r1, c0, c1, s) {
   ctx.stroke();
 }
 
-// --- state names (screen space) ------------------------------------------------------------------------------------
+// --- region names (screen space) -----------------------------------------------------------------------------------
 
-export function stateLabelAlpha(lbl, Rpx, s) {
-  const px = lbl.size * s;
-  return smoothstep(8, 13, px) * (1 - smoothstep(13, 22, Rpx));
+/** Opacity of the region names at this zoom: they fade out as hexes grow (13–22 px), never for being small (names
+ *  too small for their fitted size are set at LABEL_MIN_PX or as the ISO abbr instead). */
+export function regionLabelAlpha(lbl, Rpx) {
+  return 1 - smoothstep(13, 22, Rpx);
 }
 
-// Cells per state (for sizing postal-code labels of small states). Cached on w.
-function stateCells(w) {
-  if (!w._stateCells) {
-    const n = new Int32Array(w.raw.states.length);
+// Cells per region (for sizing the ISO-abbr labels of small regions). Cached on w.
+function regionCells(w) {
+  if (!w._regionCells) {
+    const n = new Int32Array(w.raw.regions.length);
     for (const o of w.raw.owner) if (o >= 0) n[o]++;
-    w._stateCells = n;
+    w._regionCells = n;
   }
-  return w._stateCells;
+  return w._regionCells;
 }
 
-function drawStateLabels(ctx, vp, w, Rpx) {
+/** Separating-axis test for two oriented boxes {x, y, hw, hh, ux, uy} (centre, half extents, unit text direction). */
+function boxesOverlap(A, B) {
+  const dx = B.x - A.x, dy = B.y - A.y;
+  for (const [ax, ay] of [[A.ux, A.uy], [-A.uy, A.ux], [B.ux, B.uy], [-B.uy, B.ux]]) {
+    const r = (b) => b.hw * Math.abs(b.ux * ax + b.uy * ay) + b.hh * Math.abs(-b.uy * ax + b.ux * ay);
+    if (Math.abs(dx * ax + dy * ay) > r(A) + r(B)) return false;
+  }
+  return true;
+}
+
+// The smallest region name (screen px). Smaller fitted names are set at this size, or as the ISO abbr when the name
+// would overflow the region by more than LABEL_OVERFLOW times its run (see drawRegionLabels).
+const LABEL_MIN_PX = 9.5, LABEL_OVERFLOW = 1.35, SMALL_SPACING = 0.2;
+const gapEm = (kind) => (kind === "abbr" ? 0.12 : kind === "small" ? SMALL_SPACING : LABEL_SPACING);
+
+function drawRegionLabels(ctx, vp, w, Rpx) {
   const { s } = vp;
+  const fade = regionLabelAlpha(null, Rpx); // region names give way to the map's own detail when zoomed in
+  if (fade < 0.02) return;
   const spaced = "letterSpacing" in ctx;
-  const cells = stateCells(w);
+  const cells = regionCells(w);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";
-  // Biggest labels first; a label that would collide with one already placed is dropped.
-  const order = [...w.stateLabels].sort((a, b) => b.size - a.size);
+  // Approximate screen width of a label (em estimate) with `gap` em between letters.
+  const textW = (t, p, gap) => p * (t.length * 0.78 + gap * (t.length - 1));
+  // Biggest labels first. Each region tries its name, then its ISO abbr (horizontal, LABEL_MIN_PX); a variant that
+  // would collide with a label already placed is skipped, so a crowded small region still gets its abbr.
+  const order = [...w.regionLabels].sort((a, b) => b.size - a.size);
   const placed = [];
   for (const lbl of order) {
-    let a = stateLabelAlpha(lbl, Rpx, s);
-    if (a < 0.02) continue;
-    let px = Math.min(lbl.size * s, 110);
-    const abbr = lbl.text.length <= 3;
-    if (abbr) {
-      // Small states (DE, RI, CT, NJ, MD, DC...): a modest postal code that must fit the state on screen.
-      const extent = Math.sqrt(cells[lbl.state] || 1) * Rpx * 1.6;
-      px = Math.min(px, 15, extent * 0.42);
-      if (px < 9) continue;
-      a = Math.min(a, smoothstep(9, 11, px));
-    }
     const sx = (lbl.x - vp.x0) * s, sy = (lbl.y - vp.y0) * s;
     if (sx < -600 || sy < -200 || sx > vp.cssW + 600 || sy > vp.cssH + 200) continue;
-    // Axis-aligned box of the rotated text (approximate width from the em estimate).
-    const tw = px * (lbl.text.length * 0.78 + LABEL_SPACING * (lbl.text.length - 1)), th = px * 0.8;
-    const c = Math.abs(Math.cos(lbl.angle)), sn = Math.abs(Math.sin(lbl.angle));
-    const bw = (tw * c + th * sn) / 2, bh = (tw * sn + th * c) / 2;
-    const box = [sx - bw, sy - bh, sx + bw, sy + bh];
-    if (placed.some((p) => box[0] < p[2] && p[0] < box[2] && box[1] < p[3] && p[1] < box[3])) continue;
-    placed.push(box);
+    const fitted = Math.min(lbl.size * s, 110);
+    const variants = [];
+    if (lbl.text.length <= 3) {
+      // Small regions (Nelson): a modest ISO abbr sized to the region on screen, never under LABEL_MIN_PX.
+      const extent = Math.sqrt(cells[lbl.region] || 1) * Rpx * 1.6;
+      variants.push({ text: lbl.text, px: Math.min(fitted, 15, Math.max(LABEL_MIN_PX, extent * 0.42)), angle: lbl.angle, kind: "abbr" });
+    } else if (fitted >= LABEL_MIN_PX) {
+      variants.push({ text: lbl.text, px: fitted, angle: lbl.angle, kind: "name" });
+    } else if (textW(lbl.text, LABEL_MIN_PX, SMALL_SPACING) <= LABEL_OVERFLOW * (lbl.len || 0) * s) {
+      // Zoomed out (the home view), most NZ regions are too small on screen for their fitted size: set the name at
+      // LABEL_MIN_PX if it still roughly fits the region's run along the label line.
+      variants.push({ text: lbl.text, px: LABEL_MIN_PX, angle: lbl.angle, kind: "small" });
+    }
+    if (lbl.abbr && lbl.text.length > 3) variants.push({ text: lbl.abbr, px: LABEL_MIN_PX, angle: 0, kind: "abbr" });
+    const v = variants.find((c) => {
+      const b = { x: sx, y: sy, hw: textW(c.text, c.px, gapEm(c.kind)) / 2 + 1, hh: c.px * 0.45, ux: Math.cos(c.angle), uy: Math.sin(c.angle) };
+      if (placed.some((p) => boxesOverlap(b, p))) return false;
+      placed.push(b);
+      return true;
+    });
+    if (!v) continue;
+    const bold = v.kind !== "name";
     ctx.save();
     ctx.translate(sx, sy);
-    ctx.rotate(lbl.angle);
-    ctx.font = `${abbr ? "bold " : ""}${px.toFixed(1)}px ${LABEL_FONT}`;
-    ctx.lineWidth = Math.max(abbr ? 2.5 : 1.5, px * 0.07);
-    ctx.strokeStyle = `rgba(25,18,10,${(abbr ? 0.6 : 0.45) * a})`;
-    ctx.fillStyle = `rgba(255,246,222,${(abbr ? 0.8 : 0.72) * a})`;
-    const gap = px * (abbr ? 0.12 : LABEL_SPACING);
+    ctx.rotate(v.angle);
+    ctx.font = `${bold ? "bold " : ""}${v.px.toFixed(1)}px ${LABEL_FONT}`;
+    ctx.lineWidth = Math.max(bold ? 2.5 : 1.5, v.px * 0.07);
+    ctx.strokeStyle = `rgba(25,18,10,${(bold ? 0.62 : 0.45) * fade})`;
+    ctx.fillStyle = `rgba(255,246,222,${(bold ? 0.85 : 0.72) * fade})`;
+    const gap = v.px * gapEm(v.kind);
     if (spaced) {
       ctx.letterSpacing = `${gap.toFixed(1)}px`;
       // letterSpacing also adds space after the last glyph; shift by half of it to stay centred.
-      ctx.strokeText(lbl.text, gap / 2, 0);
-      ctx.fillText(lbl.text, gap / 2, 0);
+      ctx.strokeText(v.text, gap / 2, 0);
+      ctx.fillText(v.text, gap / 2, 0);
       ctx.letterSpacing = "0px";
     } else {
-      const widths = [...lbl.text].map((ch) => ctx.measureText(ch).width);
+      const widths = [...v.text].map((ch) => ctx.measureText(ch).width);
       let x = -(widths.reduce((p, q) => p + q, 0) + gap * (widths.length - 1)) / 2;
       ctx.textAlign = "left";
-      [...lbl.text].forEach((ch, k) => {
+      [...v.text].forEach((ch, k) => {
         ctx.strokeText(ch, x, 0);
         ctx.fillText(ch, x, 0);
         x += widths[k] + gap;
@@ -642,29 +766,30 @@ const reducedMotion = (() => {
   }
 })();
 
-// The selected state's border pulses for a short while after it is selected, then rests on a still frame, so an
+// The selected region's border pulses for a short while after it is selected, then rests on a still frame, so an
 // idle map draws nothing. The pulse period is 2π·420 ms; the animation stops 1.5 periods in, where the pulse is
 // back at 0.6 (the still / reduced-motion value), so the hand-off is seamless.
 const SELECT_ANIM_MS = Math.round(420 * (3 * Math.PI - Math.asin(0.2))); // ≈ 3.87 s
 let selAnim = { key: null, t0: 0 };
 
-/** True while the overlay animates (the selected state's border); main's draw loop keeps requesting frames. */
+/** True while the overlay animates (the selected region's border); main's draw loop keeps requesting frames. */
 export function isAnimating(state) {
   if (state?.selectedState == null || reducedMotion.matches) return false;
   // A selection the overlay has not drawn yet starts its animation on the next frame.
   return selAnim.key !== state.selectedState || performance.now() - selAnim.t0 < SELECT_ANIM_MS;
 }
 
-// Selected state (dim the rest, glowing marching border), hover outline and the selected city's ring.
+// Selected region (dim the rest, glowing marching border), hover outline and the selected city's ring.
 // ctx is in world transform. `now` (ms) drives the animation; it defaults to performance.now().
 export function drawOverlay(ctx, cam, w, state, now = performance.now()) {
   const { grid } = w;
   const s = cam.scale;
-  const si = state.selectedState != null ? stateIndex(w, state.selectedState) : -1;
+  // state.selectedState is the selected region (the app-state name is renamed with the app API in M3).
+  const si = state.selectedState != null ? regionIndex(w, state.selectedState) : -1;
   // now === 0 (share images) draws the still frame and leaves the live animation's clock alone.
   if (now && selAnim.key !== state.selectedState) selAnim = { key: state.selectedState, t0: now };
   const t = now && !reducedMotion.matches && si >= 0 ? Math.min(SELECT_ANIM_MS, Math.max(0, now - selAnim.t0)) : -1;
-  if (si >= 0) drawSelectedState(ctx, cam, w, si, t);
+  if (si >= 0) drawSelectedRegion(ctx, cam, w, si, t);
   if (state.selectedCity && state.selectedCity.cell != null) {
     const i = state.selectedCity.cell;
     hexPath(ctx, grid, i, 1.0);
@@ -686,10 +811,10 @@ export function drawOverlay(ctx, cam, w, state, now = performance.now()) {
 
 let dimPath = null, dimFor = -1, dimWorld = null;
 // t: ms into the selection animation (it rests at SELECT_ANIM_MS), or -1 for the still frame.
-function drawSelectedState(ctx, cam, w, si, t) {
+function drawSelectedRegion(ctx, cam, w, si, t) {
   const s = cam.scale;
-  const o = stateOutline(w, si);
-  // Everything outside the state, as one even-odd path: a big rectangle with the state's loops cut out.
+  const o = regionOutline(w, si);
+  // Everything outside the region, as one even-odd path: a big rectangle with the region's loops cut out.
   if (dimFor !== si || dimWorld !== w) {
     dimPath = new Path2D();
     dimPath.rect(-1e5, -1e5, 2e5 + w.raw.width, 2e5 + w.raw.height);

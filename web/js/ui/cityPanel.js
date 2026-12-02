@@ -10,13 +10,13 @@ export function openCityPanel(city, ctx) {
   const { w, nation } = ctx;
   const n = nation.nation;
   const owner = city.cell != null ? w.raw.owner[city.cell] : -1;
-  const col = css(w.stateColor[owner] || [190, 190, 190]);
+  const col = css(w.regionColor[owner] || [190, 190, 190]);
 
   // The city's states as links to their state panels.
   const states = (city.states || [])
-    .map((abbr) => ({ abbr, i: w.raw.states.findIndex((s) => s.abbr === abbr) }))
+    .map((abbr) => ({ abbr, i: w.raw.regions.findIndex((s) => s.abbr === abbr) }))
     .map(({ abbr, i }) => (i >= 0 && ctx.onState
-      ? `<button class="chip" data-state="${i}" title="Open ${esc(w.raw.states[i].name)}">${esc(abbr)}</button>`
+      ? `<button class="chip" data-state="${i}" title="Open ${esc(w.raw.regions[i].name)}">${esc(abbr)}</button>`
       : `<span class="chip">${esc(abbr)}</span>`))
     .join("");
 

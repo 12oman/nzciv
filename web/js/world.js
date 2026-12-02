@@ -1,11 +1,14 @@
 // Derived, render-ready data computed once from world.json (+ lens colours on demand).
-// Works with world.json v2 (water / relief / cover / pct / tables) and falls back to v1 (`terrain` codes).
+// Reads world.json v3 (docs/DATA_CONTRACTS.md: `regions`, `tas`, `ta`, `projection`); the v2 arrays (water / relief /
+// cover / pct / tables) are unchanged, and v1 files (`terrain` codes) still load. A v2 file's `states` list is read as
+// the regions, so the dev gallery's synthetic worlds keep working.
 import { makeGrid, hash01 } from "./hex.js";
-import { V1_TERRAIN, resolveTables, elevColor, OCEAN_DEEP } from "./terrain.js";
-import { css, mix, shade, desaturate, rampColor, parseHex, STATE_PALETTE } from "./color.js";
+import { V1_TERRAIN, resolveTables, elevColor, OCEAN_DEEP, SNOW_LINE_M } from "./terrain.js";
+import { css, mix, shade, desaturate, rampColor, parseHex, STATE_PALETTE as REGION_PALETTE } from "./color.js";
+import { makeProjection } from "./geo.js";
 
 export const WATER = -1;
-export const FOREIGN = -2;
+export const FOREIGN = -2; // foreign land: reserved in v3, no NZ cell has it
 
 // pct group → the cover id whose colour represents it (for blending mixed cells).
 const PCT_COVER = { forest: 3, crop: 7, pasture: 6, grass: 5, shrub: 4, wetland: 8, developed: 9 };
@@ -36,9 +39,14 @@ export function prepareWorld(world, cities, extras = {}) {
     shadeK[i] = Math.max(-0.32, Math.min(0.32, illum * 0.03));
   }
 
-  // State colours: greedy graph colouring so neighbours differ.
-  const nStates = world.states.length;
-  const adj = Array.from({ length: nStates }, () => new Set());
+  // world.regions (v3); a v2 world's `states` are read the same way. Normalised onto world.regions so every reader
+  // (panels, tooltips, search) finds them there.
+  if (!Array.isArray(world.regions)) world.regions = Array.isArray(world.states) ? world.states : [];
+  const regions = world.regions;
+
+  // Region colours: greedy graph colouring so neighbours differ.
+  const nRegions = regions.length;
+  const adj = Array.from({ length: nRegions }, () => new Set());
   for (let i = 0; i < n; i++) {
     if (owner[i] < 0) continue;
     for (let d = 0; d < 3; d++) {
@@ -49,18 +57,18 @@ export function prepareWorld(world, cities, extras = {}) {
       }
     }
   }
-  const stateColor = new Array(nStates);
-  const order = [...Array(nStates).keys()].sort((a, b) => adj[b].size - adj[a].size);
+  const regionColor = new Array(nRegions);
+  const order = [...Array(nRegions).keys()].sort((a, b) => adj[b].size - adj[a].size);
   for (const s of order) {
-    const used = new Set([...adj[s]].map((t) => stateColor[t]).filter(Boolean));
-    let k = (s * 5) % STATE_PALETTE.length;
-    for (let m = 0; m < STATE_PALETTE.length && used.has(STATE_PALETTE[k]); m++) k = (k + 1) % STATE_PALETTE.length;
-    stateColor[s] = STATE_PALETTE[k];
+    const used = new Set([...adj[s]].map((t) => regionColor[t]).filter(Boolean));
+    let k = (s * 5) % REGION_PALETTE.length;
+    for (let m = 0; m < REGION_PALETTE.length && used.has(REGION_PALETTE[k]); m++) k = (k + 1) % REGION_PALETTE.length;
+    regionColor[s] = REGION_PALETTE[k];
   }
 
   // Border segments, grouped for batched drawing. coastLines also carry the water-side normal for foam.
-  const bands = new Map(); // stateIdx -> [x0,y0,x1,y1, ix0,iy0,ix1,iy1, ...]
-  const stateLines = [], nationLines = [], coastLines = [];
+  const bands = new Map(); // regionIdx -> [x0,y0,x1,y1, ix0,iy0,ix1,iy1, ...]
+  const regionLines = [], nationLines = [], coastLines = [];
   const INSET = 0.16;
   for (let i = 0; i < n; i++) {
     const o = owner[i];
@@ -75,12 +83,12 @@ export function prepareWorld(world, cities, extras = {}) {
       const seg = [cx + ax, cy + ay, cx + bx, cy + by];
       if (!bands.has(o)) bands.set(o, []);
       bands.get(o).push(...seg, cx + ax * (1 - INSET), cy + ay * (1 - INSET), cx + bx * (1 - INSET), cy + by * (1 - INSET));
-      if (oj >= 0) { if (j > i) stateLines.push(...seg); }
+      if (oj >= 0) { if (j > i) regionLines.push(...seg); }
       else if (oj === FOREIGN) nationLines.push(...seg);
       else coastLines.push(...seg);
     }
   }
-  // Foreign coasts too (for foam around Canada / Mexico).
+  // Foreign coasts too (foam around foreign land; none in v3).
   const foreignCoast = [];
   for (let i = 0; i < n; i++) {
     if (owner[i] !== FOREIGN) continue;
@@ -98,19 +106,20 @@ export function prepareWorld(world, cities, extras = {}) {
   for (const c of cities) if (c.cell != null && !cityByCell.has(c.cell)) cityByCell.set(c.cell, c);
 
   const prepared = {
-    raw: world, version: v2 ? 2 : 1, grid, water, relief, cover, pct, tables, shadeK, stateColor, bands,
-    stateLines, nationLines, coastLines, foreignCoast, cityByCell, coverRGB: null, stateLabels: null,
-    resources: null, terrainColors: null, colors: null, rgb: null, dim: null,
+    raw: world, version: world.version ?? (v2 ? 2 : 1), grid, water, relief, cover, pct, tables, shadeK, regionColor, bands,
+    regionLines, nationLines, coastLines, foreignCoast, cityByCell, coverRGB: null, regionLabels: null,
+    projection: makeProjection(world.projection), resources: null, terrainColors: null, colors: null, rgb: null, dim: null,
   };
   prepared.coverRGB = tables.cover.reduce((a, t) => ((a[t.id] = t.color ? parseHex(t.color) : null), a), []);
   prepared.waterRGB = tables.water.reduce((a, t) => ((a[t.id] = t.color ? parseHex(t.color) : null), a), []);
   prepared.terrainColors = terrainColors(prepared);
-  prepared.stateLabels = computeStateLabels(prepared);
+  prepared.regionLabels = computeRegionLabels(prepared);
   prepared.resources = prepareResources(extras.resources);
   return prepared;
 }
 
-export const isCapital = (city) => (city.capital != null ? !!city.capital : city.id === "47900");
+// cities.json `capital` (true only for Wellington); there is no fallback id.
+export const isCapital = (city) => !!city?.capital;
 
 // --- tile colours ---------------------------------------------------------------------------------------------
 
@@ -135,8 +144,13 @@ function landRGB(w, i) {
     c = mix(c, [176, 160, 128], t * 0.28);
   }
   const rel = w.relief[i];
-  if (rel >= 2) c = mix(c, rel === 3 ? [200, 204, 208] : [128, 116, 102], rel === 3 ? 0.45 : 0.32);
+  // Mountains read as grey rock even under forest (Fiordland, the West Coast ranges), so the ranges stand out.
+  if (rel >= 2) c = mix(c, rel === 3 ? [200, 204, 208] : [140, 132, 120], rel === 3 ? 0.45 : 0.4);
   else if (rel === 1) c = shade(c, -0.05);
+  // Snow: from the snow line, whiter the higher the hex's top sample reaches (the main divide reads at the home view).
+  const emax = w.raw.elev_max ? w.raw.elev_max[i] : elev[i];
+  const snow = Math.max(0, Math.min(1, (emax - (SNOW_LINE_M - 200)) / 700));
+  if (snow > 0 && cv !== 11) c = mix(c, [234, 238, 242], 0.72 * snow);
   return c;
 }
 
@@ -209,13 +223,24 @@ export function applyLens(w, lens, band = null) {
   w.colors = rgb.map((c) => css(c));
 }
 
-// --- state labels ---------------------------------------------------------------------------------------------
+// --- region labels --------------------------------------------------------------------------------------------
 
-// For each state: anchor at the hex farthest from its border (BFS), angle from the PCA of the hex centres of
-// that part of the state (clamped to ±35°), and a font size (km) that fits the state's extent.
-function computeStateLabels(w) {
+// Label sizes in map km, relative to the hex radius R so the same rules fit a 25 km (usaciv) and a 5 km (NZ) grid:
+// a name smaller than ABBR_BELOW_R·R falls back to the region's ISO abbr (capped at ABBR_MAX_R·R), and no name is
+// set larger than min(LABEL_MAX_KM, LABEL_MAX_R·R). At R = 25 these are the usaciv constants (18, 40, 150 km).
+const ABBR_BELOW_R = 0.72, ABBR_MAX_R = 1.6, LABEL_MAX_R = 12, LABEL_MAX_KM = 150;
+// Steepest label tilt. usaciv used 35°; NZ's regions run diagonally (the main ranges trend SW–NE at about 45–55°),
+// and at 35° most names could only be set too small to read at the home view.
+const LABEL_MAX_DEG = 55;
+const ANCHOR_DEPTH = 0.6;
+
+// For each region: anchor at the hex farthest from its border (BFS), angle from the PCA of the hex centres of
+// that part of the region (clamped to ±LABEL_MAX_DEG), and a font size (km) that fits the region's extent. Regions drawn in an
+// inset (the Chathams) get no big label: render/map.js labels the inset frame instead.
+function computeRegionLabels(w) {
   const { grid } = w;
-  const { owner, states } = w.raw;
+  const { owner } = w.raw;
+  const regions = w.raw.regions;
   const n = grid.size;
   const dist = new Int16Array(n).fill(-1);
   const queue = new Int32Array(n);
@@ -235,17 +260,22 @@ function computeStateLabels(w) {
     }
   }
 
-  // Rough centroid per state, used to break ties between equally deep hexes.
-  const cxs = new Float64Array(states.length), cys = new Float64Array(states.length), cnt = new Int32Array(states.length);
+  // Rough centroid per region, used to break ties between equally deep hexes.
+  const cxs = new Float64Array(regions.length), cys = new Float64Array(regions.length), cnt = new Int32Array(regions.length);
   for (let i = 0; i < n; i++) {
     const o = owner[i];
     if (o < 0) continue;
     cxs[o] += grid.cx(i); cys[o] += grid.cy(i); cnt[o]++;
   }
-  const best = new Int32Array(states.length).fill(-1);
+  // Anchor: among the hexes at least ANCHOR_DEPTH of the region's deepest (so the label sits well inside it), the
+  // one nearest the centroid. Pure depth put Waikato's name up on the Hauraki Plains, far from Hamilton and Taupō.
+  const maxDepth = new Int32Array(regions.length);
+  for (let i = 0; i < n; i++) if (owner[i] >= 0) maxDepth[owner[i]] = Math.max(maxDepth[owner[i]], dist[i]);
+  const best = new Int32Array(regions.length).fill(-1);
   const score = (i) => {
     const o = owner[i];
-    return dist[i] * 1e6 - Math.hypot(grid.cx(i) - cxs[o] / cnt[o], grid.cy(i) - cys[o] / cnt[o]);
+    const deep = dist[i] >= Math.max(1, Math.ceil(ANCHOR_DEPTH * maxDepth[o])) ? 1 : 0;
+    return (deep ? 1e9 : dist[i] * 1e6) - Math.hypot(grid.cx(i) - cxs[o] / cnt[o], grid.cy(i) - cys[o] / cnt[o]);
   };
   for (let i = 0; i < n; i++) {
     const o = owner[i];
@@ -255,10 +285,11 @@ function computeStateLabels(w) {
 
   const labels = [];
   const seen = new Uint8Array(n);
-  for (let s = 0; s < states.length; s++) {
+  for (let s = 0; s < regions.length; s++) {
     const a = best[s];
     if (a < 0) continue;
-    // PCA over the connected part that holds the anchor (Michigan's Lower Peninsula, not both).
+    if (w.projection?.insetAt(grid.cx(a), grid.cy(a))) continue;
+    // PCA over the connected part that holds the anchor (the North Island part of a region, not its islands).
     let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, m = 0;
     const part = [a];
     seen[a] = 1;
@@ -279,39 +310,42 @@ function computeStateLabels(w) {
     let angle = 0.5 * Math.atan2(2 * vxy, vxx - vyy);
     if (angle > Math.PI / 2) angle -= Math.PI;
     if (angle < -Math.PI / 2) angle += Math.PI;
-    if (l1 / l2 < 1.6) angle = 0; // roundish states read best horizontal
-    const lim = (35 * Math.PI) / 180;
+    if (l1 / l2 < 1.6) angle = 0; // roundish regions read best horizontal
+    const lim = (LABEL_MAX_DEG * Math.PI) / 180;
     angle = Math.max(-lim, Math.min(lim, angle));
     // Extents along/across the text direction (uniform spread: length ≈ 3.46 σ), plus a hex's own size.
     const across = (ang) => {
       const ux = Math.cos(ang), uy = Math.sin(ang);
       return 3.46 * Math.sqrt(Math.max(vxx * uy * uy - 2 * vxy * ux * uy + vyy * ux * ux, 0)) + grid.W;
     };
-    const depth = (dist[a] + 0.7) * 2 * grid.H; // how thick the state is at the anchor
-    const name = states[s].name.toUpperCase();
+    const depth = (dist[a] + 0.7) * 2 * grid.H; // how thick the region is at the anchor
+    const name = regions[s].name.toUpperCase();
     // Try the PCA angle (slightly preferred), horizontal and halfway; keep the largest text that stays inside.
     const tries = [angle, 0, angle / 2].filter((t, k, arr) => arr.findIndex((u) => Math.abs(u - t) < 0.03) === k);
     const bestFit = (text) => {
       let pick = null;
       for (const ang of tries) {
-        const f = fitAlong(w, s, a, ang, text, Math.min(0.62 * across(ang), 0.75 * depth, 150));
+        const f = fitAlong(w, s, a, ang, text, Math.min(0.62 * across(ang), 0.75 * depth, LABEL_MAX_KM, LABEL_MAX_R * grid.R));
         const score = f.size * (ang === angle ? 1.1 : 1);
         if (!pick || score > pick.score) pick = { ...f, text, angle: ang, score };
       }
       return pick;
     };
     let pick = bestFit(name);
-    // Names that cannot be set at a readable size fall back to the postal code (capped, so it stays modest).
-    if (pick.size < 18 && states[s].abbr) {
-      pick = bestFit(states[s].abbr);
-      pick.size = Math.min(pick.size, 40);
+    // Names that cannot be set at a readable size fall back to the ISO abbr (capped, so it stays modest).
+    if (pick.size < ABBR_BELOW_R * grid.R && regions[s].abbr) {
+      pick = bestFit(regions[s].abbr);
+      pick.size = Math.min(pick.size, ABBR_MAX_R * grid.R);
     }
-    labels.push({ state: s, text: pick.text, x: pick.x, y: pick.y, angle: pick.angle, size: pick.size, depth: dist[a] });
+    // len: the free run (km) along the label's line; map.js uses it to decide whether a name set at its minimum
+    // screen size still roughly fits when the region is too small on screen for the fitted size (the home view).
+    labels.push({ region: s, text: pick.text, x: pick.x, y: pick.y, angle: pick.angle, size: pick.size, len: pick.len,
+      name, abbr: regions[s].abbr || null, depth: dist[a] });
   }
   return labels;
 }
 
-// State-name letter spacing (fraction of the font size); map.js draws with the same values.
+// Region-name letter spacing (fraction of the font size); map.js draws with the same values.
 export const LABEL_FONT = '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
 export const LABEL_SPACING = 0.32;
 let measureCtx = null;
@@ -328,8 +362,8 @@ function labelEm(text) {
   }
 }
 
-// Fit `text` on a baseline through hex `a` at angle `ang`, staying inside state `s`: walk the baseline (and
-// two parallel lines at ± half the cap height) both ways until the state ends, re-centre on the free run and
+// Fit `text` on a baseline through hex `a` at angle `ang`, staying inside region `s`: walk the baseline (and
+// two parallel lines at ± half the cap height) both ways until the region ends, re-centre on the free run and
 // size the text to ~92% of it. Iterates because the cap height depends on the size.
 function fitAlong(w, s, a, ang, text, cap) {
   const { grid } = w, owner = w.raw.owner;
@@ -360,7 +394,12 @@ function fitAlong(w, s, a, ang, text, cap) {
     x += ux * shift; y += uy * shift;
     size = Math.min(cap, (0.92 * len) / em);
   }
-  return { x, y, size };
+  const h = 0.36 * size;
+  const len = [0, -h, h].reduce((m, off) => {
+    const px = x + nx * off, py = y + ny * off;
+    return inside(px, py) ? Math.min(m, run(px, py, -1) + run(px, py, 1) + grid.H * 0.6) : m;
+  }, Infinity);
+  return { x, y, size, len: Number.isFinite(len) ? len : 0 };
 }
 
 
@@ -396,26 +435,41 @@ function prepareResources(res) {
   return { types: res.types, typeById, byCell, norm, count: res.items.length };
 }
 
-// --- state outlines (selection highlight) ----------------------------------------------------------------------
+// --- region lookup and outlines (selection highlight) ----------------------------------------------------------
 
-/** Resolve a state reference (index, abbr, fips, or {abbr|fips|index}) to its index in world.states, or -1. */
-export function stateIndex(w, ref) {
+// Case- and macron-insensitive key: NFD, strip combining marks (the macron U+0304 and the rest), lower-case.
+export const foldName = (t) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+/**
+ * Resolve a region reference to its index in world.json `regions`, or -1: an index (number), an ISO abbr ("WGN",
+ * "wgn"), a REGC code ("09", "9"), a name ("Manawatu-Whanganui", case- and macron-insensitive, either half of a "/"
+ * dual name), or {index | abbr | code}. (v2 worlds: postal abbr or FIPS code.)
+ */
+export function regionIndex(w, ref) {
   if (ref == null) return -1;
-  const states = w.raw.states;
-  if (typeof ref === "number") return ref >= 0 && ref < states.length ? ref : -1;
+  const regions = w.raw.regions;
+  if (typeof ref === "number") return Number.isInteger(ref) && ref >= 0 && ref < regions.length ? ref : -1;
   if (typeof ref === "object") {
-    if (Number.isInteger(ref.index)) return stateIndex(w, ref.index);
-    ref = ref.abbr ?? ref.fips ?? null;
+    if (Number.isInteger(ref.index)) return regionIndex(w, ref.index);
+    ref = ref.abbr ?? ref.code ?? ref.fips ?? null;
     if (ref == null) return -1;
   }
-  const s = String(ref);
-  return states.findIndex((st) => st.abbr === s || st.fips === s);
+  const t = String(ref).trim();
+  if (!t) return -1;
+  const code = /^\d{1,2}$/.test(t) ? t.padStart(2, "0") : null;
+  const up = t.toUpperCase();
+  let k = regions.findIndex((r) => r.abbr === up || (code != null && (r.code === code || r.fips === code)));
+  if (k >= 0) return k;
+  const key = foldName(t.replace(/[_+]/g, " "));
+  const names = (r) => [r.name, r.full, ...String(r.name || "").split("/")].filter(Boolean).map(foldName);
+  k = regions.findIndex((r) => names(r).includes(key));
+  return k;
 }
 
-/** Closed outline loops of a state as flat [x0, y0, x1, y1, ...] arrays (km), plus a Path2D of them. Cached. */
-export function stateOutline(w, s) {
-  w.stateOutlines ??= new Map();
-  let o = w.stateOutlines.get(s);
+/** Closed outline loops of a region as flat [x0, y0, x1, y1, ...] arrays (km), plus a Path2D of them. Cached. */
+export function regionOutline(w, s) {
+  w.regionOutlines ??= new Map();
+  let o = w.regionOutlines.get(s);
   if (o) return o;
   const { grid } = w;
   const owner = w.raw.owner;
@@ -460,7 +514,7 @@ export function stateOutline(w, s) {
     path.closePath();
   }
   o = { loops, path, bbox: { x0, y0, x1, y1 } };
-  w.stateOutlines.set(s, o);
+  w.regionOutlines.set(s, o);
   return o;
 }
 

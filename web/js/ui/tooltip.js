@@ -25,8 +25,10 @@ export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
   }
   const o = raw.owner[i];
   if (o >= 0) {
-    const county = raw.county[i] >= 0 ? raw.counties[raw.county[i]].name + ", " : "";
-    lines.push(`${esc(county)}${esc(raw.states[o].name)}`);
+    // world.json v3: the TA under the cell (`ta` → `tas`), then the region. (v2 worlds: county → counties.)
+    const taIdx = (raw.ta || raw.county || [])[i];
+    const ta = taIdx >= 0 ? (raw.tas || raw.counties || [])[taIdx]?.name : null;
+    lines.push(`${ta ? esc(ta) + ", " : ""}${esc(raw.regions[o]?.name ?? "")}`);
     if (lens) lines.push(`${glyph(lens, 13)} ${esc(lens.name)}: <b>${formatLensValue(lens, lens.values[i])}</b>`);
   } else if (o === FOREIGN) {
     lines.push(`<span class="muted">Beyond the borders (not mapped)</span>`);
@@ -43,7 +45,7 @@ export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
     if (res.length > 4) lines.push(`<span class="muted">+${res.length - 4} more</span>`);
   }
   if (city) lines.push(`<span class="muted">Click to open the city</span>`);
-  else if (o >= 0) lines.push(`<span class="muted">Click to open ${esc(raw.states[o].name)}</span>`);
+  else if (o >= 0) lines.push(`<span class="muted">Click to open ${esc(raw.regions[o]?.name ?? "the region")}</span>`);
   show(mx, my, lines.join("<br>"));
 }
 

@@ -127,8 +127,8 @@ export async function loadStage(base = "../data/") {
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       // labels: false hides the big state names (renderToCanvas has no switch for them, so the list is emptied
       // for this one draw and put back).
-      const labels = w.stateLabels;
-      if (view.labels === false) w.stateLabels = [];
+      const labels = w.regionLabels;
+      if (view.labels === false) w.regionLabels = [];
       let res;
       try {
         res = renderToCanvas(canvas, cam, w, st, data.nation, {
@@ -136,7 +136,7 @@ export async function loadStage(base = "../data/") {
           staticLayers: layers, overlays: cv ? overlays.filter((o) => o.snapshot) : [],
         });
       } finally {
-        w.stateLabels = labels;
+        w.regionLabels = labels;
       }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       return res.cam;

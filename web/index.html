@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-NZ">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>usaciv — the United States as a strategy game</title>
+  <title>nzciv — Aotearoa New Zealand as a strategy game</title>
   <meta name="description" content="The real United States drawn like a 4X strategy map: hex terrain, cities with yields, lenses and resources, all from public data.">
   <meta name="theme-color" content="#131e2a">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='31' fill='%23120d06'/%3E%3Ccircle cx='32' cy='32' r='29' fill='%23c9a45c'/%3E%3Ccircle cx='32' cy='32' r='24' fill='%232a4d8f'/%3E%3Cpath fill='%23f8f0d8' d='M32 14l4.9 11.3 12.2 1.1-9.3 8.1 2.8 12-10.6-6.4-10.6 6.4 2.8-12-9.3-8.1 12.2-1.1z'/%3E%3C/svg%3E">
@@ -28,13 +28,13 @@
 </head>
 <body>
   <header id="topbar">
-    <div class="brand" title="United States"><span class="brand-emblem" aria-hidden="true">★</span><span class="brand-text">United States</span></div>
+    <div class="brand" title="Aotearoa New Zealand"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M8.5 21c0-5-3.5-6.5-3.5-11a7 7 0 0 1 14 0a5 5 0 0 1-10 0a3 3 0 0 1 6 0a1.4 1.4 0 0 1-2.8 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="brand-text">Aotearoa New Zealand</span></div>
     <div id="yields" class="yields" aria-label="National yields"></div>
     <div class="spacer"></div>
     <div class="search" role="search">
       <span class="search-ic" aria-hidden="true"></span>
-      <input id="search-input" type="search" placeholder="Search cities &amp; states" autocomplete="off" spellcheck="false"
-        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results" aria-label="Search cities and states (/ or Ctrl K)">
+      <input id="search-input" type="search" placeholder="Search towns &amp; regions" autocomplete="off" spellcheck="false"
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results" aria-label="Search towns, cities and regions (/ or Ctrl K)">
       <kbd class="search-kbd" aria-hidden="true">/</kbd>
     </div>
     <div id="turn" class="turn"></div>
@@ -45,7 +45,7 @@
     </div>
   </header>
 
-  <canvas id="map" role="img" aria-label="Hex map of the contiguous United States"></canvas>
+  <canvas id="map" role="img" aria-label="Hex map of Aotearoa New Zealand"></canvas>
 
   <div id="tooltip" class="tooltip" hidden></div>
   <aside id="city-panel" class="panel" hidden role="region" aria-label="Details"></aside>

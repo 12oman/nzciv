@@ -136,6 +136,118 @@ class PlanningTest(unittest.TestCase):
 
 
 
+class WorldBuilderTest(unittest.TestCase):
+    """pipeline/build/world.py (NZ, DATA_CONTRACTS v3): inputs, the hex-radius override and the pure helpers."""
+
+    def test_requires_nz_sources(self):
+        from pipeline.build import world
+
+        self.assertEqual(set(world.REQUIRES), {"statsnz_boundaries", "linz_coastline", "linz_lakes", "natural_earth",
+                                               "etopo", "lcdb", "linz_gazetteer"})
+        self.assertEqual(world.PRODUCES, ["_world", "world.json"])
+        self.assertEqual(world.MARGIN_KM, 100.0)
+        self.assertNotIn("nlcd", world.REQUIRES)
+
+    def test_hex_radius_override(self):
+        from pipeline.build import world
+
+        with mock.patch.dict(os.environ, {"NZCIV_HEX_R": "6"}):
+            self.assertEqual(world.hex_radius(), 6.0)
+        with mock.patch.dict(os.environ, {"NZCIV_HEX_R": ""}), mock.patch.object(world.env, "get", return_value=None):
+            self.assertEqual(world.hex_radius(), world.HEX_RADIUS_KM)
+
+    def test_region_abbreviations(self):
+        from pipeline.build import world
+
+        self.assertEqual(len(world.REGION_ABBR), 17)
+        self.assertEqual(world.REGION_ABBR["99"], "CIT")
+        self.assertTrue(all(len(a) == 3 and a.isupper() for a in world.REGION_ABBR.values()))
+
+    def test_classify_relief(self):
+        from pipeline.build import world as w
+
+        self.assertEqual(w.classify_relief(40, 10), w.FLAT)  # Canterbury Plains
+        self.assertEqual(w.classify_relief(150, w.HILLS_STD_M), w.HILLS)  # hill country
+        self.assertEqual(w.classify_relief(700, w.MOUNTAINS_STD_M), w.MOUNTAINS)  # Ruahine
+        self.assertEqual(w.classify_relief(w.MOUNTAINS_MEAN_M, 20), w.MOUNTAINS)  # high plateau
+        self.assertEqual(w.classify_relief(w.PEAKS_MEAN_M, 300), w.PEAKS)  # main divide
+        self.assertEqual(w.classify_relief(1400, 380, top=2549), w.PEAKS)  # Ruapehu: a mountain hex with a high top
+        self.assertEqual(w.classify_relief(1100, 400, top=2208), w.MOUNTAINS)  # Taranaki at this sampling
+
+    def test_dominant_cover_lcdb(self):
+        from collections import Counter
+
+        from pipeline.build import world as w
+
+        self.assertEqual(w.dominant_cover(Counter({40: 60, 69: 40}), 100), 6)  # pasture
+        self.assertEqual(w.dominant_cover(Counter({69: 30, 71: 30, 40: 40}), 100), 2)  # evergreen forest group wins
+        self.assertEqual(w.dominant_cover(Counter({68: 50, 69: 10, 40: 40}), 100), 1)  # deciduous hardwoods
+        self.assertEqual(w.dominant_cover(Counter({1: 25, 5: 5, 40: 70}), 100), 9)  # urban at 30 %
+        self.assertEqual(w.dominant_cover(Counter({1: 20, 40: 80}), 100), 6)
+        self.assertEqual(w.dominant_cover(Counter({64: 60, 71: 40}), 100), 4)  # harvested forest is scrub
+        self.assertEqual(w.dominant_cover(Counter({14: 70, 16: 30}), 100), 11)
+        self.assertEqual(w.dominant_cover(Counter({2: 40, 43: 30, 40: 30}), 100), 5)  # parkland + tussock
+        self.assertEqual(w.dominant_cover(Counter(), 0), 0)
+
+    def test_cover_table_matches_contract(self):
+        from pipeline.build import world as w
+
+        lcdb = {cid: set(codes) for cid, _, _, _, codes, _ in w.COVER}
+        self.assertEqual(lcdb[2], {54, 69, 71})
+        self.assertEqual(lcdb[3], set())
+        self.assertEqual(lcdb[9], {1, 5})
+        every = [c for codes in lcdb.values() for c in codes]
+        self.assertEqual(len(every), len(set(every)), "an LCDB class in two cover ids")
+        self.assertEqual(set(w.PCT), {"forest", "crop", "pasture", "grass", "shrub", "wetland", "developed", "indigenous"})
+        self.assertLessEqual(set(w.PCT["indigenous"]), set(w.PCT["forest"]))
+
+    def test_band_shape_matches_shape(self):
+        from pipeline.build.world import BandIndex, BandShape
+        from pipeline.core.geo import Shape
+
+        outer = [(0, 0), (10, 0), (10, 10), (5, 4), (0, 10)]
+        hole = [(2, 1), (4, 1), (4, 3), (2, 3)]
+        a, b = BandShape([outer, hole], band=1.5), Shape([outer, hole])
+        for k in range(400):
+            x, y = (k * 0.37) % 11 - 0.5, (k * 0.53) % 11 - 0.5
+            self.assertEqual(a.contains(x, y), b.contains(x, y), (x, y))
+        idx = BandIndex([BandShape([hole]), a], cell_km=3)
+        self.assertEqual(idx.locate(3, 2), 0)
+        self.assertEqual(idx.locate(8, 2), 1)
+        self.assertEqual(idx.locate(20, 2), -1)
+
+    def test_river_names(self):
+        from pipeline.build import world as w
+
+        self.assertEqual(w.river_display_name("Manawatū River"), "Manawatū")
+        self.assertEqual(w.river_display_name("Clutha River/Mata-Au"), "Clutha / Mata-Au")
+        self.assertEqual(w.river_display_name("Te Awa Kairangi / Hutt River"), "Te Awa Kairangi / Hutt")
+        gaz = [
+            {"name": "Manawatū River", "category": "stream", "lon": 175.5, "lat": -40.3},
+            {"name": "Waihōu River", "category": "stream", "lon": 173.6, "lat": -35.4},
+            {"name": "Waihou River", "category": "stream", "lon": 175.7, "lat": -37.4},
+            {"name": "Ōhau", "category": "settlement", "lon": 175.2, "lat": -40.7},
+        ]
+        ne = [{"name": "Manawatu", "lines": [[(175.4, -40.3), (175.6, -40.3)]]},
+              {"name": "Rakaia", "lines": [[(172.0, -43.5)]]},
+              {"name": "Waihou", "lines": [[(173.7, -35.4)]]}]  # nearest is the Northland one, but the alias pins it
+        names = w.river_names(ne, gaz)
+        self.assertEqual(names, {"Manawatu": "Manawatū", "Rakaia": "Rakaia", "Waihou": "Waihou"})
+
+    def test_inset_buffer(self):
+        from pipeline.build import world as w
+        from pipeline.core.hexgrid import HexGrid
+
+        g = HexGrid(5.0, 30, 20)
+        water = [w.OCEAN] * g.size
+        frame = [80.0, 40.0, 120.0, 80.0]
+        self.assertEqual(w.inset_buffer_violations(g, water, frame), [])
+        near = g.cell_at(70.0, 60.0)  # outside the frame, < 3 hex widths away
+        far = g.cell_at(20.0, 60.0)
+        water[near] = water[far] = w.COAST
+        self.assertEqual(w.inset_buffer_violations(g, water, frame), [near])
+
+
 class OfflineCliTest(unittest.TestCase):
     def test_offline_fetch_checks_the_cache(self):
         """--offline: 'fetch' (and the fetch step of 'all') calls each source with fetch.OFFLINE set, so

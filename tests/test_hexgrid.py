@@ -2,16 +2,19 @@
 
 import json
 import math
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
 from pipeline.core.hexgrid import HexGrid
 
 FIXTURE = Path(__file__).parent / "fixtures" / "hex_cases.json"
+JS_CHECK = Path(__file__).parent / "hex_fixture_check.mjs"
 
 
 class HexGridTest(unittest.TestCase):
-    grid = HexGrid(25.0, 117, 90)  # the production map size
+    grid = HexGrid(5.0, 140, 225)  # the NZ map grid at R 5 km (gate D2)
 
     def test_center_roundtrip(self):
         g = self.grid
@@ -38,7 +41,7 @@ class HexGridTest(unittest.TestCase):
 
     def test_outside_is_minus_one(self):
         g = self.grid
-        self.assertEqual(g.cell_at(-100, -100), -1)
+        self.assertEqual(g.cell_at(-20, -20), -1)
         self.assertEqual(g.cell_at(1e6, 10), -1)
 
     def test_nearest_center(self):
@@ -59,18 +62,33 @@ class HexGridTest(unittest.TestCase):
         x, y = -math.sqrt(3) * 25 / 2, 75.0  # the left edge of cell (0, 2): round() would say "outside"
         self.assertEqual(g.cell_at(x, y), g.index(0, 2))
 
-    def test_golden_fixture(self):
-        data = json.loads(FIXTURE.read_text())
-        g = HexGrid(**data["grid"])
+    def _golden(self, part):
+        g = HexGrid(**part["grid"])
         ties = 0
-        for case in data["cell_at"]:
+        for case in part["cell_at"]:
             self.assertEqual(g.cell_at(case["x"], case["y"]), case["cell"], case)
             ties += case["kind"] == "tie"
-        self.assertGreater(ties, 0, "fixture should include rounding ties")
-        for case in data["center"]:
+        for case in part["center"]:
             self.assertEqual(g.center(*g.col_row(case["cell"])), (case["x"], case["y"]))
-        for case in data["neighbours"]:
+        for case in part["neighbours"]:
             self.assertEqual(g.neighbours(case["cell"]), case["neighbours"])
+        return ties
+
+    def test_golden_fixture(self):
+        data = json.loads(FIXTURE.read_text())
+        self.assertEqual(data["grid"]["radius"], 5.0, "regenerate with tests/make_hex_fixture.py at the NZ radius")
+        self.assertGreater(self._golden(data), 0, "fixture should include rounding ties")
+        self.assertEqual(data["map"]["grid"], self.grid.to_dict())
+        self._golden(data["map"])
+
+    def test_js_mirror_on_golden_fixture(self):
+        """web/js/hex.js gives the same answers as the fixture (tests/hex_fixture_check.mjs, run with node)."""
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed; run tests/hex_fixture_check.mjs in any ES-module runtime")
+        out = subprocess.run([node, str(JS_CHECK)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertTrue(out.stdout.startswith("ok "), out.stdout)
 
 
 if __name__ == "__main__":

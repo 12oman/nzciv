@@ -1,12 +1,15 @@
-// Minimap: a pre-rendered thumbnail of the current colours + the camera's view box.
+// Minimap: a pre-rendered thumbnail of the current colours + the camera's view box, plus the inset frames.
+// The thumbnail fits the whole map inside MAX_W × MAX_H css px, so a wide country (usaciv: 230 px wide) and a tall
+// one (NZ: about 171 × 240 px) both fit beside the lens dock (css #lens-area keeps 266 px clear on the left).
+const MAX_W = 230, MAX_H = 240;
+
 export class Minimap {
   constructor(canvas, world, camera, onJump) {
     this.canvas = canvas;
     this.w = world;
     this.cam = camera;
-    const W = 230;
-    this.k = W / world.raw.width;
-    this.cssW = W;
+    this.k = Math.min(MAX_W / world.raw.width, MAX_H / world.raw.height);
+    this.cssW = Math.round(world.raw.width * this.k);
     this.cssH = Math.round(world.raw.height * this.k);
     const dpr = window.devicePixelRatio || 1;
     canvas.width = this.cssW * dpr;
@@ -38,6 +41,13 @@ export class Minimap {
     for (let i = 0; i < g.size; i++) {
       ctx.fillStyle = this.w.colors[i];
       ctx.fillRect((g.cx(i) - g.W / 2) * k, (g.cy(i) - g.H / 2) * k, cw, ch);
+    }
+    // Inset frames (the Chathams), as on the map: the islands are drawn away from their true position.
+    ctx.strokeStyle = "rgba(240,226,180,.85)";
+    ctx.lineWidth = Math.max(1, this.dpr);
+    for (const ins of this.w.projection?.insets || []) {
+      const [x0, y0, x1, y1] = ins.frame;
+      ctx.strokeRect(x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k);
     }
     this.sig = "";
     this.draw();

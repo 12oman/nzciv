@@ -647,7 +647,7 @@ export function drawBanners(ctx, cam, w, state, yields, nation = state.nation) {
       if (tiered && city !== hov) tiers++;
     }
 
-    const col = w.stateColor[w.raw.owner[city.cell]] || [190, 190, 190];
+    const col = w.regionColor[w.raw.owner[city.cell]] || [190, 190, 190];
     const selected = sel === city;
     const dimmed = !selected && w.dim && w.dim[city.cell];
     const alpha = Math.min(focused || city === hov ? 1 : FOCUS_FADE, dimmed ? 0.5 : 1);

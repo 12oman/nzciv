@@ -115,7 +115,7 @@ export function buildModel(app, city) {
   const N = cities.length;
   const owner = w.raw.owner;
   const stateIdx = city.cell != null ? owner[city.cell] : -1;
-  const stateRGB = w.stateColor[stateIdx] || [201, 164, 92];
+  const stateRGB = w.regionColor[stateIdx] || [201, 164, 92];
 
   const footprint = (Array.isArray(city.footprint) && city.footprint.length ? city.footprint : [city.cell])
     .filter((c) => c != null && c >= 0);
@@ -178,8 +178,8 @@ export function buildModel(app, city) {
 
   const peers = (city.peers || []).map((id) => app.cityById.get(id)).filter(Boolean);
   const states = (city.states || []).map((abbr) => {
-    const i = w.raw.states.findIndex((s) => s.abbr === abbr);
-    return { abbr, index: i, name: i >= 0 ? (app.data.states?.[i]?.name || w.raw.states[i].name) : abbr };
+    const i = w.raw.regions.findIndex((s) => s.abbr === abbr);
+    return { abbr, index: i, name: i >= 0 ? (app.data.states?.[i]?.name || w.raw.regions[i].name) : abbr };
   });
   const residentsSum = tiles.reduce((a, t) => a + (t.residents || 0), 0);
 

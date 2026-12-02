@@ -6,8 +6,14 @@
 
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
+// Zoom caps are hex radii in css px (Rpx = R × scale), so a 5 km and a 25 km grid zoom in to the same hex size.
+// MAX_RPX 150 is usaciv's 6 px/km at R = 25 km. The zoom-out floor (minScale) is set by main.js from the home fit.
+export const MAX_RPX = 150;
+const DEFAULT_R = 25; // grid radius assumed when none is given (usaciv)
+
 export class Camera {
-  constructor(worldW, worldH) {
+  // opts.R: the hex radius in km (world.json grid.radius); maxScale = MAX_RPX / R.
+  constructor(worldW, worldH, { R = DEFAULT_R } = {}) {
     this.worldW = worldW;
     this.worldH = worldH;
     this.x = worldW / 2;
@@ -16,8 +22,9 @@ export class Camera {
     this.fitScale = 1; // scale of the home view (last successful fit())
     this.w = 1;
     this.h = 1;
+    this.R = R;
     this.minScale = 0.05;
-    this.maxScale = 6;
+    this.maxScale = MAX_RPX / R;
     this.zoomTarget = null; // {scale, sx, sy}: eased wheel/keyboard zoom around a screen anchor
     this.flight = null; // {path, x1, y1, s1, t, ms}
     this.pan = { x: 0, y: 0 }; // keyboard panning, screen px per second

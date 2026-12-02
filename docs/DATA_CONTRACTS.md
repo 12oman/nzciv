@@ -1,24 +1,141 @@
-# Data contracts (v2)
+# Data contracts (v3)
 
 The pipeline (Python) and the browser (web/js) agree on these files in `web/data/`. Change a contract here first, then on
-both sides. All coordinates are **map km**: Albers equal-area, origin top-left, y **down** (see `pipeline/core/geo.py`).
-Per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + col` (pointy-top, odd-r layout, see
-`pipeline/core/hexgrid.py` ⇄ `web/js/hex.js`). `null` always means "no data". Never write `0` as a stand-in for "unknown".
+both sides. All coordinates are **map km**: Albers equal-area (NZ parameters, see world.json `projection`), origin
+top-left, y **down** (see `pipeline/core/geo.py`). Per-cell arrays have length `grid.cols * grid.rows`, with index
+`row * cols + col` (pointy-top, odd-r layout, see `pipeline/core/hexgrid.py` ⇄ `web/js/hex.js`). `null` always means
+"no data". Never write `0` as a stand-in for "unknown".
+
+v3 is the Aotearoa New Zealand contract (nzciv, a port of usaciv by Andrej Karpathy). The plan behind it is
+`PORT_PLAN.md` §2, §5 and §6; the calls already made are in `DECISIONS.md`. Anything not yet decided is marked
+**TBD (gate …)** or **TBD (M…)**: fill it in here when it is decided, then build both sides.
+
+## Hex radius
+
+**R = 5 km** (gate D2, decided in M2; DECISIONS D2a). `R` below always means this number. The trial builds are
+reproducible with `NZCIV_HEX_R=<R> uv run --frozen python -m pipeline build world --force` (the override is for
+trials only; the constant is `HEX_RADIUS_KM` in `pipeline/build/world.py`).
+
+Measured on the M2 build (2026-12-02). lenses.json, home-view Rpx and frame time could not be measured yet (no NZ
+lenses or browser port at M2); they are re-measured at M4 and in the browser M2 work.
+
+| R | land hexes | grid (cols × rows) | world.json raw / gzip | lenses.json raw / gzip | smallest region (Nelson) hexes | home Rpx 1440 × 900 / 390 × 844 | home frame (ms) |
+|---|---|---|---|---|---|---|---|
+| **5 km** | **4,081** | 140 × 225 (31,500 cells) | 1,181 kB / 125 kB | not built (M4) | 6 | not measured | not measured |
+| 6 km | 2,840 | 117 × 188 (21,996 cells) | 840 kB / 96 kB | not built (M4) | 3 | not measured | not measured |
+| 8 km | 1,589 | 88 × 141 (12,408 cells) | 496 kB / 65 kB | not built (M4) | 2 | not measured | not measured |
+
+Why R = 5 km: it is the only trial radius inside the 3,000–4,500 land-hex target (4,081), and world.json stays under
+the 1.5 MB raw / 350 kB gzip budget (1,181 kB / 125 kB). Nelson keeps 6 hexes (3 at R 6, 2 at R 8), the narrow lakes
+keep their shape (lake hexes touching each lake: Wakatipu 5, Te Anau 5, Taupō 12, Pukaki 3, Rotorua 1), Banks Peninsula is 16 land hexes
+(its harbours are narrower than a hex), and the Marlborough Sounds still read as a broken coast. R 6 drops under the target (2,840) and
+shrinks Wakatipu to a single hex; R 8 is a performance fallback only. Per-cell arrays are 3.0× the US map's
+(31,500 vs 10,530 cells); a gzip payload of 125 kB leaves room for the M4 lens payload. The full measurements are in
+DECISIONS D2a.
+
+After the M2 review fixes (DECISIONS D2b: lake arms, sound and fiord channels, retuned relief, named summits, TA
+minimum) the R 5 build has **4,054** land hexes (relief flat 1,493 / hills 1,404 / mountains 1,132 / peaks 25), 67
+lake hexes, Nelson 6, and world.json is 1,181 kB raw / 126 kB gzip.
+
+## Units of geography
+
+| Concept (usaciv) | nzciv | Code | Where |
+|---|---|---|---|
+| state | **region**: the 16 regions of Stats NZ Regional Council 2025, plus the Chatham Islands as an unranked 17th map entry | `code` = REGC 2-digit (`"01"`…`"18"`, `"99"` for the Chathams); `abbr` = ISO 3166-2:NZ suffix (`AUK`, `BOP`, `CAN`, `CIT`, `GIS`, `HKB`, `MBH`, `MWT`, `NSN`, `NTL`, `OTA`, `STL`, `TAS`, `TKI`, `WGN`, `WKO`, `WTC`) | world.json `regions`, `owner`; regions.json |
+| county | **territorial authority (TA)**: 67, including the Chatham Islands Territory; Auckland is one TA (076) | `code` = TA 3-digit (`"001"`…`"076"`); Stats NZ's 999 (area outside TA) is not used | world.json `tas`, `ta`; tas.json |
+| (lens spreading unit: county) | **lens unit**: the unit lens values are spread from. **TBD (gate D6): SA3 (default), SA2 or TA** | the unit's Stats NZ code | `_world.unit_samples`; lenses.json `unit` |
+| CBSA (metro/micro) | **functional urban area (FUA 2026)**: 55, in four classes | `id` = 4-digit FUA2026 code (`"1001"` Auckland … `"4024"`) | cities.json |
+| national capital (Washington) | **Wellington** (FUA `"1004"`) | | cities.json `capital` |
+| foreign land (Canada, Mexico) | none (`owner == -2` reserved, unused) | | world.json `owner` |
+
+* **Regions** are administrative colours, not civilisations: no copy or field says "claim", "conquer" or "territory
+  taken". Names are the place names without "Region" ("Northland", "Waikato", "Manawatū-Whanganui", "Hawke's Bay"), so
+  labels fit; Stats NZ's official name ("Northland Region") goes in `full`. The Chathams entry is
+  `{code: "99", abbr: "CIT", name: "Chatham Islands", ranked: false}` (Stats NZ files it as region 99, "Area Outside
+  Region"). It is on the map (in the inset) but is never ranked among the regions, and its GDP is null (DECISIONS D5.8).
+* **TAs may span regions** (Taupō, Rangitīkei, Waitomo, Tararua, Waitaki and others). A TA does not have to sit in its
+  cell's owner region; tas.json records every region it touches (`regions`) and its largest part (`region`).
+* **FUA classes** (Stats NZ TFUA2026): `fua_class` is one of `metropolitan` (TFUA 1 "Metropolitan area", 6 FUAs),
+  `large_regional` (2 "Large regional centre", 11), `medium_regional` (3 "Medium regional centre", 15) or
+  `small_regional` (4 "Small regional centre", 23). `fua_class_name` carries Stats NZ's exact class name. TFUA 9
+  ("Outside FUA") is not a city.
+* Names are the official names, with macrons, as the source publishes them (LINZ NZ Gazetteer for places, with dual
+  names such as "Aoraki / Mount Cook"; Stats NZ area names exactly as Stats NZ publishes them, even where it drops a
+  macron, e.g. "Whangarei District"). `check` compares names in regions, TAs and cities with the source strings.
+* Search and hash lookups by name are case- and macron-insensitive: NFD-normalise, strip U+0304 (combining macron),
+  lower-case, and fold the "/" of dual names (either half matches).
+
+## Global rules (money, units, confidentiality, Māori data)
+
+* **Money** is NZD (whole dollars, not thousands or millions) unless the key says otherwise: keys end `_nzd`, or
+  `_mnzd` for millions; a unit string is `"nzd"`. Display uses `toLocaleString("en-NZ")` and "$" ("NZ$" in share images
+  and out-of-context tooltips). Rent is **weekly** (nation.json `rent_period: "week"`).
+* **Units** are metric: km, km², tonnes, tonne-km, kg, MW, ha, head (livestock). No short tons, miles, pounds or acres.
+* **Confidentiality (FRR3).** Stats NZ census and business counts are randomly rounded to base 3 (fixed random rounding,
+  FRR3; large totals may be rounded further). Every source maps the sentinels `-999`, `-997`, `C`, `..`, `S`, `NULL`,
+  `Suppress` and blank to `null` in `process()`; a sentinel never reaches a builder as a number and never becomes 0.
+  A value that is a **sum of rounded counts** (an FUA built from SA1/SA2 counts, a hex share) is an estimate: it carries
+  `approx: true`, or its key is listed in the record's `estimated` field, or the row has a `*_note` saying so, and the
+  UI shows it with ≈. A **median** exists only where Stats NZ publishes it for that geography; medians are never
+  averaged, recomputed from bands or aggregated, so many are null and say so (DECISIONS D5.9). Every caveat that
+  shows a census count mentions random rounding.
+* **Māori data (D10, DECISIONS D5.6).** Only aggregated, published Stats NZ census figures are used: the share of
+  people of Māori descent, the share who speak te reo Māori, and Māori religions as Stats NZ classifies them inside the
+  religion lenses. These fields are **Māori data**:
+
+  | File | Field |
+  |---|---|
+  | lenses.json | `maori_descent`, `te_reo` (both `maori_data: true`), `largest_religion` (its `maori_religions` category) |
+  | tas.json | `maori_descent`, `te_reo`, `largest_religion` |
+
+  Each such lens has `"maori_data": true` and its `note` must contain this caveat (wording may be tightened in M6, but
+  it must keep the three points: aggregate published data, Māori data sovereignty with Te Kāhui Raraunga named, no
+  deficit framing):
+
+  > Māori data: aggregate counts published by Stats NZ from the 2023 Census. Māori data sovereignty applies; see
+  > Te Kāhui Raraunga's Māori Data Governance model. Shown as a description of places, not of people or iwi.
+
+  `check` FAILs a `maori_data` lens whose `note` does not contain "Te Kāhui Raraunga". No other ethnicity lens exists
+  in v1. **Never** stored, mapped or drawn: iwi rohe, iwi affiliation, marae, wāhi tapu, wāhi tūpuna or Treaty
+  settlement areas. Source ids and Wikidata classes are grep-checked for them.
+* **Estimates** are marked ≈ wherever they are shown. **Every lens** states its caveat (`note` is required). **Selections**
+  (cities' positions, districts, wonders, routes, sites) follow rules that are published inside the data files as text.
 
 ## Pipeline conventions
 
 * **Sources** (`pipeline/sources/*.py`) are discovered automatically: any `Source` subclass with `info = SourceInfo(...)`.
   `process()` returns a dict. It may include `"vintage"` (str) and `"_files"` (list of raw-file paths relative to
-  `data/raw/<id>/` that this processing actually used; the Almanac cites only those).
+  `data/raw/<id>/` that this processing actually used; the Almanac cites only those). `SourceInfo` records the licence in
+  the publisher's exact words, including grey-area notes.
 * **Builders** (`pipeline/build/*.py`) are discovered automatically: a module with `REQUIRES`, `PRODUCES` and `build()`.
-  They run in dependency order. Interims made by builders start with `_`. Helpers without `build()` (e.g. `yields.py`) are fine.
-* The **`_world` interim** (made by `world`) holds: `grid`, `projection` (`MapProjection` kwargs), `owner`, `county`,
-  `county_samples` (7 county indices per US cell, `[]` for other cells; sample 0 = centre), `states` (fips list, same order as
-  world.json states), `counties` (geoid list), `water`, `cover`, `pct` (same as world.json). Builders that need to know whether a
-  cell is land must use `owner[cell] >= 0`.
+  They run in dependency order (`world` → `cities` → `resources` → `regions`, `tas`, `lenses`, `disasters`, `citizens`,
+  `districts`, `infrastructure` → `trade`, `defence` → `wonders` → `catalog`). Interims made by builders start with `_`.
+  Helpers without `build()` (e.g. `yields.py`, `growth.py`) are fine.
+* The **`_world` interim** (made by `world`) holds: `grid`, `projection` (`MapProjection` kwargs, insets included),
+  `owner`, `ta`, `ta_samples` (7 TA indices per NZ land cell, `[]` for other cells; sample 0 = centre),
+  `unit` (the lens unit's name, `"sa3"` until gate D6 decides), `unit_samples` (7 lens-unit indices per NZ land cell,
+  same points and order; `[]` elsewhere), `units` (the lens unit's codes, the list `unit_samples` index into; SA3 2026
+  areas with geometry, sorted by code), `sa2_samples` (7 SA2 indices, same points, used for FUA footprints and for
+  measuring gate D6), `sa2s` (the SA2 2026 codes `sa2_samples` index into), `regions` (code list, same order as
+  world.json `regions`), `tas` (TA code list), `water`, `cover`, `pct` (same as world.json). A sample that hits no
+  polygon is `-1` (sea points of coastal hexes). Builders that need
+  to know whether a cell is land must use `owner[cell] >= 0`.
 * Python is **standard library only**. Downloads go through `Source.download()` (or `Source.download_prefix()` for the
   leading block of a big sorted file), which cache them and record provenance in `data/raw/<id>/manifest.json`;
-  `Source.discard(rel_path)` forgets a cached file that turned out to be bad. All three wrap `core.fetch`.
+  `Source.discard(rel_path)` forgets a cached file that turned out to be bad. All three wrap `core.fetch`. ArcGIS
+  queries are paged with `resultOffset`/`resultRecordCount=2000` until `exceededTransferLimit` is false, and the final
+  count is asserted against `returnCountOnly`. Big files (the place-summaries CSV, the Business Demography CSV) are
+  streamed row by row, never read whole. xlsx is read with `_resource_util.xlsx_rows`.
+* **Keys** are optional (the primary build is keyless). They are read from environment variables or a gitignored `.env`
+  through `pipeline/core/env.py`, never written to code, manifests, logs or URLs saved to disk. Without a key the
+  dependent field is null and `NEEDS.md` says so (e.g. `STATSNZ_ADE_KEY` → FUA `pop_series`).
+* **Manual seeds.** A file a person downloads once goes in `data/raw/<id>/` (its manifest records the original URL); a
+  small hand-transcribed table goes in `pipeline/seeds/<id>.csv` with source URL, retrieval date and transcriber. A file
+  fetched from a pinned Internet Archive snapshot records both the snapshot URL and the original URL, and the Almanac
+  says it is an archived copy (DECISIONS D5.5). Seeds are listed in `NEEDS.md`; every output that depends on one is
+  optional and null-safe.
+* Longitudes: the projection wraps λ − λ0 into (−180°, 180°], so the Chathams at −176.5° (or 183.5°) project next to
+  the mainland. Sources may pass either form.
 * Under `--offline` (`core.fetch.OFFLINE`, `Source.offline`) sources skip discovery requests and use the newest complete
   cached data; a download of a file that is not cached raises `OfflineError`.
 * **Builder checks.** Any module in `pipeline/build/` may define `check(web_dir: Path) -> list[(level, message)]`, level one
@@ -28,158 +145,302 @@ Per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + co
   tests run every discovered check against a dataset without your files); a check that raises is reported as a FAIL.
   Validate your file's shape against this document (keys, types, null rules, cell ranges against world.json) and add a
   short data-quality summary (counts, coverage) as PASS/NOTE lines.
-* **ACS interims.** `acs_1yr` keeps every estimate line (`<TABLE>_<line>`, e.g. `C24010_007`) of its tables for the nation
-  (`geos["0100000US"]`), the states (`geos["0400000USss"]`) and every CBSA (`cbsa["<5-digit code>"]`): `b01003 c24030 b19025
-  b19013 b25064 b25077 b23025` plus, for citizens, `c24010` (occupation; male lines 002-037, female = male + 36), `b01001`
-  (age; male 003-025, female = male + 24), `b01002` (median age), `c08301` (commute), `c15003` (education 25+) and `b05002`
-  (place of birth). Sexes are **not** summed in the interim: builders add male + female lines. Census leaves some small
-  CBSAs out of a table entirely (C24010 has 520 of 536 CBSAs, C08301 525, B05002 535): the CBSA's record then simply lacks
-  those keys (treat as null). `acs_5yr` (`geos["0500000USsscc"]`, counties) adds `b21001` (veterans: `B21001_001` civilian
-  population 18+, `_002` veterans) and `b23025` (`B23025_001` population 16+, `_006` in the armed forces, by residence).
+* **Census interims.** `census23` keeps the 2023 Census totals by topic as Stats NZ publishes them, by SA2 (and SA1
+  where used), keyed by area code and the published `VAR_*` field names (e.g. occupation `VAR_2_701..711`), sentinels
+  already null. `place_summaries` keeps the published values (counts, percents and **medians**) for NZ, regions (RC),
+  TAs (TALB; Auckland is TA 076, its 21 local boards are not used), SA3, SA2 and Urban Rural areas, for the 2018 and
+  2023 censuses, with each value's confidentiality flag. Medians are read only from `place_summaries`. Exact interim
+  shapes: TBD (M3); write them here when the sources land.
 
 ## world.json
 
 ```jsonc
 {
-  "version": 2,
-  "grid": {"radius": 25, "cols": 117, "rows": 90},
-  "width": 5002.0, "height": 3301.7, "margin": 200,
-  "owner":  [int],   // -1 water, -2 foreign land (Canada, Mexico, the Caribbean), >=0 index into states
-  "county": [int],   // index into counties, -1 if none
-  "elev":   [int],   // metres. Land: mean of land samples only. Water: mean of the hex's ETOPO samples below sea
-                     // level (its depth, <= 0); lakes: min(mean, 0); -4000 where ETOPO has no samples
+  "version": 3,
+  "grid": {"radius": R, "cols": …, "rows": …},          // R: see "Hex radius"
+  "width": …, "height": …, "margin": 100,
+  "projection": {                                       // required; the browser reads it (no built-in copy)
+    "kind": "albers", "lat1": -36, "lat2": -46, "lat0": -41, "lon0": 173, "R": 6371.0088,
+    "min_x": …, "max_y": …, "margin": 100,
+    "insets": [{"id": "chathams", "dx": …, "dy": …,     // map-km offset added after projection (y down)
+                "frame": [x0, y0, x1, y1],              // the drawn frame, map km
+                "geo": [lon_min, lat_min, lon_max, lat_max],   // the lon/lat box whose points are moved
+                "lon_min": …, "lat_min": …, "lon_max": …, "lat_max": …,  // the same box as MapProjection kwargs
+                "label": "Chatham Islands / Rēkohu"}]
+  },
+  "owner":  [int],   // -1 water, >= 0 index into regions. -2 (foreign land) is reserved and unused: check FAILs on it
+  "ta":     [int],   // index into tas, -1 if none
+  "elev":   [int],   // metres (ETOPO 2022 15″). Land: mean of land samples only. Water: mean of the hex's samples
+                     // below sea level (its depth, <= 0); lakes: min(mean, 0), so a lake hex's elev is NOT its surface
+                     // level (Taupō reads 0, not ≈ 357 m); -4000 only where no neighbour chain reaches an ETOPO sample
+                     // (none at R 5: the one -4000 cell is a real ETOPO depth)
   "elev_max": [int], // optional: metres, the highest land sample in the hex (0 for water); the art uses it for snow
+                     // (snow line 2,000 m, web/js/terrain.js SNOW_LINE_M). It under-reads every top at this sampling
+                     // (Aoraki's highest sample ≈ 3,150 m, Ruapehu ≈ 2,550, Taranaki ≈ 2,210), so the hexes under
+                     // the named summits in tables.relief carry the published summit height instead
   "water":  [int],   // 0 land, 1 ocean, 2 coast (next to land or shallower than 200 m), 3 lake
   "relief": [int],   // 0 flat, 1 hills, 2 mountains, 3 peaks (alpine). 0 for water. A hex whose lower 60% of land
-                     // samples is flat lowland (spread < 60 m, under 400 m) is eased one class (valley floors)
-  "cover":  [int],   // land-cover id (see tables.cover). 0 = unknown/none (water, foreign land outside NLCD)
-  "pct": {           // share of the cell's land samples, 0..100 ints (US cells; 0 elsewhere)
+                     // samples is flat lowland (spread < 60 m, under 400 m) is eased one class (valley floors).
+                     // Thresholds (std of land samples): hills >= 75 m; mountains >= 230 m or mean >= 900 m; peaks
+                     // mean >= 1,700 m, or a mountain hex whose top sample is >= 2,500 m. The hex under each named
+                     // summit (world.py SUMMITS: Aoraki / Mount Cook, Mount Aspiring / Tititea, Tapuae-o-Uenuku,
+                     // Ruapehu, Taranaki Maunga) is a peak and its land neighbours at least mountains, because hex
+                     // sampling flattens an isolated cone. Rule text in tables.relief
+  "cover":  [int],   // land-cover id (see tables.cover). 0 = unknown/none (water, cells LCDB does not cover)
+  "pct": {           // share of the cell's land samples, 0..100 ints (NZ land cells; 0 elsewhere)
     "forest": [int], "crop": [int], "pasture": [int], "grass": [int], "shrub": [int],
-    "wetland": [int], "developed": [int]
+    "wetland": [int], "developed": [int],
+    "indigenous": [int]   // native forest and bush; a subset of forest (+ shrub classes if M4 agrees), so keys need not sum to 100
   },
   "tables": {
-    "water":  [{"id": 0, "name": "Land"}, {"id": 1, "name": "Ocean", "color": "#1b4266", "rule": "..."}, ...],
+    "water":  [{"id": 0, "name": "Land", "rule": "…"}, {"id": 1, "name": "Ocean", "color": "#1b4266", "rule": "..."}, ...],
     "relief": [{"id": 0, "name": "Flat", "rule": "..."}, ...],
-    "cover":  [{"id": 1, "key": "forest_deciduous", "name": "Deciduous forest", "color": "#4f7a35", "nlcd": [41], "rule": "..."}, ...]
-  },
-  "states":   [{"fips": "01", "abbr": "AL", "name": "Alabama"}],
-  "counties": [{"geoid": "01001", "name": "Autauga County"}],
-  "rivers":   [{"name": "Mississippi", "rank": 1, "pts": [x0, y0, x1, y1, ...]}]   // clipped to the map; no lake centerlines
+    "cover":  [{"id": 0, "key": "none", "name": "None", "rule": "..."},
+               {"id": 2, "key": "forest_evergreen", "name": "Evergreen forest", "color": "#…", "lcdb": [54, 69, 71], "rule": "..."}, ...],
+    "notes":  {"water": "…", "relief": "…", "cover": "…"}   // prose for the Almanac: how each table was derived
+  },                 // id 0 of water (Land) and of cover (none) has no "color"; cover id 0 has no "lcdb" list either
+  "regions": [{"code": "01", "abbr": "NTL", "name": "Northland", "full": "Northland Region", "ranked": true}, …,
+              {"code": "99", "abbr": "CIT", "name": "Chatham Islands", "full": "Area Outside Region", "ranked": false}],
+  "tas":     [{"code": "001", "name": "Far North District"}],
+  "rivers":  [{"name": "Waikato", "rank": 1, "pts": [x0, y0, x1, y1, ...]}]   // clipped to the map; lake centerlines
+                                                                              // only where they cross land hexes
 }
 ```
 
-Cover ids (fixed): 0 none · 1 forest_deciduous · 2 forest_evergreen · 3 forest_mixed · 4 scrub (scrub & desert) ·
+* **Land** is decided per cell by the 7-point majority rule against the LINZ MHWS coastline (> 3.5 of 7 samples at
+  0.6 R), with the sliver fix. **Small islands** (DECISIONS D5.12): an island that wins no hex but whose area is at least
+  40% of a hex gets the hex nearest its centroid as land. Both rules are written into `tables.water` (`rule` text).
+* **Owner** is point-in-polygon against the Stats NZ Regional Council 2025 polygons (unclipped, so they reach 12 nmi to
+  sea and every land point falls in one). A land sample that hits no region goes to the nearest region by hex
+  distance and is reported as a NOTE. `regions` has 17 entries: the 16 regions in REGC code order, then the Chathams.
+* **TA per cell**: the TA under the cell centre (the most common sample when the centre is water). It need not lie in
+  the owner region. Small TAs lose most of their hexes to the centre rule (Hamilton City's urban hexes have centres in
+  Waikato and Waipā Districts), so every TA then gets at least `min(3, max(1, round(land km² / hex area)))` land hexes
+  (`TA_MIN_CAP` = 3): the hexes where it holds the most of the 7 samples (then: centre sample first, then nearest the
+  mean of its sample points), never taking a hex its own TA needs for its minimum. At R 5 this moves 4 hexes: Hamilton
+  City gets the CBD hex, and Kawerau, Napier and Porirua one each, so all 67 TAs have a land hex. Per-cell `ta` is still
+  coarse for city TAs (Hamilton has 2 hexes, one of its 2 urban hexes stays Waikato District); TA statistics should
+  come from `_world.ta_samples` or the TA's own source figures, never from counting cells. `check` reports, as a NOTE,
+  the land cells whose owner is not their TA's most common owner (a regression signal; 132 at R 5, mostly TAs that
+  really span regions).
+* **Lakes**: LINZ Topo50 lake polygons larger than 5 km² for the per-hex lake test. A hex at least 50% covered by them
+  (1 km lattice) is lake; each lake also gets `round(area / hex area)` lake hexes (at least one from 40% of a hex),
+  the hexes it covers most (each at least 15% covered), so narrow lakes keep their length; any hex one lake covers
+  at least 30% (`LAKE_SHAPE_SHARE`) is lake too, so long lakes keep their arms (Wakatipu its dog-leg, 8 hexes;
+  Tekapō 2, Pūkaki 3, Te Anau 7, Wānaka 5, Hāwea 4, Taupō 13, Rotorua 2); and the 7-point rule still makes a water hex
+  lake when its lake points outnumber its sea points. Lake hexes are water (owner -1). Wānaka and Hāwea, a kilometre
+  apart at The Neck, touch at this radius.
+* **Sounds and fiords** (`SOUNDS` in world.py): around the LINZ Gazetteer point of Milford Sound / Piopiotahi,
+  Doubtful Sound / Patea, Tamatea / Dusky Sound, Te Puaitaha / Breaksea Sound (within 10–12 km, a land hex at least
+  20% sea on a 0.5 km lattice) and Queen Charlotte Sound / Tōtaranui and Pelorus Sound / Te Hoiere (within 10 km, at
+  least 40% sea), land hexes become sea, so the drowned valleys show as channels (14 hexes at R 5). The sliver fix
+  never turns them back. Wellington Harbour is not listed: its only candidate hex is Lower Hutt / Petone's urban hex.
+* **Rivers**: Natural Earth 10m `rivers_lake_centerlines`, NZ subset, any scale rank, at least 0.5 km long, simplified
+  to 1 km. Lake centerlines are kept only where they cross land hexes. `rank` is Natural Earth's `scalerank`. Names
+  are the LINZ Gazetteer's official stream name (folded match of "<name> River" or "<name>", nearest the line) without
+  the generic word "River" in each part of a dual name ("Manawatū", "Clutha / Mata-Au", "Te Awa Kairangi / Hutt"),
+  with a pinned alias table (`RIVER_ALIASES`); a river the gazetteer lists only as unofficial (Rakaia, Buller, Taieri)
+  keeps the Natural Earth spelling.
+* **Water elevation**: a water hex without an ETOPO sample (the open-ocean lattice is stride 12, about 3 samples per
+  hex, and stops at 48° S, short of the grid's last row) takes the mean of its neighbours' depths, repeated until every
+  hex that a chain of neighbours links to a sample is filled; -4000 only if none is (none at R 5).
+
+Cover ids (fixed): 0 none · 1 forest_deciduous · 2 forest_evergreen · 3 forest_mixed · 4 scrub ("Scrub & shrubland") ·
 5 grassland · 6 pasture · 7 cropland · 8 wetland · 9 urban · 10 barren · 11 ice.
-Dominant cover per cell = the largest group among its land samples. A cell is **urban** if NLCD 22+23+24 (developed
-low/med/high) ≥ 30% of land samples. NLCD 21 (developed open space) counts toward grassland.
+Source: LCDB v6.0, `Class_2023`, sampled on a 0.5 km NZTM lattice. Mapping (each entry's `lcdb` list):
+
+| cover id | LCDB classes | note |
+|---|---|---|
+| 1 forest_deciduous | 68 | rare in NZ (deciduous hardwoods); that is honest |
+| 2 forest_evergreen | 54, 69, 71 | 71 is exotic plantation |
+| 3 forest_mixed | (none) | unused; kept in the table with a note |
+| 4 scrub | 50, 51, 52, 55, 56, 58, 64, 81 | 64 (harvested forest) carries a caveat |
+| 5 grassland | 2, 15, 43, 44 | 2 (urban parkland/open space) counts as grassland, mirroring the old NLCD 21 rule |
+| 6 pasture | 40, 41 | |
+| 7 cropland | 30, 33 | |
+| 8 wetland | 45, 46, 47, 70, 80 | |
+| 9 urban | 1, 5 | |
+| 10 barren | 6, 10, 12, 16 | |
+| 11 ice | 14 | |
+| (water) | 20, 21, 22 | water, not land |
+
+Dominant cover per cell = the largest group among its land samples (groups: forest 54, 68, 69, 71; scrub 50, 51, 52,
+55, 56, 58, 64, 81; grassland; pasture; cropland; wetland; barren; ice). A forest cell is `forest_deciduous` when 68
+outnumbers 54 + 69 + 71, else `forest_evergreen`. Harvested forest (64) counts as scrub for the dominant cover but as
+forest in `pct.forest`. A cell is **urban** if LCDB 1 + 5 ≥ `URBAN_MIN_PCT` = **30%** of land samples (rounded, as
+`pct.developed`). Chosen at R 5 (DECISIONS D2a): Auckland, Christchurch, Wellington/Lower Hutt, Hamilton, Tauranga,
+Dunedin, Palmerston North, Rotorua (exactly 30%) and one Richmond hex in Tasman District (32%, Nelson's suburbs and
+the airport) read urban, 25 hexes. Timaru reads 26%, and towns under 10,000 at most 12%. The hex under a city's
+gazetteer point need not be urban (Wellington's CBD point falls in a 28% hex next to the urban one).
+`pct` keys: forest = 54, 64, 68, 69, 71 · crop = 30, 33 · pasture = 40, 41 · grass = 2, 15, 43, 44 · shrub = 50, 51,
+52, 55, 56, 58, 81 · wetland = 45, 46, 47, 70, 80 · developed = 1, 5 · **indigenous** = 54, 69 (+ 50, 52, 55: TBD (M4
+lens review)).
+
+**Chatham Islands inset.** The Chathams are drawn in an inset: the same projection, moved by a fixed offset
+(`insets[0].dx`, `dy`) into open ocean inside the frame. The inset adds no cells. Map → lon/lat applies the inverse
+offset when a point is inside `frame`; lon/lat → map applies the offset when a point is inside `geo`. Inset cells sample
+ETOPO, LCDB and the boundaries at their true position. The frame and its label are drawn by `render/map.js`
+("Chatham Islands / Rēkohu", not to position) and by the minimap. Nothing crosses the frame: no road, rail, ferry or
+trade link, route or distance joins a cell inside it to a cell outside it. `check` asserts:
+
+* `projection` is present and round-trips (map → lon/lat → map within 1 m) for a point inside and outside the inset;
+* every cell whose owner is `CIT` lies inside the frame, and no other land cell does;
+* at least 3 hexes of ocean (`water == 1`) lie between the frame and any mainland land or coast cell;
+* no cell has `owner == -2`;
+* no infrastructure link or trade path has one end inside the frame and the other outside.
 
 ## cities.json
 
-A list sorted by population, descending:
+A list sorted by population, descending: one city per FUA 2026 (55).
 
 ```jsonc
 {
-  "id": "35620",                  // 5-digit CBSA code
-  "name": "New York", "full": "New York-Newark-Jersey City, NY-NJ Metro Area",
-  "states": ["NY", "NJ"], "metro": true, "capital": false,   // capital: the national capital (Washington)
-  "x": 3912.1, "y": 1100.4,       // principal city's true position (map km)
+  "id": "1001",                   // 4-digit FUA2026 code, a string
+  "name": "Auckland", "full": "Auckland functional urban area (Metropolitan area)",
+  "regions": ["AUK"],             // ISO abbrs of the regions the FUA touches, largest population first
+  "fua_class": "metropolitan",    // metropolitan | large_regional | medium_regional | small_regional
+  "fua_class_name": "Metropolitan area",   // Stats NZ's exact TFUA2026 name
+  "capital": false,               // true only for Wellington (1004); the browser has no fallback
+  "x": …, "y": …,                 // the main urban core's gazetteer point (map km)
   "cell": 4567,                   // land cell (owner >= 0), unique per city where possible; banners anchor here
-  "population": 20112448, "employed": 9876543,
-  "yields": {"food": 15523, "production": 1059252, "gold": 2.1e12, "science": 1470849, "culture": 252479},  // any may be null
-  "jobs": {"agriculture": 123, "...": null},
-  "median_income": 98000, "median_rent": 1700, "home_value": 650000, "unemployment": 0.0578, "rent_burden": 0.227,
-  "gdp": 2.1e12, "gdp_year": 2024,                       // BEA, current dollars; null if unavailable
-  "gdp_by_industry": {"manufacturing": 1.2e11, "...": null},  // optional. BEA-withheld (D) county values are
-                       // recovered from parent/sibling lines, else the parent's remainder is split in national proportions
-  "gdp_undisclosed": null,          // optional: total minus the industries above when some stay null (usd), else null
-  "gdp_estimated": ["utilities"],   // optional: industries whose value includes an apportioned county figure, or null
-  "growth": 0.0174, "growth_years": [2021, 2025],         // population change, see below
-  "counties": ["34003", "36005", "..."],                  // member county GEOIDs (OMB delineation, list 1), sorted
-  "footprint": [3721, 3722, 3845, "..."],                 // US land cells of the metro, sorted (see below)
-  "pop_series": {"2020": 20081935, "2021": 19708911, "...": null, "2025": 20112448},  // PEP, or null
-  "ranks": {"population": 1, "gdp": 1, "gdp_per_capita": 12, "growth": 301,
+  "population": …, "employed": …,
+  "population_note": "Sum of SA1 counts, each randomly rounded to base 3",
+  "yields": {"food": …, "production": …, "gold": …, "science": …, "culture": …},  // any may be null
+  "jobs": {"agriculture": …, "...": null},       // workers by ANZSIC06 division, keys as nation.json industries
+  "median_income": …, "median_rent": …,          // published values only (see below), else null; rent is weekly
+  "median_basis": "urban core Auckland" | null,
+  "home_value": null, "rent_burden": null,       // no open NZ source in v1: always null
+  "unemployment": 0.04,
+  "gdp": …, "gdp_year": 2025,                    // NZD, apportioned (D7); year = YE March
+  "gdp_by_industry": {"manufacturing": …, "...": null},
+  "gdp_undisclosed": null,          // NZD: total minus the industries above when some stay null, else null
+  "gdp_estimated": ["agriculture", "..."],   // always set: the industries whose value is apportioned (all, in v1)
+  "gdp_basis": "Apportioned from Stats NZ regional GDP by Business Demography employee counts",
+  "growth": 0.05, "growth_years": [2018, 2023],  // census population change, see below
+  "growth_note": null,              // a short reason when growth is null
+  "tas": ["076"],                   // TA codes the FUA overlaps, largest population share first
+  "footprint": [3721, 3722, 3845, "..."],        // NZ land cells of the FUA, sorted (see below)
+  "pop_series": {"2023": …, "...": null, "2026": …} | null,   // ERP; null without STATSNZ_ADE_KEY
+  "ranks": {"population": 1, "gdp": 1, "gdp_per_capita": 12, "growth": 30,
             "food": 1, "production": 1, "gold": 1, "science": 1, "culture": 1},     // 1 = top; null if value null
-  "peers": ["31080", "16980", "..."]                      // ids of the 5 cities closest in population
+  "peers": ["1005", "1004", "..."]                // ids of the 5 cities closest in population
 }
 ```
 
-* **`footprint`**: the hexes that make up the metro on the map (City view). A US land cell (`owner >= 0`) belongs to
-  a city when at least 4 of its 7 county samples (`_world.county_samples`) fall in the CBSA's member counties. The
-  city's own `cell` is always included, even when it fails that test (a small metro, or a banner cell nudged away), so
-  `footprint` is never empty. A cell is in at most one footprint by the majority rule, but a city's own `cell` may also
-  sit in a bigger neighbour's footprint.
-* **`counties`**: the CBSA's member counties from the OMB delineation (`cbsa_delineation`, list 1), the same list GDP is
-  summed over. Some may be outside the map's county list (none are, today).
-* **`pop_series`**: `{year (string): population}` for every year of the population-estimates vintage (2020 … latest,
-  `pep_population`), on today's metro borders. A year without an estimate is `null`; the whole field is `null` when the
-  CBSA is not in the estimates or its county list there differs from the delineation (the same guard as `growth`).
-  These are PEP numbers, so the latest year will not equal the ACS `population`.
-* **`ranks`**: rank among all cities in cities.json (metro and micro), 1 = highest, for `population`, `gdp`,
-  `gdp_per_capita` (`gdp / population`), `growth` (1 = fastest growing) and each yield key. `null` where the value is
-  null; non-null ranks are a permutation of 1..N, ties broken by population.
+* **Position**: the LINZ Gazetteer point of the FUA's main urban core, matching the FUA name to `feat_type` City or
+  Town (Official status first, macron-insensitive); else the centroid of the largest Urban Rural area in the urban core
+  (IFUA 101). `cell` is the land cell there, or the nearest within `ceil(40 km / (√3 R))` rings; `free_cell` keeps cities
+  2 rings apart where it can.
+* **`footprint`**: the hexes that make up the FUA on the map (City view). A NZ land cell (`owner >= 0`) belongs to an
+  FUA when at least 4 of its 7 SA2 samples (`_world.sa2_samples`; SA2 → FUA via `statsnz_concordance`) are SA2s of the
+  FUA. The city's own `cell` is always included, so `footprint` is never empty. A cell is in at most one footprint by
+  the majority rule, but a city's own `cell` may also sit in a bigger neighbour's footprint. Inset cells belong to no
+  footprint (the Chathams have no FUA).
+* **`tas`**: the TAs the FUA's SA2s fall in (via the concordance), largest population share first. Member SA2s are a
+  pipeline detail and are not in the web data.
+* **`population`**: 2023 Census usually resident population count, summed over the SA1s in the FUA (SA1 → FUA via the
+  concordance). It is a sum of randomly rounded counts, so `population_note` says so and the UI may show ≈.
+  `employed` (full-time + part-time) and the yields' worker counts are summed the same way.
+  `unemployment` = unemployed ÷ (employed full-time + part-time + unemployed).
+* **Medians** (`median_income` = median household income, `median_rent` = median weekly rent): the
+  `place_summaries` value for the FUA's principal **Urban Rural** area, with `median_basis: "urban core <UR name>"`;
+  otherwise null with `median_basis: null`. Never averaged or recomputed (DECISIONS D5.9).
+* **Gold (GDP, DECISIONS D7)**: Stats NZ regional GDP by industry is apportioned to FUAs by Business Demography
+  employee counts (EC). For region r and industry i, the FUA's part is `GDP(r,i) × EC(FUA ∩ r, i) / EC(r, i)`; what is left
+  is the region's `rest` (regions.json `gdp_parts`). Rounding is exact-sum (largest remainder to 0.1 NZD m). An FUA in two
+  regions adds its parts. Tasman and Nelson, which Stats NZ publishes combined, are first split the same way and
+  flagged. Every apportioned value is shown with ≈, and the method is in the Almanac. CONFIDENTIAL cells are
+  recovered as parent minus disclosed siblings where that is exact, otherwise left null and counted in
+  `gdp_undisclosed`.
+* **`pop_series`**: `{year (string): population}` for each 30 June of the subnational estimates (2023 base) on 2026 FUA
+  boundaries, from ADE `POPES_SUB_010`. It needs `STATSNZ_ADE_KEY`; without it the field is `null` and NEEDS.md says so.
+  These are estimates, so the 2023 value will not equal the census `population`.
+* **`ranks`**: rank among all cities in cities.json, 1 = highest, for `population`, `gdp`, `gdp_per_capita`
+  (`gdp / population`), `growth` (1 = fastest growing) and each yield key. `null` where the value is null; non-null
+  ranks are a permutation of 1..N, ties broken by population.
 * **`peers`**: the 5 other cities whose population is closest to this one's, by ratio (|log(p / q)|), nearest first.
 
-**Growth** (cities, states and `nation.nation`): `growth = population(end) / population(2021) - 1`, a fraction
-(0.0174 = +1.74%), over `growth_years = [2021, end]`, where `end` equals nation.json `year` (the ACS year the panels
-show). Both populations come from one vintage of the Census population estimates (PEP, source `pep_population`), which
-estimates every year on the current (July 2023) metro delineations and with the same methods. So a city's growth is
-like for like: no county added or dropped between the two years (e.g. Chicago without Kenosha County in both years,
-Connecticut's planning regions back to 2020, renamed areas such as Kiryas Joel-Poughkeepsie-Newburgh), and no mix of
-estimate vintages. `population` itself stays the ACS 1-year total; the two are different estimates and will not
-divide exactly. The same `growth_years` is used in every file; it is null only when no estimates were fetched.
-`growth` is **null** (never a guess) when:
+**Growth** (cities, regions and `nation.nation`; DECISIONS D5.10): `growth = population(2023) / population(2018) - 1`,
+a fraction (0.05 = +5%), over `growth_years = [2018, 2023]`: census usually resident population counts, both on 2023
+SA2 boundaries (Stats NZ publishes the 2018 and 2023 counts on the same boundaries). For a city they are summed over
+the FUA's SA2s, so the change is like for like (no area added or dropped between the two years) and keyless. Regions
+and the nation use the published census counts on the same basis, so every growth figure in the app is one method.
+`growth_years` is the same in every file and ends at nation.json `year`. `growth` is **null** (never a guess, with a
+`growth_note`) when:
 
-* |growth| > 25% (a sanity cap; no area comes near it);
-* for cities: the CBSA is not in the PEP metro file, or its member counties there differ from the OMB delineation
-  the rest of the map uses (`cbsa_delineation`). See `pipeline/build/growth.py`.
+* |growth| > 25% (a sanity cap; `MAX_GROWTH`);
+* a member SA2 has no published count (null) in either census.
 
-Currently every city, every state and the nation have a rate. `check` fails if a state or the nation has none while
-`growth_years` is set, if rows disagree on `growth_years`, or if it does not end at nation.json `year`.
+`check` fails if a ranked region or the nation has no growth while `growth_years` is set, if rows disagree on
+`growth_years`, or if it does not end at nation.json `year`.
 
-## states.json
+## regions.json
 
-A list in the same order as world.json `states`, each with the same economic fields as a city (`population`, `employed`,
-`yields`, `jobs`, medians, `unemployment`, `rent_burden`, `gdp`, …) plus `fips`, `abbr`, `name`,
-`growth`/`growth_years` (as above), `ranks: {yieldKey: 1..49}` (1 = largest), and `label: {x, y, angle, size}` (null
-for a state without hexes, i.e. DC). `label` is an optional suggested anchor for the big state name: `angle` in degrees
-clockwise, `size` a suggested font height in map km, clamped to 14..110 km. The 14 km minimum can exceed very small
-states (RI, DE), so the frontend should still clamp or hide those labels. The frontend may compute its own.
+A list in the same order as world.json `regions` (17 entries), each with the same economic fields as a city
+(`population`, `employed`, `yields`, `jobs`, medians, `unemployment`, `gdp`, …) plus `code`, `abbr`, `name`, `full`,
+`ranked`, `growth`/`growth_years` (as above), `pop_series` (`statsnz_spe` 30 June estimates, keyless, 2023 base; the
+2025 and 2026 releases stitched after checking both are "2023-base"), `ranks: {yieldKey: 1..16}` (1 = largest; null
+for the Chathams and wherever the value is null), and `label: {x, y, angle, size}`. `label` is an optional suggested
+anchor for the big region name: `angle` in degrees clockwise, `size` a suggested font height in map km, clamped to
+`max(2.5 R, 6)` .. 60 km (Nelson needs ≈ 6 km, Canterbury ≈ 60 km). The minimum can exceed very small regions
+(Nelson), so the frontend should still clamp or hide those labels; it may compute its own. The Chathams label sits
+inside the inset frame.
 
-Also, per state:
+Economic values are the published RC rows (`place_summaries` for population, employment and medians; Stats NZ regional
+GDP). The Chathams entry has `gdp: null` (no published series; DECISIONS D5.8) and `ranked: false`.
+
+Also, per region:
 
 ```jsonc
-"land": {"forest": 0.312, "crop": 0.204, "pasture": 0.051, "grass": 0.12, "shrub": 0.08, "wetland": 0.06,
-         "developed": 0.044},   // or null (no hexes, i.e. DC)
-"energy": {"unit": "MW", "total": 30530,
-           "by_type": {"nuclear": 3937, "hydro": 0, "coal_plant": 0, "gas_plant": 5100, "geothermal": 0,
-                       "pumped_storage": 0, "wind": 0, "solar": 7250, "battery": 4200},
-           "sites": {"nuclear": 1, "hydro": 0, "...": 0},
-           "note": "Only the mapped sites in resources.json ... not the state's total capacity."}
+"gdp_parts": {"fuas": {"1001": …}, "rest": …,      // NZD; Σ fuas + rest = the published regional total
+              "by_industry": {"manufacturing": {"fuas": {"1001": …}, "rest": …}, "...": null}},   // null if GDP is null
+"gdp_estimated": ["agriculture", "..."] | null,    // Tasman and Nelson: industries split from the combined series
+"land": {"forest": 0.312, "crop": 0.024, "pasture": 0.41, "grass": 0.12, "shrub": 0.08, "wetland": 0.01,
+         "developed": 0.014, "indigenous": 0.25},   // or null (no land cells)
+"energy": {"unit": "MW", "total": …,
+           "by_type": {"hydro": …, "geothermal": 0, "wind": …, "solar": …, "battery": …, "gas_plant": 0,
+                       "coal_plant": 0, "diesel": 0},
+           "sites": {"hydro": 3, "...": 0},
+           "note": "Only the mapped sites in resources.json ... not the region's total capacity."}
 ```
 
-* **`land`**: land-cover shares as **0..1 fractions**: the mean of world.json `pct` over the state's cells
-  (`owner == index`) that have land-cover samples (`cover > 0`). Keys are world.json `pct` keys. `null` for a state
-  without such cells (DC).
-* **`energy`**: MW summed from resources.json items whose `cell` is in the state, for every resource type with unit
-  `MW` (all such types appear; `0` means no mapped site, a real zero for the map, not for the state). **It only counts
-  the mapped sites above each type's threshold** (e.g. gas plants ≥ 1,500 MW, wind ≥ 500 MW per hex; see the types'
-  `description`), so it is **not** the state's total generating capacity; `note` says so in plain words for the UI.
-  Items count in their resources.json `state`; a site EIA files once per state (Hoover Dam, AZ + NV) is one item
-  and counts in the state of its larger part. `sites` = number of mapped sites per type.
+* **`gdp_parts`** (D7): for each industry and in total, the FUA parts of this region plus `rest`. `check` asserts that,
+  for every region and industry, `Σ fuas + rest` equals the published regional value within 0.5 NZD m, and that
+  Tasman + Nelson equal the published combined value. FUA ids are cities.json ids.
+* **`land`**: land-cover shares as **0..1 fractions**: the mean of world.json `pct` over the region's cells
+  (`owner == index`) that have land-cover samples (`cover > 0`). Keys are world.json `pct` keys. `null` for a region
+  without such cells.
+* **`energy`**: MW summed from resources.json items whose `region` is this one, for every resource type with unit `MW`
+  (all such types appear; `0` means no mapped site, a real zero for the map, not for the region). **It only counts the
+  mapped sites above each type's threshold** (see the types' `description`), so it is **not** the region's total
+  generating capacity; `note` says so in plain words for the UI. `sites` = number of mapped sites per type.
   `energy` is `null` if resources.json was not built.
 
 ## nation.json
 
 ```jsonc
 {
-  "vintage": "ACS 2025 1-year", "year": 2025,
-  "gdp_vintage": "BEA CAGDP2, 2024",
-  "nation": { /* same economic shape as a city */ },
+  "vintage": "2023 Census", "year": 2023,
+  "gdp_vintage": "Stats NZ regional GDP, YE March 2025",
+  "growth_vintage": "2018 and 2023 Censuses (2023 SA2 boundaries)", "growth_years": [2018, 2023],
+  "currency": "NZD", "rent_period": "week", "locale": "en-NZ",
+  "nation": { /* same economic shape as a city; place_summaries code "NZ" */ },
   "yields": [{"key": "food", "icon": "y-food", "emoji": "🌾", "label": "Food", "color": "#7fbf3f",
-              "unit": "workers|usd", "description": "..."}],
-  "industries": {"agriculture": "Agriculture, forestry, fishing & hunting"}
+              "unit": "workers|nzd", "description": "..."}],
+  "industries": {"agriculture": "Agriculture, Forestry and Fishing"}   // one per ANZSIC06 division A–S
 }
 ```
+
+Yields (descriptions name the Stats NZ source): `food` = workers in ANZSIC06 A (Agriculture, Forestry and Fishing),
+census by usual residence; `production` = workers in B + C + E (mining, manufacturing, construction); `gold` = GDP in
+NZD (unit `nzd`); `science` = workers in M + J (professional, scientific and technical; information media and
+telecommunications); `culture` = workers in R (arts and recreation services).
+
+`industries` keys (the `jobs` keys), one per ANZSIC06 division: `agriculture` A, `mining` B, `manufacturing` C,
+`utilities` D, `construction` E, `wholesale` F, `retail` G, `accommodation` H, `transportation` I, `information` J,
+`finance` K, `real_estate` L, `professional` M, `admin` N, `public_admin` O, `education` P, `health` Q, `arts` R,
+`other` S. Labels are the ANZSIC06 division names. `gdp_by_industry` uses the same keys where regional GDP's industry
+maps one to one; regional GDP's extra lines (e.g. owner-occupied property operation, taxes on products): TBD (M3).
 
 ## lenses.json
 
@@ -187,129 +448,166 @@ Produced by `pipeline/build/lenses.py`.
 
 ```jsonc
 {
-  "vintage": "ACS 2024 5-year",
+  "vintage": "2023 Census",
+  "unit": "SA3",                  // the lens unit: TBD (gate D6), one of "SA3" | "SA2" | "TA"
+  "unit_rule": "…",               // how unit values are spread to hexes, quotable in the Almanac
   "groups": [{"id": "people", "name": "People"}, {"id": "prosperity", "name": "Prosperity"}, {"id": "knowledge", "name": "Knowledge"},
-             {"id": "life", "name": "Daily life"}, {"id": "land", "name": "Land"}],
+             {"id": "life", "name": "Daily life"}, {"id": "faith", "name": "Faith"}, {"id": "hazards", "name": "Hazards"},
+             {"id": "land", "name": "Land"}],
   "lenses": [{
     "id": "density", "group": "people", "name": "Population", "icon": "l-people", "emoji": "👥",
-    "unit": "people / km²", "format": "int|usd|pct|float|minutes|years",   // pct values are 0..1 fractions
-    "scale": "log|linear", "domain": [1, 2000],   // 2nd-98th percentile of the hex values, computed at build time "ramp": ["#..", "..."], "higher_is": "good|bad|neutral",
-    "source": "acs_5yr", "description": "...",
-    "values": [number|null],       // per cell; null on non-US cells
-    "note": "..."                  // optional: a short caveat the legend always shows (e.g. what a count does not measure)
+    "unit": "people / km²", "format": "int|nzd|pct|float|years|category",   // pct values are 0..1 fractions
+    "scale": "log|linear", "domain": [1, 2000],   // 2nd-98th percentile of the hex values, computed at build time
+    "ramp": ["#..", "..."], "higher_is": "good|bad|neutral",
+    "source": "census23", "vintage": "2023 Census",   // per-lens vintage optional (defaults to the file's)
+    "unit_level": "unit|TA|RC|hex",   // where the value comes from: the lens unit, TAs, regions, or the hex itself
+    "maori_data": true,               // only on Māori data lenses (see Global rules)
+    "description": "...",             // states the recipe and the spreading rule
+    "values": [number|null],          // per cell; null on cells outside NZ land
+    "note": "..."                     // required on every lens: the caveat the legend always shows
   }]
 }
 ```
 
+* **Spreading.** Each NZ land hex is sampled at 7 points (`_world.unit_samples`). A unit's population is spread over the
+  hexes in proportion to how many of all its sample points fall in each hex, so every unit's people are counted exactly
+  once; a unit that no sample hits is added in full to the hex holding its centroid (or the nearest land hex).
+  Density = people ÷ the hex's land area. Every other unit lens is the mean of the units in the hex, weighted by those
+  people; a median spread this way is a population-weighted mean of published medians (an approximation, and the
+  `description` says so). `unit_rule` and each lens's `description` state this, and the chosen unit, in words.
+* **Conservation**: the density lens's people sum to the census usually resident total within 0.5%
+  (`CONSERVATION_TOLERANCE`).
+* **Nulls**: a lens's null share among land hexes stays under 5% (`LENS_NULL_WARN`), except where documented in the
+  lens's `description` (e.g. `wellbeing` is regional; suppressed small units).
+* `format: "nzd"` replaces `usd`; `minutes` is gone (the census has no travel time). Weekly money says so in `unit`
+  ("NZD per week").
+
 **Categorical lenses** (`"format": "category"`): each value is an integer index into `categories` (or null);
-`"categories": [{"id": "catholic", "name": "Catholic", "color": "#…", "description"?: "…"}]` (≥ 2), `ramp` = the
+`"categories": [{"id": "christian", "name": "Christian", "color": "#…", "description"?: "…"}]` (≥ 2), `ramp` = the
 categories' colours in the same order, `"scale": "linear"`, `"domain": [0, n - 1]` (so the ramp stops land exactly on the
 colours). The legend shows swatches (click one to show only it) and tooltips show the category name. `check` enforces all
 of this.
 
-**County lenses from the Religion Census, CDC PLACES, FEMA and ACS veterans** (ids are a contract with the frontend, which may link to them):
+**The NZ lens set** (ids are a contract with the frontend, which may link to them; PORT_PLAN §5.7, DECISIONS D5.6):
 
-| id | group | format | values | note (legend caveat) |
+| id | group | format, unit | values | note (legend caveat) |
 |---|---|---|---|---|
-| `faith` | `faith` (group "Faith") | `float`, unit `adherents per 100 residents`, domain clamped to `[0, 100]` | 2020 U.S. Religion Census adherents ÷ 2020 population × 100 (compute it; do not trust the RATE columns), per county spread to hexes like the other county lenses. Can exceed 100 (adherents are counted where the congregation is) | required: counts congregations' adherents where they worship, not residents' beliefs; about half of Americans are counted; some traditions (notably historically Black churches) are under-reported; 2020 data |
-| `faith_tradition` | `faith` | `category`: `evangelical`, `mainline`, `black_protestant`, `catholic`, `orthodox`, `lds`, `other` (Latter-day Saints split out of ARDA's "Other") | the county's largest tradition by adherents; null where no adherents were reported | same caveat |
-| `amenities` | `life` | `float`, unit `index`, `higher_is: good` | 100 − 10 × mean z-score of the CDC PLACES age-adjusted shares of frequent mental distress, depression, fair/poor health and no leisure-time activity (state the exact recipe in `description`); null where PLACES has no BRFSS core data (all of KY and PA in the 2025 release): never imputed | required: model-based estimates, not a happiness survey |
-| `disasters` | `hazards` (group "Hazards") | `int`, unit `declarations` | distinct FEMA major-disaster (DR) declarations naming the county since 2000 (Biological/COVID excluded; deduplicated by disaster number) | required: a declaration is an administrative act, not a measure of damage |
-| `veterans` | `people` | `pct` (0..1) | ACS 5-year `B21001_002 / B21001_001` (veterans among civilian adults 18+) | |
+| `density` | people | `int`, people / km² | census usually resident population ÷ hex land km² | usual residents on census night; randomly rounded counts |
+| `age` | people | `float`, years | published median age per unit | noise-protected median; null for very small units |
+| `overseas_born` | people | `pct` | born overseas ÷ total stated birthplace | of people who stated a birthplace |
+| `maori_descent` | people | `pct` | people of Māori descent ÷ total stated (`maori_data: true`) | the Māori data caveat (Global rules) |
+| `te_reo` | people | `pct` | people who can hold a conversation in te reo Māori ÷ total stated (`maori_data: true`) | the Māori data caveat; self-reported ability |
+| `income` | prosperity | `nzd`, NZD per year | published median household income per unit | before tax, annual; noise-protected median |
+| `rent` | prosperity | `nzd`, NZD per week | published median weekly rent per unit | census rents of all renting households, not market rents of new bonds (MBIE) |
+| `deprivation` | prosperity | `int` 1–10 or `category`: TBD (M4) | NZDep2023 decile (SA2 population-weighted, or SA1 aggregated: TBD (M4)) | ordinal deciles, area-level not individual, 10 = most deprived; describes areas, never people or iwi |
+| `homeownership` | prosperity | `pct` | owned + held in a family trust ÷ total stated tenure | household tenure |
+| `degree` | knowledge | `pct` | bachelor's degree or higher ÷ people 15+ who stated a qualification | |
+| `internet` | knowledge | `pct` | households with internet access ÷ stated | access of any kind, not speed |
+| `no_vehicle` | life | `pct` | households with no motor vehicle ÷ stated | |
+| `active_travel` | life | `pct` | walk/jog + bicycle + bus + train + ferry ÷ people who stated a main means of travel to work | census day; by usual residence |
+| `wellbeing` (optional) | life | `float` | NZ Health Survey K10 high/very high psychological distress, age-standardised, `unit_level: "RC"` | survey estimates with confidence intervals (≈); one value per region |
+| `religion` | faith | `pct` | any religious affiliation ÷ total stated | residents' self-reported affiliation |
+| `largest_religion` | faith | `category`: `christian`, `hindu`, `buddhist`, `islam`, `maori_religions`, `other` | the largest affiliation among the affiliated; null where none stated | Māori religions (Rātana, Ringatū …) are shown as Stats NZ classifies them; carries the Māori data caveat |
+| `quakes` | hazards | `int`, events | GeoNet M ≥ 5 events with an epicentre within 25 km of the hex centre since 2000-01-01, `unit_level: "hex"` | epicentres, not damage or shaking |
+| `forest`, `farmland`, `developed` | land | `pct` | LCDB shares (world.json `pct`), `unit_level: "hex"` | LCDB 2023 classes |
+| `indigenous_forest` | land | `pct` | LCDB 54 + 69 share, `unit_level: "hex"` | native bush, not exotic plantation |
+| `dairy_density`, `sheep_density` (M5) | land | `float`, head per km² of pasture | Agricultural Production Statistics 2022, by TA (`unit_level: "TA"`), spread over pasture hexes | 2022 values are perturbed for confidentiality; spread over pasture hexes |
 
-Connecticut: the map's counties are the 2022 planning regions (`09110`…`09190`). Sources on the 8 legacy counties (USRC,
-FEMA) need an overlap crosswalk, or CT stays null and the lens `note`/`description` says so.
-
-**As built** (`pipeline/build/lenses.py` `community_lenses`, appended after the land lenses so the
-existing lenses keep their array positions; every county value is spread to hexes with the same population weights as
-the other county lenses, and the county formulas are shared with counties.json):
-
-* `faith` (source `usrc_2020`): county `adherents / POP2020 × 100` (1 decimal); hex = population-weighted mean;
-  `domain` fixed `[0, 100]` (no percentile note); counties can exceed 100 (max ≈ 450). **CT is null** (USRC's 8 old
-  counties are not apportioned: no town-level adherent counts exist), as are the two counties with a blank total.
-* `faith_tradition` (`usrc_2020`): categories in this order `evangelical, mainline, black_protestant, catholic, orthodox,
-  lds, other` (each `{id, name, color, description}`; `other` = ARDA "Other" minus Latter-day Saints). Hex value = the
-  tradition with the most adherents after summing each county's adherents × the share of the county in the hex; null
-  where none were reported. Icon `l-faith-tradition`, name "Largest tradition".
-* `amenities` (`cdc_places`), **named "Wellbeing"** (the id stays `amenities` for URLs and icons; the description says
-  it stands in for the strategy-game Amenities): `100 − 10 × mean(z)` over `mhlth, depression, ghlth, lpa` (`_adjprev`), z against the
-  unweighted mean ± SD of all mapped counties that have all four (the values are printed in `description`); unit
-  `index (100 = average county)`, 1 decimal. Null for KY, PA (and Loving County, TX). PLACES already uses CT planning
-  regions.
-* `disasters` (`fema_declarations`): hex = population-weighted mean of the county counts **rounded to a whole number**
-  (`format: int`); no nulls (0 = no declaration, a real zero). CT regions count a disaster declared for any old county
-  they overlap (Census town crosswalk `ct_cou_to_cousub_crosswalk.xlsx`).
-* `veterans` (`acs_5yr`): pct, 4 decimals; no `note`.
-* Icons (fall back to the emoji until `web/js/icons.js` has them): `l-faith` 🕍, `l-faith-tradition` ⛪, `l-amenities` 🎭,
-  `l-disasters` 🌪️, `l-veterans` 🎖️. Groups `faith` and `hazards` sit between `life` and `land`.
-* `lenses.py` defines `check(web_dir)` (presence, required notes, faith domain, a short coverage summary).
+* Not in v1: `uninsured`, `veterans` (no NZ census question), `commute` minutes (no travel time in the census), any
+  other ethnicity lens.
+* Icons fall back to the emoji until `web/js/icons.js` has them. Groups `faith` and `hazards` sit between `life` and
+  `land`. New lenses are appended so existing lenses keep their array positions.
+* `lenses.py` defines `check(web_dir)` (presence, the NZ lens ids and their sources, a `note` on every lens, the Māori
+  data caveat, a short coverage summary).
 
 ## resources.json
 
 ```jsonc
 {
-  "types": [{"id": "nuclear", "name": "Nuclear plant", "category": "energy|mineral|agri",
-             "emoji": "☢️", "icon": "r-nuclear", "color": "#e8d44d",
-             "unit": "MW", "description": "...", "source": "eia_860m"}],
-  "items": [{"type": "nuclear", "name": "Palo Verde", "x": 1234.5, "y": 2345.6, "cell": 4321,
-             "value": 3937, "detail": "3 units, Arizona Public Service"}]
+  "types": [{"id": "hydro", "name": "Hydro station", "category": "energy|mineral|agri",
+             "emoji": "💧", "icon": "r-hydro", "color": "#…",
+             "unit": "MW", "description": "...(states the threshold)...", "source": "ea_generation"}],
+  "items": [{"type": "hydro", "name": "Manapōuri", "x": …, "y": …, "cell": 4321,
+             "value": …, "detail": "Meridian Energy, Southland District",
+             "region": "STL", "fua": null}]
 }
 ```
 
-Each item also has `"state": "AZ"` (the state the source files the site under, e.g. EIA's plant state; for oil/gas
-play hexes, or when that state is not on the map, the state owning its `cell`; a border site such as Vogtle, GA, can sit
-in a hex another state owns) and `"cbsa": "38060"` (the id of the
-cities.json city whose member counties contain the county at the cell's centre, `world.county[cell]`, or `null`).
+Types (PORT_PLAN §4, §5.11):
 
-Items are the meaningful sites only (thresholds are documented in each type's `description`). The frontend draws at most
-one icon per cell at low zoom (the highest-ranked type wins) and may show more when zoomed in.
+| category | types (unit) | source |
+|---|---|---|
+| energy | `hydro`, `geothermal`, `wind`, `solar`, `battery`, `gas_plant`, `coal_plant` (the Huntly Rankines, coal/gas), `diesel` (MW) | `ea_generation` (EMI DispatchedGenerationPlant, current units) joined to `ea_nsp` (Network Supply Points, NZTM coordinates) |
+| mineral | `coal_mine` (tonnes per year), `gold` (kg per year), `ironsand` (tonnes per year), `oil`, `gas` (km² field area) | `nzpam_coal`, `nzpam_gold`, `nzpam_permits`, seed `petroleum_fields.csv` |
+| agri | `dairy`, `sheep`, `beef`, `deer` (head), `kiwifruit`, `vineyard`, `plantation` (ha) | `statsnz_aps` (Agricultural Production Statistics 2022, by TA) |
+
+There is no `nuclear`, `pumped_storage` or shale play. Thresholds (starting values, TBD (M5) re-tune): hydro ≥ 30 MW,
+gas ≥ 100 MW, coal/gas any, diesel ≥ 50 MW, and **per site** wind, solar, battery and geothermal ≥ 20 MW (EMI rows are
+units: a site is the `PlantName` without its unit suffix); coal mines ≥ 100,000 tonnes; gold and ironsand mines with
+reported production. Each type's `description` states its threshold.
+
+* Item `region` = ISO abbr of the region owning the item's `cell`; `fua` = the cities.json id of the FUA whose
+  footprint holds the cell, or `null`. Agri items also carry `ta` (the TA whose total was spread) and `approx: true`.
+* Positions: NSP NZTM → lon/lat with `TransverseMercator.inverse`. Units whose connection point has no coordinates
+  are positioned from the pinned `ea_poc_pins.csv` or dropped with a NOTE. Offshore fields and platforms snap to the
+  nearest land cell within `ceil(15 km / (√3 R))` rings; `x`/`y` stay true.
+* **Agri placement rule** (quoted in each agri type's `description`): (1) take each TA's APS value (null if suppressed);
+  (2) spread it over the TA's hexes in proportion to the hex's matching LCDB share (pasture for dairy, sheep, beef and
+  deer; cropland class 33 for kiwifruit and vineyard; class 71 for plantation); (3) place one icon on a hex when its
+  share of the TA total is ≥ X and the TA ranks in the national top N for the type (X and N: TBD (M5), tuned so each type
+  draws 10–40 icons); (4) the icon's value reads "≈ <n> head in this hex (spread from the TA total)". Plantation is APS
+  farm-survey hectares and undercounts corporate forests (≈, said in the description).
+* Items are the meaningful sites only. The frontend draws at most one icon per cell at low zoom (the highest-ranked type
+  wins) and may show more when zoomed in.
 
 ```jsonc
 "summary": {
   "note": "Totals of the mapped sites only (each type's threshold applies) ...",
-  "national": {"nuclear": {"count": 54, "value": 96952, "unit": "MW"}, "oil": {"count": 120, "value": null, "unit": "km² play area"}},
-  "states":   {"AZ": {"nuclear": {"count": 1, "value": 3937, "unit": "MW"}, "...": {}}}   // only types present
+  "national": {"hydro": {"count": 40, "value": …, "unit": "MW"}, "oil": {"count": 6, "value": null, "unit": "km² field area"}},
+  "regions":  {"STL": {"hydro": {"count": 3, "value": …, "unit": "MW"}, "...": {}}}   // only types present
 }
 ```
 
-`summary.national` has every type in `types`; `summary.states` has, per state abbr with at least one item, the types
+`summary.national` has every type in `types`; `summary.regions` has, per region abbr with at least one item, the types
 present there. `value` is the sum of the items' `value` (nulls skipped), or `null` for a type whose values are not
-additive: oil and gas items each carry their whole play's area, so summing them is meaningless.
+additive (oil and gas field areas). Agri sums are sums of spread values, so they are ≈.
 
-## counties.json
+## tas.json
 
-One row per county on the map (the lower 48 + DC, world.json `counties` order), **column-oriented**:
+One row per TA on the map (67, world.json `tas` order), **column-oriented**:
 
 ```jsonc
 {
-  "vintage": "ACS 2024 5-year",
+  "vintage": "2023 Census",
   "fields": [{"key": "population", "label": "Population", "format": "int", "unit": "people", "higher_is": "neutral",
-              "source": "acs_5yr", "description": "..."}],    // one entry per column, in column order
-  "columns": ["geoid", "name", "state", "population", "land_km2", "density", "income", "home_value", "poverty",
-              "median_age", "foreign_born", "bachelors", "broadband", "commute", "homeownership", "uninsured",
-              "forest", "crop", "pasture", "developed", "cbsa", "cell"],
-  "rows": [["01001", "Autauga County", "AL", 59285, 1539.6, 38.5, 69841, 197900, 0.11, 39.1, ...,  "33860"]]
+              "source": "place_summaries", "description": "..."}],    // one entry per column, in column order
+  "columns": ["code", "name", "region", "regions", "population", "land_km2", "density", "income", "rent", "deprivation",
+              "median_age", "overseas_born", "degree", "internet", "homeownership", "te_reo", "maori_descent",
+              "no_vehicle", "forest", "indigenous", "crop", "pasture", "developed", "fua", "cell",
+              "religion", "largest_religion", "quakes"],
+  "rows": [["001", "Far North District", "NTL", ["NTL"], …, "2001", 1234, …]]
 }
 ```
 
-`rows[i][j]` is column `columns[j]` of county i; `fields` describes each column (`fields[j].key == columns[j]`).
-`format` is one of the lens formats plus `text` (geoid, name, state, cbsa) and `km2`; as in lenses, `pct` values are
-**0..1 fractions**. County metrics are computed exactly as the matching lenses (lens id `age` → `median_age`, `home` →
-`home_value`). `density` = ACS population ÷ Gazetteer land area (people / km²). Land shares (`forest`, `crop`,
-`pasture`, `developed`, same groupings as world.json `pct`) are the mean of the hex shares over the county's sample
-points (`_world.county_samples`: a hex counts once per sample of the county in it), `null` for small counties that no
-sample hits. `cbsa` is the cities.json id of the metro/micro area the county belongs to (OMB delineation), or `null`
-(not in a CBSA, or in one too small for ACS 1-year data and so not in cities.json). `cell` (format `int`) is a
-representative US land cell: the one nearest the county's Gazetteer centre point, in its own state where possible, so a
-county smaller than a hex can still be ringed and framed. `null` always means no data.
+`rows[i][j]` is column `columns[j]` of TA i; `fields` describes each column (`fields[j].key == columns[j]`).
+`format` is one of the lens formats (`int`, `float`, `pct`, `nzd`, `years`) plus `text` and `km2`; as in lenses, `pct`
+values are **0..1 fractions**. Categorical columns (`largest_religion`) are `text` (the category id), not `category`.
 
-**Faith, wellbeing, disaster and veteran columns** (`pipeline/build/counties.py` `community_fields`; `fields` describe
-each, same null rules), after `cell`, in this order: `faith` (float, adherents per 100 residents, 1 decimal; null for CT), `faith_tradition` (text: a `faith_tradition`
-category id), `amenities` (float index, 1 decimal), `mhlth` (pct, PLACES age-adjusted frequent mental distress),
-`loneliness` (pct, PLACES; null in about 845 counties of states PLACES 2025 left out), `disasters` (int, DR declarations
-since 2000-01-01, 0 = none), `veterans` (int, `B21001_002`), `veterans_pct` (pct of civilians 18+), `armed_forces` (int,
-ACS `B23025_006`), `armed_forces_pct` (pct of population 16+). A column whose source interim is missing is all null.
-Categorical county columns are `text` (the category id), not `category`.
+* Metrics are the **published TA values** (`place_summaries`, TALB rows; Auckland is TA 076) computed exactly as the
+  matching lenses (lens `age` → `median_age`, `rent` → weekly median rent). `land_km2` is Stats NZ `LAND_AREA_SQ_KM`;
+  `density` = census usually resident population ÷ `land_km2` (people / km²).
+* `region` = the ISO abbr of the region holding the TA's largest land part; `regions` = every region the TA touches,
+  largest land part first (format `text`, a list; a one-region TA has a one-item list).
+* Land shares (`forest`, `indigenous`, `crop`, `pasture`, `developed`, same groupings as world.json `pct`) are the mean of
+  the hex shares over the TA's sample points (`_world.ta_samples`: a hex counts once per sample of the TA in it).
+* `fua` is the cities.json id of the FUA holding the largest share of the TA's population, or `null`.
+* `cell` (format `int`) is a representative NZ land cell: the one nearest the TA's centroid, in its own region where
+  possible, so a TA smaller than a hex can still be ringed and framed.
+* `te_reo`, `maori_descent` and `largest_religion` are Māori data (Global rules): their `fields[].description` carries
+  the caveat. `quakes` is the count of GeoNet M ≥ 5 epicentres since 2000 within the TA's land and 12 nmi sea (int,
+  0 = none, a real zero), from the same helper as the `quakes` lens and disasters.json. `deprivation` follows the lens's
+  format (TBD (M4)).
+* A column whose source interim is missing is all null. `null` always means no data.
 
 ## Optional map-layer files
 
@@ -318,424 +616,413 @@ a `check(web_dir)` (see Pipeline conventions). Shared rules:
 
 * Top level always has `"version": 1`, `"vintage"` (a human string, or `{part: string}`), and `"sources": [source ids]`
   (sources.json ids, so the Almanac can cite them).
-* `cell` = a world.json cell index (pointy-top odd-r, `row * cols + col`); a site's `cell` is a US land cell (`owner >= 0`)
-  unless stated. `x`, `y` = map km. `county` = 5-digit GEOID from world.json `counties` (or null), `cbsa` = a cities.json
-  `id` (or null), `state` = postal abbr.
-* Money is **US dollars** (not thousands or millions) unless the key says otherwise (`_musd`); shares are 0..1 fractions;
-  `null` = unknown, never `0`. A value that is a **lower bound** (suppressed parts left out) says so (`lower_bound: true`
-  or a `suppressed` count).
-* Rules that pick things (districts, wonders, routes) are published inside the file as text (`rule` / `rules`) so the UI
-  and the Almanac can quote them.
-* **Loading** (browser): `infrastructure`, `military`, `wonders`, `trade` load eagerly right after the first frame (keep
-  each **under ~300 kB**); `citizens`, `districts`, `disasters` load on demand with `app.loadData(name)`.
+* `cell` = a world.json cell index (pointy-top odd-r, `row * cols + col`); a site's `cell` is a NZ land cell (`owner >= 0`)
+  unless stated. `x`, `y` = map km (a site's true position). `ta` = 3-digit TA code from world.json `tas` (or null),
+  `fua` = a cities.json `id` (or null), `region` = ISO 3166-2:NZ suffix.
+* Money is **NZD** (not thousands or millions) unless the key says otherwise (`_mnzd`); weights are **tonnes** (`_k`
+  thousand tonnes), distances km, freight work tonne-km; shares are 0..1 fractions; `null` = unknown, never `0`. A
+  value that is a sum of randomly rounded counts says so (`rounded: true` at file level, or `approx: true` on the value).
+* Rules that pick things (districts, wonders, routes, sites) are published inside the file as text (`rule` / `rules`) so
+  the UI and the Almanac can quote them.
+* Nothing joins a cell inside the Chathams inset frame to a cell outside it (links, paths, routes).
+* **Loading** (browser): `infrastructure`, `defence`, `wonders`, `trade` load eagerly right after the first frame (keep
+  each **under ~300 kB**); `citizens`, `districts`, `disasters` load on demand with `app.loadData(name)` (each under
+  ~600 kB).
 
 ### citizens.json (lazy)
 
-Per metro, the citizen mix for the City View's person icons, from ACS 1-year (`acs_1yr`), built by
-`pipeline/build/citizens.py`. Figures are computed in the pipeline with **largest-remainder rounding** (each row's
-figures sum exactly to its `figures` count), so the frontend only draws icons. About 950 kB: load on demand.
+Per FUA, the citizen mix for the City View's person icons, from the 2023 Census (`census23`), built by
+`pipeline/build/citizens.py`. Counts are sums of SA1/SA2 counts (randomly rounded, so ≈; `rounded: true`). Figures are
+computed in the pipeline with **largest-remainder rounding** (each row's figures sum exactly to its `figures` count), so
+the frontend only draws icons.
 
 ```jsonc
 {
-  "version": 1, "vintage": "ACS 2025 1-year", "year": 2025, "sources": ["acs_1yr"],
+  "version": 1, "vintage": "2023 Census", "year": 2023, "sources": ["census23"], "rounded": true,
   "figures": {"workforce": 20, "age": 10, "commute": 10},   // icons per row (education/nativity have no figures)
-  "rows": {"workforce": "Employed civilians 16+ by occupation", "age": "…", "commute": "…", "education": "…", "nativity": "…"},
+  "rows": {"workforce": "Employed people 15+ by occupation (ANZSCO major group)", "age": "…", "commute": "…",
+           "education": "…", "nativity": "…"},
   "groups": {   // the categories of each row, in display order
-    "workforce": [{"key": "executive", "label": "Executives & managers", "icon": "c-executive",
-                   "lines": "C24010 004 (male lines; female = male + 36)"},
-                  {"key": "engineer"}, {"key": "scholar"}, {"key": "healer"}, {"key": "service"}, {"key": "clerk"},
-                  {"key": "farmer"}, {"key": "builder"}, {"key": "maker"}],
+    "workforce": [{"key": "executive", "label": "Managers", "icon": "c-executive", "lines": "VAR_2_…"},
+                  {"key": "professional"}, {"key": "technician"}, {"key": "healer"}, {"key": "clerk"},
+                  {"key": "service"}, {"key": "maker"}, {"key": "labourer"}],
     "age": [{"key": "child"}, {"key": "young"}, {"key": "midlife"}, {"key": "elder"}],
-    "commute": [{"key": "drove_alone"}, {"key": "carpool"}, {"key": "transit"}, {"key": "walk"}, {"key": "other"}, {"key": "home"}],
-    "education": [{"key": "less_than_hs"}, {"key": "high_school"}, {"key": "some_college"}, {"key": "bachelors"}, {"key": "graduate"}],
-    "nativity": [{"key": "born_in_state"}, {"key": "other_state"}, {"key": "native_abroad"}, {"key": "foreign_born"}]
-  },   // every entry has "label", "lines" and a suggested "icon" id (c-*; not yet in icons.js: fall back to a person)
+    "commute": [{"key": "drove"}, {"key": "passenger"}, {"key": "transit"}, {"key": "walk_cycle"}, {"key": "home"}, {"key": "other"}],
+    "education": [{"key": "none"}, {"key": "school"}, {"key": "post_school"}, {"key": "bachelors"}, {"key": "postgraduate"}],
+    "nativity": [{"key": "nz_born"}, {"key": "pacific"}, {"key": "asia"}, {"key": "uk_ireland"}, {"key": "other_overseas"}]
+  },   // every entry has "label", "lines" (the VAR_* fields summed) and a suggested "icon" id (c-*; fall back to a person)
   "rule": {"specialist_high": 1.5, "specialist_low": 0.67, "min_share": 0.01, "max_high": 4, "max_low": 2, "text": "…"},
-  "national": { /* a row for the US (geos 0100000US); "specialists": [] and no "reliable" */ },
-  "cities": {"41940": { /* a row */ }}   // every cities.json id; a city absent from all five tables → null
+  "national": { /* a row for NZ; "specialists": [] and no "reliable" */ },
+  "cities": {"1004": { /* a row */ }}   // every cities.json id; a city absent from all five tables → null
 }
 // a row:
 {
-  "workforce": {"total": 1056000, "counts": {"executive": 211000, …}, "shares": {"executive": 0.2, …},
-                "figures": {"executive": 4, …}} | null,      // null when Census left the CBSA out of C24010
-  "age": {"total": …, "counts": {…}, "shares": {…}, "figures": {…}, "median": 38.4 /* B01002_001, or null */} | null,
-  "commute": {"total": …, "counts": {…}, "shares": {…}, "figures": {…}} | null,   // workers 16+ (C08301_001)
-  "education": {"total": …, "counts": {…}, "shares": {…}, "bachelors_plus": 0.57} | null,  // adults 25+
-  "nativity": {"total": …, "counts": {…}, "shares": {…}, "foreign_born": 0.42, "born_in_state": 0.31} | null,
-  "specialists": [{"row": "workforce", "key": "engineer", "share": 0.26, "national": 0.074, "ratio": 3.5}],
-  "reliable": true   // false for micropolitan areas (1-year margins of error are large there; the UI greys them)
+  "workforce": {"total": …, "counts": {"executive": …, …}, "shares": {"executive": 0.2, …},
+                "figures": {"executive": 4, …}} | null,
+  "age": {"total": …, "counts": {…}, "shares": {…}, "figures": {…}, "median": 38.4 /* published only, else null */} | null,
+  "commute": {"total": …, "counts": {…}, "shares": {…}, "figures": {…}} | null,   // people who stated a main means of travel to work
+  "education": {"total": …, "counts": {…}, "shares": {…}, "degree_plus": 0.31} | null,  // people 15+ who stated a qualification
+  "nativity": {"total": …, "counts": {…}, "shares": {…}, "overseas_born": 0.42} | null,  // people who stated a birthplace
+  "specialists": [{"row": "workforce", "key": "professional", "share": 0.30, "national": 0.24, "ratio": 1.25}],
+  "reliable": true   // false for small regional centres (fua_class small_regional): rounding noise is large there
 }
 ```
 
-* `counts` are whole people (rounded estimates); `shares` = count ÷ `total`, 3 decimals; every category of a row is
-  present (a category can be 0). A row is null when Census left the CBSA out of that table (2025: 15 cities have no
-  C24010 row, 10 no C08301 row) — never zeros.
+* Workforce = the 8 ANZSCO major groups: `executive` Managers, `professional` Professionals, `technician` Technicians and
+  Trades Workers, `healer` Community and Personal Service Workers, `clerk` Clerical and Administrative Workers,
+  `service` Sales Workers, `maker` Machinery Operators and Drivers, `labourer` Labourers (census occupation,
+  `VAR_2_701..711`). Age bands from 5-year groups: TBD (M5), proposed `child` 0–14, `young` 15–34, `midlife` 35–64,
+  `elder` 65+. Commute (main means of travel to work, `VAR_2_773..786`): `drove` (private + company vehicle),
+  `passenger`, `transit` (bus + train + ferry), `walk_cycle` (walk or jog + bicycle), `home` (worked at home), `other`;
+  whether "did not go to work today" is in `total`: TBD (M5). Education (highest qualification, `VAR_2_238..252`):
+  `none`, `school` (secondary school qualifications), `post_school` (level 1–6 certificates and diplomas), `bachelors`
+  (bachelor's and level 7), `postgraduate` (postgraduate, honours, master's, doctorate). Nativity (birthplace,
+  `VAR_1_95/96` + broad areas): `nz_born` and the overseas areas `pacific`, `asia`, `uk_ireland`, `other_overseas`
+  (the area list is checked against the published broad-area fields at M5); the four overseas keys sum to
+  `overseas_born`. There is no "born in this state" equivalent.
+* `counts` are whole people (sums of rounded counts); `shares` = count ÷ `total`, 3 decimals; every category of a row
+  is present (a category can be 0). A row is null when its counts are null (suppressed) — never zeros. `check`
+  verifies on the national row that each row's categories sum to its total field.
 * `specialists`: categories of any row whose share is ≥ 1.5× (up to 4, strongest first) or ≤ 0.67× (up to 2,
   strongest first) the national share; categories under 1% both in the city and nationally are skipped as noise.
   Ratios are computed from unrounded shares. Use them for the up/down chevrons and the "great person" call-out.
-
-Category → lines (C24010 male line, female = +36): executive 004; engineer 007; scholar 011; healer 016 + 020; service
-019 − 020; clerk 027; farmer 031; builder 030 − 031; maker 034 (they sum to `C24010_001`). Age (B01001 male, female = +24):
-child 003-006, young 007-012, midlife 013-019, elder 020-025. Commute (C08301): drove_alone 003, carpool 004, transit 008,
-walk 009, other 010, home 011 (shares of workers, not of all people). Education (C15003): less_than_hs 002-009,
-high_school 010-011, some_college 012-014, bachelors 015, graduate 016-018. Nativity (B05002): born_in_state 003,
-other_state 004, native_abroad 002 − 003 − 004, foreign_born 013. All five sums were verified to equal each table's
-total line on the national row. Labels are plain words (original names; no game's unit names).
+  Labels are plain words (the census's own names; no game's unit names).
 
 ### districts.json (lazy)
 
-Real industry specialisation from BLS QCEW annual averages (`bls_qcew`, ~40 industry slices), as strategy-game
-districts, built by `pipeline/build/districts.py`. 2025 QCEW publishes metros as totals only, so **metro values are
-sums of member counties** (cities.json `counties`), and LQ = (metro jobs in the district's NAICS ÷ metro total covered
-jobs) ÷ (the same US ratio). The total is QCEW industry 10, all ownerships. About 670 kB: load on demand.
+Real industry specialisation from Stats NZ Business Demography (`statsnz_business_demography`, employee counts (EC) at
+February, by ANZSIC06 division, subdivision and group), as strategy-game districts, built by
+`pipeline/build/districts.py`. FUA values are **sums of member SA2s** (SA2 → FUA via `statsnz_concordance`); TA values are
+published directly. LQ = (FUA EC in the district's codes ÷ FUA total EC) ÷ (the same NZ ratio). The total is the
+`Total` industry row. EC is randomly rounded (`rounded: true`), so small cells are fuzzy and sums are ≈.
 
 ```jsonc
 {
-  "version": 1, "vintage": "BLS QCEW 2025 annual averages", "year": 2025, "sources": ["bls_qcew", "ipeds"],
-  "rule": {"min_lq": 1.25, "min_jobs": 1000, "min_share": 0.01, "specialty_lq": 3.0, "specialty_jobs": 5000, "specialty_share": 0.005, "max_per_city": 5,
-           "harbor_needs_water": true, "badge_lq": 6.0, "badge_share": 0.03, "college_share": 0.15, "text": "…(quote this in the UI)…", "county_note": "…"},
+  "version": 1, "vintage": "Stats NZ Business Demography, February 2026", "year": 2026,
+  "sources": ["statsnz_business_demography", "universities"], "rounded": true,
+  "rule": {"min_lq": 1.25, "min_jobs": 150, "min_share": 0.01, "specialty_lq": 3.0, "specialty_jobs": 600,
+           "specialty_share": 0.005, "max_per_city": 5, "harbor_needs_water": true, "badge_lq": 6.0, "badge_share": 0.03,
+           "college_share": 0.15, "text": "…(quote this in the UI)…", "ta_note": "…"},
   "catalog": [{
     "id": "campus", "name": "Campus", "icon": "d-campus", "color": "#4a7bd0",
-    "naics": ["5417", "6113", "5415", "5132", "5182"],   // codes summed for the district's score
-    "own": [1, 2, 3, 5],                                  // QCEW ownership codes summed
-    "sub": {"5417": "Research labs", "6113": "Universities", "5132": "Software", …},  // the listed specialities
-    "badge": {"id": "scientific", "label": "Knowledge city", "labels": {"6113": "College town", "5132": "Tech city", …}},
-    "description": "…", "caveat": null        // e.g. encampment: "Civilian defense staff only; …"
+    "anzsic": ["M691", "P810", "M700", "J542", "J592"],   // ANZSIC06 codes summed for the district's score
+    "sub": {"P810": "Universities and polytechnics", "M700": "Computer systems design", …},   // the listed specialities
+    "badge": {"id": "scientific", "label": "Knowledge city", "labels": {"P810": "University town", "M700": "Tech city", …}},
+    "description": "…", "caveat": null
   }],
-  "industries": {"3344": {"title": "Semiconductor and other electronic component manufacturing", "us_emp": 380000}},
-  "national": {"emp": 155732363, "avg_pay": 76000},
-  "cities": {"41940": {
-    "emp": 1180000, "avg_pay": 152000, "counties": [2, 2],      // [counties with a disclosed total, member counties]
-    "top": [{"naics": "3344", "emp": 45000, "lq": 15.1, "avg_pay": 251000, "oty_pct": 0.021,
-             "suppressed": 0, "lower_bound": false}],           // up to 8 fetched industries by LQ (≥ 1,000 jobs,
-                                                                // all ownerships; the 2-digit 31_33/52/22 excluded)
-    "districts": [{"id": "campus", "lq": 2.82, "emp": 157377, "share": 0.133, "avg_pay": 190000,
-                   "sub": "5415", "sub_lq": 4.66, "sub_emp": 60000,  // strongest speciality (null if none ≥ 1,000 jobs, LQ > 1)
-                   "sub_lower_bound": false,  // the speciality's own value is a lower bound (show ≥)
+  "industries": {"C113": {"title": "Dairy Product Manufacturing", "nz_emp": …}},
+  "national": {"emp": …},
+  "cities": {"1004": {
+    "emp": …, "tas": ["047", "…"],                  // member TAs (links only; sums are over SA2s)
+    "top": [{"anzsic": "O751", "emp": …, "lq": 4.2, "oty_pct": 0.021}],   // up to 8 groups by LQ (≥ min_jobs)
+    "districts": [{"id": "government_plaza", "lq": 4.0, "emp": …, "share": 0.13,
+                   "sub": "O751", "sub_lq": 5.1, "sub_emp": …,   // strongest speciality (null if none ≥ min_jobs, LQ > 1)
                    "via": "broad",            // "broad" (the district passes) | "specialty" (only a speciality does)
-                   "strength": 101000,        // jobs above the national norm, emp − emp/LQ: the ranking key
-                   "suppressed": 2, "lower_bound": true}],   // passing the rule, strongest first, ≤ 5
-    "badge": {"id": "scientific", "label": "Tech city", "district": "campus", "basis": "qcew",
-              "text": "Computer services: 4.7× the national share of jobs"}  // "≥4.7×" when a lower bound;
-                                                    // "Seat of government"/"Capital city" only for capital metros
-           | {"id": "scientific", "label": "College town", "district": "campus", "basis": "ipeds", "withheld": true,
-              "text": "Pennsylvania State University: R1 research university enrolment equal to 34% …"}
+                   "strength": …}],           // jobs above the national norm, emp − emp/LQ: the ranking key
+    "badge": {"id": "governmental", "label": "Capital city", "district": "government_plaza", "basis": "business_demography",
+              "text": "Central government administration: 5.1× the national share of jobs"}
+           | {"id": "scientific", "label": "University town", "district": "campus", "basis": "universities", "text": "…"}
            | null
-  } | null},                                                    // null: no member county has QCEW data
-  "counties": {"06085": {"emp": 1100000, "districts": [["campus", 2.9, 150000]]}}  // [id, lq, emp], same rule
-}                                                               // (no Harbor water test), every county with a total
+  } | null},                                         // null: no member SA2 has EC data
+  "tas": {"047": {"emp": …, "districts": [["government_plaza", 4.4, …]]}}   // [id, lq, emp], same rule
+}                                                    // (no Harbour water test), every TA with a total
 ```
 
-Districts (fixed ids, in this order; NAICS 2022):
+Districts (fixed ids, in this order; ANZSIC06; the ids stay as in v2 because the art and City View key on them, the
+names are NZ English). The code lists are the starting mapping from the NAICS-based v2 districts; final lists TBD (M5)
+after checking each code exists at the published level in the Business Demography file:
 
-| id | name | summed NAICS (own) | specialities (`sub`) | badge id |
+| id | name | summed ANZSIC06 | specialities (`sub`) | badge id |
 |---|---|---|---|---|
-| campus | Campus | 5417, 6113, 5415, 5132, 5182 (all) | research labs, universities, software, computer services, data hosting | scientific |
-| commercial_hub | Commercial hub | 52 (all) | 5231 securities, 524 insurance | commercial |
-| industrial_zone | Industrial zone | 31-33, 211, 2121 (all) | 3361 autos, 3344 chips, 3254 pharma, 3241 refining, 331 metals, 211 oil & gas, 2121 coal | industrial |
-| harbor | Harbor | 483, 4883 (all) | shipping lines, port services | maritime |
-| theater_square | Theater square | 711, 512, 516 (all) | arts & sports, film, broadcasting | cultural |
-| entertainment_complex | Entertainment complex | 713, 721 (all) | 7132 casinos, 713 amusement, 721 hotels | entertainment |
-| aerodrome | Aerodrome | 481, 4881, 3364 (all) | airlines, airport services, aerospace | aviation |
-| government_plaza | Government plaza | 921-927 (federal, state) | offices, courts/police/prisons, benefits, economic agencies, 927 space | governmental |
-| encampment | Encampment | 928110 (federal, state) | defense civilians | militaristic |
-| aqueduct | Aqueduct & dam | 22 (all) | 2211 power, 2213 water | utility |
+| campus | Campus | M691, P810, M700, J542, J592 | scientific research, tertiary education, computer systems design, software publishing, data processing and hosting | scientific |
+| commercial_hub | Commercial hub | K | K62 finance, K63 insurance and superannuation, K64 auxiliary finance | commercial |
+| industrial_zone | Industrial zone | C, B06, B07, B08, A030 | C113 dairy products, C111 meat, C121 beverages (wine), C141 sawmilling, C151 pulp and paper, C211/C213 basic metals, C170 petroleum refining, B070 oil and gas, B060 coal, A030 forestry and logging | industrial |
+| harbor | Harbour | I48, I521 | water freight and passenger transport, water transport support (ports) | maritime |
+| theater_square | Theatre square | R90, J55, J56 | creative and performing arts, film (J551), broadcasting | cultural |
+| entertainment_complex | Entertainment complex | H440, R913, R920 | accommodation, amusement, gambling | entertainment |
+| aerodrome | Aerodrome | I490, I522 | air transport, airport operations | aviation |
+| government_plaza | Government plaza | O751, O754, O755, O771, O772 | central government administration, justice, Parliament and government representation, public order and safety, regulatory services (local government, O753, is left out: TBD (M5)) | governmental |
+| encampment | Encampment | O760 | defence | militaristic |
+| aqueduct | Aqueduct & dam | D26, D27, D28 | D261 electricity generation, D28 water supply and drainage | utility |
 
-* **Rule** (also in `rule.text`): a district appears when its summed LQ ≥ 1.25 and it has ≥ 1,000 jobs or ≥ 1% of the
-  metro's jobs (`via: "broad"`), or when one of its specialities has LQ ≥ 3 with ≥ 1,000 jobs (`via: "specialty"`, e.g.
-  Houston's oil and gas inside an average-sized Industrial zone: `lq` is then below 1.25). Districts are ranked by
-  `strength` (jobs above the national norm, the larger of the district's and its qualifying speciality's), so a small,
-  extreme speciality does not outrank what most of a city does; up to 5. Harbor needs a footprint hex that is water or
-  next to water, or that a world.json river crosses.
+* **Rule** (also in `rule.text`): a district appears when its summed LQ ≥ 1.25 and it has ≥ `min_jobs` jobs or ≥ 1% of
+  the FUA's jobs (`via: "broad"`), or when one of its specialities has LQ ≥ 3 with ≥ `specialty_jobs` jobs
+  (`via: "specialty"`). Districts are ranked by `strength` (the larger of the district's and its qualifying
+  speciality's), up to 5. Harbour needs a footprint hex that is water or next to water, or that a world.json river
+  crosses (rivers sampled every 0.8 R). The job floors (150, 600) are starting values scaled from the US ones, TBD (M5):
+  tune so Auckland gets ≤ 5 districts and Gisborne ≥ 1.
 * **Badge** = the strongest district's `badge`, unless a listed district has LQ ≥ `badge_lq` (6) and ≥ `badge_share`
-  (3%) of the metro's jobs, in which case the strongest such district (Huntsville, Alamogordo: Military town). So
-  `badge.district` is one of the city's `districts`, not always the first. The label is the speciality's nickname
-  (`labels[sub]`) when that speciality has LQ ≥ 3, else the district's generic nickname — one vocabulary of nicknames:
-  Knowledge city, Finance city, Factory town, Port city, Arts city, Resort city, Air hub, Government town, Military
-  town, Utility town. A Government plaza in the national capital (cities.json `capital`) is "Capital city".
-  `basis: "ipeds"`: when no Campus district passes because BLS withheld some of a member county's Campus rows, and R1
-  universities' IPEDS 12-month enrolment is ≥ `college_share` (15%) of the metro's population, the badge is
-  "College town" (`district: "campus"`, `withheld: true`; the campus is *not* in `districts`; State College, Ithaca,
-  Champaign, Ames …). null when no district passes and no such rule applies ("diversified").
-* Suppressed county rows (`disclosure_code` N, published as 0) are left out of the sums: `suppressed` = how many member
-  counties had a withheld part of that value, `lower_bound` = suppressed > 0 (the UI shows "≥"). A value with no
-  disclosed county at all is null, never 0. Big single employers are often withheld (e.g. the University of Michigan in
-  Ann Arbor, Penn State), so Campus undercounts some college towns.
-* Encampment here is QCEW NAICS 928110 (civilian DoD staff and state Guard employees). Uniformed troops come from
-  military.json `cities`: the City View shows an Encampment when either file has one, with military.json's tier label.
-* QCEW leaves out the self-employed, most farm workers, railroads and uniformed military; jobs are counted where the
-  employer's establishment is, not where workers live.
+  (3%) of the FUA's jobs, in which case the strongest such district. The label is the speciality's nickname
+  (`labels[sub]`) when that speciality has LQ ≥ 3, else the district's generic nickname. **Proposed NZ vocabulary**
+  (TBD (M5), keep it short and plain):
+
+  | badge id | generic | speciality nicknames |
+  |---|---|---|
+  | scientific | Knowledge city | P810 University town · M700, J542 Tech city · M691 Research town |
+  | commercial | Finance city | |
+  | industrial | Factory town | C113 Dairy town · C111 Meat-works town · C121 Wine country · A030, C141, C151 Forestry town · C211, C213 Smelter town · B060 Mining town · B070, C170 Energy town |
+  | maritime | Port city | |
+  | cultural | Arts city | J551 Film town |
+  | entertainment | Tourist town | (H440 accommodation drives it) |
+  | aviation | Air hub | |
+  | governmental | Government town | Wellington (cities.json `capital`): "Capital city"; a regional council seat: "Council seat" |
+  | militaristic | Defence town | |
+  | utility | Power town | |
+
+  Council seats (`COUNCIL_SEATS`, the regional council head-office towns) are verified from the councils' own websites
+  before shipping: TBD (M5).
+* `basis: "universities"` (the college-town fallback): when no Campus district passes and the FUA holds the main campus
+  of one of the 8 universities (seed `universities.csv`), the badge is "University town" (`district: "campus"`; the
+  campus is *not* in `districts`). The enrolment test (enrolment ≥ `college_share` of the FUA's population) applies only
+  if the enrolment seed exists; whether the fallback applies without it: TBD (M5).
+* Business Demography counts salary and wage earners (from tax data) at the business location in February. It leaves
+  out the self-employed without employees, and counts jobs where the business unit is, not where workers live. Stats NZ
+  warns that fine area-by-industry figures are less reliable. It has no pay data, so v2's `avg_pay` is gone.
+  `oty_pct` is the change in EC from the previous February.
+* Encampment here is O760 Defence employees (NZDF staff on payroll at the unit's location). defence.json `cities` adds
+  the curated sites: the City View shows an Encampment when either file has one.
 
 ### infrastructure.json (eager)
 
-Tile improvements: roads and rail rasterised onto hex links (no polylines), plus ports and airports as sites. Built by
-`pipeline/build/infrastructure.py` from `natural_earth_roads` (NE 1:10m roads + railroads, pinned v5.1.2), `usace_ports`
-and `faa_airports` (both in `pipeline/sources/transport_hubs.py`). About 200 kB.
+Tile improvements: roads, rail and the Cook Strait ferry rasterised onto hex links (no polylines), plus ports and
+airports as sites. Built by `pipeline/build/infrastructure.py` from `natural_earth_roads` (NE 1:10m roads, NZ subset,
+public domain; an NZTA State Highway switch exists for when its licence is confirmed: DECISIONS D5.2), `kiwirail_rail`
+(KiwiRail NZ Rail Network, CC BY 4.0), `nga_ports` (+ seed `port_tonnage.csv`) and `ourairports`
+(+ `statsnz_intl_travel`, seed `airport_pax.csv`). Under ~300 kB.
 
 ```jsonc
 {
   "version": 1,
-  "vintage": {"roads": "Natural Earth v5.1.2 (1:10m)", "rail": "…", "ports": "USACE principal ports, CY2023 tonnage",
-              "airports": "FAA CY2025 enplanements, CY2025 all-cargo"},
-  "sources": ["natural_earth_roads", "usace_ports", "faa_airports"],
-  "rules": {"roads": "…", "rail": "…", "ports": "…", "airports": "…"},   // selection rules, quotable in the UI
-  "road_classes": [{"id": "interstate", "name": "Interstate"}, {"id": "major", "name": "Major highway"}],
-  "rail_tiers": [{"id": "main", "name": "Main line"}, {"id": "secondary", "name": "Secondary line"}],
-  "hubs": {"L": "Large hub", "M": "Medium hub", "S": "Small hub", "N": "Nonhub primary"},
-  "roads": [[3721, 3722, 0, "I-95"]],   // [cell a, cell b, class index, route name or null]; a < b, neighbours, unique pair
-  "rail": [[3721, 3845, 0]],            // [a, b, tier index]; a < b, neighbours, unique pair
-  "ports": [{"id": "2031", "name": "Houston Port Authority", "type": "coastal|great_lakes|inland", "rank": 1,
-             "tons": 309531236, "domestic": …, "foreign": …, "imports": …, "exports": …, "year": 2023,   // short tons
-             "x": …, "y": …, "cell": 9123, "county": "48201", "cbsa": "26420", "state": "TX"}],     // sorted by rank
-  "airports": [{"id": "ATL", "name": "Hartsfield/Jackson Atlanta International", "city": "Atlanta", "hub": "L|M|S|N|null",
-                "enplanements": 51459786, "enplanements_prev": 52511402, "cargo_lbs": 2864017498 | null, "year": 2025,
-                "x": …, "y": …, "cell": …, "county": …, "cbsa": …, "state": "GA"}]   // sorted by enplanements, desc
+  "vintage": {"roads": "Natural Earth v5.1.2 (1:10m)", "rail": "KiwiRail NZ Rail Network (…)",
+              "ports": "NGA World Port Index; tonnage …", "airports": "OurAirports; Stats NZ international travel …"},
+  "sources": ["natural_earth_roads", "kiwirail_rail", "nga_ports", "ourairports", "statsnz_intl_travel"],
+  "rules": {"roads": "…", "rail": "…", "ferry": "…", "ports": "…", "airports": "…"},   // selection rules, quotable in the UI
+  "road_classes": [{"id": "motorway", "name": "Motorway"}, {"id": "state_highway", "name": "State highway"},
+                   {"id": "ferry", "name": "Ferry"}],
+  "rail_tiers": [{"id": "main", "name": "Main line"}, {"id": "secondary", "name": "Secondary line"},
+                 {"id": "ferry", "name": "Rail ferry"}],
+  "hubs": {"international": "International airport", "regional": "Regional airport"},
+  "roads": [[3721, 3722, 1, "SH1"]],   // [cell a, cell b, class index, route name or null]; a < b, neighbours, unique pair
+  "rail": [[3721, 3845, 0, "NIMT"]],   // [a, b, tier index, line name or null]; a < b, neighbours, unique pair
+  "ports": [{"id": "…", "name": "Port of Tauranga", "type": "coastal", "rank": 1 | null,
+             "tonnes": … | null, "year": … | null, "basis": "…" | null,     // seed; null without it
+             "x": …, "y": …, "cell": …, "ta": "…", "fua": "1003", "region": "BOP"}],   // sorted by tonnes, then name
+  "airports": [{"id": "AKL", "icao": "NZAA", "name": "Auckland Airport", "city": "Auckland",
+                "hub": "international|regional|null",
+                "passengers": … | null, "passengers_basis": "…", "approx": true, "year": …,
+                "x": …, "y": …, "cell": …, "ta": …, "fua": …, "region": "AUK"}]   // sorted by passengers, desc
 }
 ```
 
-* **Links** join **neighbouring** cells, at least one end on US land (`owner >= 0`) and neither end foreign land
-  (`owner == -2`). Each line is sampled every 4 km, gaps are filled by a hex line walk, and a cell the line only clips
-  at a corner is dropped (so a road along a row boundary does not zigzag). A pair appears once, with its best class
-  (an Interstate link is never also a major link). Rail samples inside Canada or Mexico are dropped.
-* **Road classes**: 0 = every NE road with `level == "Interstate"`; 1 = other roads at NE scale rank ≤ 6 plus
-  expressways typed "Major Highway"/"Beltway". Route names: `I-95`, `US 101`, or the NE name for state roads; where
-  several routes share a link the lowest number wins. **Rail tiers**: 0 = NE scale rank ≤ 5, 1 = 6–7.
-  Natural Earth road and rail work is map art, not statistics (older alignment, about half the real rail network).
-* **Ports**: USACE principal ports in the lower 48 (port-area centroid; long river ports are approximate). **Airports**:
-  every primary airport (`hub` L/M/S/N) plus every airport in FAA's all-cargo table (`hub` null if not primary),
-  placed by FAA id with the NASR airport master. `enplanements` null when the airport is only in the cargo table;
-  `cargo_lbs` (all-cargo landed weight) null when it is not in the cargo table (not zero cargo).
-* A site's `cell` is the US land cell at its point, else the nearest within 2 hexes; `x`/`y` stay the true position (a
-  port's may be on water). `county`/`cbsa` come from that cell's centre county (OMB delineation, cities.json ids only).
-  Tons and pounds are as published (short tons, landed lbs).
+* **Links** join **neighbouring** cells, at least one end on NZ land (`owner >= 0`), except ferry links, which may join
+  water cells. Each line is sampled every 0.4 R, gaps are filled by a hex line walk, and a cell the line only clips at a
+  corner is dropped. A pair appears once, with its best class. No link crosses the Chathams inset frame.
+* **Road classes**: 0 `motorway`, 1 `state_highway`, 2 `ferry`. With Natural Earth: motorway = NE features flagged as
+  expressways, state highway = the other NE roads in NZ; route names "SH1", "SH2" … from the NE route number where it
+  has one, else null; where several routes share a link the lowest number wins. The exact NE field test: TBD (M5), after
+  inspecting the NZ subset. With the NZTA switch: motorway = ONRC "National High Volume" or a named
+  motorway/expressway, state highway = the rest. **Rail tiers**: 0 `main` (North Island Main Trunk, Main North Line,
+  Main South Line, East Coast Main Trunk, Midland Line), 1 `secondary` (other lines), 2 `ferry`; mothballed lines are
+  excluded or tagged by the published rule in `rules.rail` (TBD (M5)). **Ferry**: the Wellington–Picton Cook Strait
+  crossing, a chain of neighbouring water cells drawn dashed, in both `roads` (class 2) and `rail` (tier 2).
+  Natural Earth road work is map art, not statistics.
+* **Ports**: the 22 NZ ports of the NGA World Port Index (`type` always `coastal`). `tonnes` (total cargo) comes from the
+  seed (Ministry of Transport FIGS or port company annual reports) with its `basis` and `year`; without the seed it is
+  null and `rank` is null. **Airports**: OurAirports NZ airports with `scheduled_service = yes`; `hub` `international`
+  for AKL, CHC, WLG and ZQN, `regional` for the others with scheduled service. `passengers` = international arrivals
+  (Stats NZ) + domestic passengers from airport annual reports (seed, ≈), with `passengers_basis` saying which; null
+  when neither exists. There is no cargo series.
+* A site's `cell` is the NZ land cell at its point, else the nearest within `ceil(10 km / (√3 R))` rings; `x`/`y` stay the
+  true position (a port's may be on water). `ta`/`fua`/`region` come from that cell.
 
-### trade.json (eager)
+### trade.json (eager, conditional)
 
-Freight "trade routes" between FAF5 zones (`faf5`), domestic flows only (`trade_type` 1), newest FAF year. Built by
-`pipeline/build/trade.py` (after infrastructure, whose road links the drawn paths follow). About 70 kB.
+Freight "trade routes" between regions, from the National Freight Demand Study 2017/18 (`mot_freight`, a manual seed:
+transport.govt.nz blocks scripted clients). **Built only when the seed exists**; otherwise the builder skips with a
+NOTE, the file is absent and the app hides the layer. Built by `pipeline/build/trade.py` (after infrastructure, whose
+links the drawn paths follow). The seed's exact columns (modes, commodity groups) are TBD (when the seed lands); the
+shape below is the target.
 
 ```jsonc
 {
-  "version": 1, "vintage": "FAF5.7.1, 2024", "year": 2024, "sources": ["faf5"],
-  "rule": "The 40 largest domestic freight flows by value between FAF zones in different states …",   // quote in the UI
-  "path_note": "FAF gives a shipment's start and end zones, not its route: …",                          // quote in the UI
-  "units": {"value_musd": "million current US dollars", "tons_k": "thousand short tons", "tmiles_m": "million ton-miles"},
-  "modes": [{"id": "truck", "name": "Truck"}, {"id": "rail", …}, {"id": "water"}, {"id": "air"}, {"id": "multiple"},
-            {"id": "pipeline"}, {"id": "other"}],                  // FAF dms_mode 1..7, in this order
-  "commodities": {"43": "Mixed freight"},                          // SCTG2 code → FAF's short name (codes used below)
-  "national_musd": {"domestic": 19788731.6, "import": 3134841.1, "export": 2045950.5},   // all zones incl. AK and HI
-  "zones": [{"id": "092", "faf": ["092", "341", "363", "423"], "name": "New York-Newark, NY-NJ-CT-PA", "short": "New York",
-             "kind": "metro|rest_of_state", "states": ["CT", "NJ", "NY", "PA"], "cities": ["35620", "…"],   // population order
-             "counties": 30,                                          // member counties on the map
-             "anchor": {"cell": 3845, "x": …, "y": …, "city": "35620" | null} | null,
-             "partners": [["251", 61923.5, "truck"]],                // top 5 partner zones, any state: [zone, value_musd, top mode]
-             "totals_musd": {"within": …, "other_zones": …, "import": …, "export": …}}],   // sorted by id
-  "routes": [{"a": "092", "b": "251", "rank": 1, "value_musd": 61923.5, "tons_k": 15089.1, "tmiles_m": 3471.2,
-              "modes": {"truck": 0.7268, "rail": 0.01, "...": 0}, "top_mode": "truck", "top_commodity": "43",
-              "dist_km": 306, "path": [3845, 3846, "…"]}]           // rank order (value, desc)
+  "version": 1, "vintage": "National Freight Demand Study 2017/18", "year": 2018, "sources": ["mot_freight"],
+  "rule": "The 15 largest freight flows by tonnes between different regions …",   // quote in the UI
+  "path_note": "The study gives a flow's origin and destination regions, not its route: …",   // quote in the UI
+  "units": {"tonnes_k": "thousand tonnes", "tkm_m": "million tonne-km"},
+  "modes": [{"id": "road", "name": "Road"}, {"id": "rail", "name": "Rail"}, {"id": "coastal", "name": "Coastal shipping"}],
+  "commodities": {"…": "…"},                        // the study's commodity groups used below
+  "national_tonnes_k": {"total": …, "inter_regional": …},
+  "zones": [{"id": "WKO", "kind": "region", "name": "Waikato", "regions": ["WKO"],
+             "cities": ["1002", "…"],              // FUAs whose main region this is, population order
+             "tas": 10,                             // TAs whose largest part is in the region
+             "anchor": {"cell": …, "x": …, "y": …, "city": "1002" | null} | null,
+             "partners": [["AUK", 12345.6, "road"]],   // top 5 partner zones: [zone, tonnes_k, top mode]
+             "totals_tonnes_k": {"within": …, "other_zones": …}}],   // sorted by id; the Chathams are not a zone
+  "routes": [{"a": "AUK", "b": "WKO", "rank": 1, "tonnes_k": …, "tkm_m": … | null, "value_mnzd": null,
+              "modes": {"road": 0.82, "rail": 0.15, "coastal": 0.03}, "top_mode": "road", "top_commodity": "…",
+              "dist_km": 110, "path": [3845, 3846, "…"]}]   // rank order (tonnes, desc)
 }
 ```
 
-* **Zones**: Alaska and Hawaii are dropped (115 zones remain). The parts of one CFS area split by a state line
-  (same CSA/CBSA code) are **merged** into one zone: `id` = its lowest FAF code, `faf` lists the parts. Member counties
-  come from the 2023 OMB delineation (CSA or CBSA code within the part's state; Knoxville's 2017 CSA 314 is today's 315);
-  a rest-of-state zone holds the state's other counties. Each cities.json city joins the zone holding most of its
-  member counties. `anchor` = the biggest city's banner cell, or (no city) the land cell nearest the middle of the
-  zone's cells; `null` only if neither exists.
-* **Routes**: only flows between FAF parts in **different states** count, the two zones may share no state, and their
-  anchors must be ≥ 250 km apart; both directions are summed; the 40 largest by value are kept. `modes` are value
-  shares (sum to 1). `top_commodity` is the largest SCTG2 by value among each part pair's top 5. `path` is a chain of
-  neighbouring cells from `a`'s anchor to `b`'s along the cheapest road links (Interstate < major < rail < cross-country
-  < water steps): a drawing aid, not data (FAF assigns no route).
-* Values are FAF model estimates in **million current dollars** (`value_musd`) and **thousand short tons** (`tons_k`), as
-  FAF publishes them; say so in the UI. Pipeline-dominated routes (crude, gas) are real and should get their own style.
+* **Zones** are the 16 regions (`kind: "region"`); the Chathams are off-network. `anchor` = the biggest city's banner
+  cell, or (no city) the land cell nearest the middle of the region's cells.
+* **Routes**: inter-regional flows only, both directions summed; anchors ≥ 80 km apart; the 15 largest by tonnes are
+  kept. `modes` are tonnage shares (sum to 1). `value_mnzd` is null (the study has no value). `path` is a chain of
+  neighbouring cells from `a`'s anchor to `b`'s along the cheapest links (motorway < state highway < rail < ferry <
+  cross-country < water steps; the Cook Strait ferry joins the islands): a drawing aid, not data.
+* Values are as published, in **thousand tonnes** and **million tonne-km**; say so in the UI.
 
-### military.json (eager)
+### defence.json (eager; was military.json)
 
-Built by `pipeline/build/military.py` from `mirta` (`sources/mirta.py`), `dmdc_personnel` (`sources/dmdc.py`),
-`oldcc_spending` (`sources/oldcc.py`) and `acs_5yr`. About 280 kB (mostly installations).
+Built by `pipeline/build/defence.py` from the curated seed `nzdf_sites.csv` (≈ 10 camps and bases, each position cited
+from `linz_gazetteer`, `ourairports` or Wikidata) and the optional seed `nzdf_personnel.csv` (national totals by service
+from the NZDF annual report). Small (a few kB). The advisor and copy are titled **"Defence"** and describe presence and
+capability, never conquest. No spending, no regional personnel, no ranges list.
 
 ```jsonc
 {
   "version": 1,
-  "vintage": {"installations": "DoD MIRTA FY2025 (layer edited …)", "personnel": "DMDC, as of September 30, 2026",
-              "spending": "OLDCC FY2024", "acs": "ACS 2024 5-year"},
-  "sources": ["mirta", "dmdc_personnel", "oldcc_spending", "acs_5yr"],
-  "rule": "A metro gets an Encampment when …",           // the Encampment rule, quotable as is
-  "rules": {"tier": "…", "ranges": "…", "encampment": "…", "installations": "…",   // every selection rule as text
-            "names": "…"},                       // the 2025 Army renames applied to MIRTA names, with the source URL
-  "flagships": ["Naval Station Norfolk", …],             // the curated flagship list (names as in MIRTA)
-  "caveats": "…",                                         // show where installation/personnel numbers appear
-  "components": [{"id": "army", "name": "Army", "codes": ["usa"]}, {"id": "navy"}, {"id": "air_force"}, {"id": "marines"},
-                 {"id": "army_reserve"}, {"id": "navy_reserve"}, {"id": "air_force_reserve"}, {"id": "marine_reserve"},
-                 {"id": "army_guard"}, {"id": "air_guard"}, {"id": "other"}],   // Space Force sites are filed as air_force
-  "installations": [{"id": "fort-bragg-usa", "name": "Fort Bragg", "component": "army", "joint": false,
-                     "name_mirta": "Fort Cavazos",          // optional: only when `name` differs (see rules.names);
-                                                           // ids keep the MIRTA spelling (fort-cavazos-usa = Fort Hood)
-                     "status": "act|semi|care",           // closed (clsd) and excess (excs) sites are left out
-                     "tier": "major|base|site",            // rules.tier: by boundary area / component, never headcount
-                     "curated": false,                     // true: a flagship base made 'major' by the published list
-                     "area_km2": 628.4 | null,             // null: MIRTA has no boundary for the site (incl. folded parts)
-                     "parts": ["NNSY St Helena", …],       // optional: small parcels folded into this installation
-                     "components": ["air_force", "marines"],   // optional: when the folded parts span components
-                     "cells": [..] | null,                 // hexes whose centre the boundary covers (boundaries >= 200 km²)
-                     "x": …, "y": …, "cell": …, "county": "37051" | null, "cbsa": "22180" | null,
-                     "state": "NC",                        // where the point lies (county, else hex owner)
-                     "state_filed": "NC"}],                // the state MIRTA files it under (UTTR: NV)
-                                                           // sorted major → base → site, then by area
-  "ranges": [{"id": "nevada-test-and-training-range-usaf", "name": "Nevada Test and Training Range",
-              "component": "air_force", "area_km2": 11702.8, "cells": [..],   // never empty (see rules.ranges)
-              "state": "NV",                  // its installation's point state when mapped (Fort Bliss: TX), else hex_state
-              "hex_state": "NV",              // the state holding most of its hexes (Fort Bliss: NM)
-              "installation": "…" | null, "name_mirta": "…",   // name_mirta optional, as for installations
-              "components": ["air_force", "marines"]}],   // optional; the 30 largest boundaries: restricted ground
-  "states": {"NC": {                                       // postal abbr; 50 states, DC and PR (no data → null)
-    "personnel": {"active": {"army": …, "navy": …, "marines": …, "air_force": …, "space_force": …, "coast_guard": …, "total": …},
-                  "guard_reserve": {"army_guard": …, "army_reserve": …, "navy_reserve": …, "marine_reserve": …,
-                                    "air_guard": …, "air_force_reserve": …, "coast_guard_reserve": …, "total": …},
-                  "civilian": {"army": …, "navy": …, "marines": …, "air_force": …, "defense_wide": …, "total": …},
-                  "total": …} | null,                     // DMDC, by duty state
-    "spending": {"total": 1.2e10, "contracts": …, "grants": …, "payroll": …,          // OLDCC, US dollars
-                 "payroll_parts": {"civilian": …, "active_duty": …, "guard_reserve": …},
-                 "pct_gdp": 0.021, "per_resident": 1150, "personnel": …,              // OLDCC's own personnel count
-                 "top_counties": [{"name": "Onslow", "county": "37133" | null, "contracts": …}],   // top 10, OLDCC names
-                 "top_vendors": [{"name": "Austal", "contracts": …}]} | null}},       // top 5 contractors
-  "national": {"personnel": {…same shape…}, "personnel_scope": "50 states, DC and US territories …",
-               "spending": {"total": …, "contracts": …, "grants": …, "payroll": …, "pct_gdp": …, "per_resident": …,
-                            "scope": "50 states and DC"},
-               "veterans": 16900000, "armed_forces_resident": 1100000, "acs_scope": "…"},   // ACS 5-year, 50 states + DC
-  "cities": {"22180": {"tier": "garrison|fortress", "armed_forces": 36721, "share": 0.1212, "naval": false,
-                       "installations": ["fort-bragg-usa"],   // up to 8 ids, largest first
-                       "installation_count": 1}}             // only cities that pass the Encampment rule
+  "vintage": {"sites": "nzdf_sites.csv (curated, …)", "personnel": "NZDF Annual Report …" | null},
+  "sources": ["nzdf_sites", "linz_gazetteer", "ourairports", "nzdf_personnel"],
+  "rule": "An FUA gets an Encampment when …",          // the Encampment rule, quotable as is
+  "rules": {"tier": "…", "installations": "…", "positions": "…"},   // every selection rule as text
+  "caveats": "…",                                       // show where site or personnel numbers appear
+  "components": [{"id": "army", "name": "Army"}, {"id": "navy", "name": "Navy"}, {"id": "air_force", "name": "Air Force"},
+                 {"id": "joint", "name": "Joint"}],     // a "reserve" component only if a seeded site needs it
+  "installations": [{"id": "linton", "name": "Linton Military Camp", "component": "army", "joint": false,
+                     "tier": "major|base|site", "curated": true,
+                     "area_km2": … | null,              // null: no boundary polygon
+                     "cells": [..] | null,              // restricted ground (e.g. the Waiouru training area) when a polygon exists
+                     "position_source": "linz_gazetteer",
+                     "x": …, "y": …, "cell": …, "ta": …, "fua": … | null, "region": "MWT"}],
+                                                        // sorted major → base → site, then by area, then name
+  "regions": {"MWT": {"installations": ["linton", "waiouru"]}},   // regions with at least one site
+  "national": {"personnel": {"army": …, "navy": …, "air_force": …, "civilian": …, "total": …} | null,
+               "personnel_year": … | null},
+  "cities": {"2008": {"tier": "garrison|fortress", "naval": false,
+                      "installations": ["linton"], "installation_count": 1,
+                      "defence_emp": … | null, "share": … | null}}   // only FUAs that pass the Encampment rule
 }
 ```
 
-* Tiers: `major` = active-duty (or other DoD) boundary ≥ 100 km², or one of the curated `flagships` (large bases on
-  small land: Naval Station Norfolk, Naval Base San Diego, Wright-Patterson …; `curated: true`). Guard and Reserve
-  sites are never `major` (`base` from 10 km², else `site`). Other active-duty sites are `base` from 1 km², else `site`.
-  Parcels under 1 km² sharing a hex and component with a larger installation are folded into the nearest one
-  (`parts`); the two Barry M. Goldwater Range halves (Air Force, Marine Corps) are one installation and one range.
-* Encampment (cities): (a) an active non-Guard installation of tier `major` or `base` in one of the metro's member
-  counties, or a range covering one of its hexes, **and** (b) ACS armed forces (`B23025_006`, by residence, summed over
-  member counties) ≥ 1% of the 16+ population, or ≥ 2,000 **and** ≥ 0.3%: `fortress` at ≥ 3%, else `garrison`.
-  `naval` when the qualifying Navy and Marine installations outweigh the Army and Air Force ones, a `major` counting 4
-  and a `base` 1 (so a cluster of small Navy parcels does not make Washington naval). New York and Detroit do not
-  qualify; the smallest qualifying shares are about 0.3% (Tampa, Kansas City, Providence).
-* Installation-level headcounts are not published; never invent them. Veterans and armed forces by county live in
-  counties.json (`veterans`, `armed_forces`), not here.
-* `top_counties[].county` is null where OLDCC's county name does not match one on the map (Connecticut: OLDCC uses the
-  old counties, the map the 2022 planning regions; Alaska and Hawaii are not on the map). Contract dollars are by place
-  of performance, not where bases are.
-* Not on the map: sites outside the lower 48 and a few island sites with no US land hex within two rings (Key West,
-  San Clemente and San Nicolas Islands).
+* Sites (curated: true): Army: Linton, Burnham, Waiouru, Papakura, Trentham; Navy: Devonport; Air Force: Ōhakea,
+  Whenuapai, Woodbourne. Positions: LINZ Gazetteer (Linton, Burnham, Papakura), OurAirports (Ōhakea NZOH, Whenuapai
+  NZWP, Woodbourne NZWB), Wikidata (Waiouru, Devonport), Trentham pinned (source TBD (M5)).
+* Tiers: `major` = boundary ≥ 5 km² or one of the curated flagship bases; `base` from 1 km²; else `site` (thresholds
+  TBD (M5) against the real areas). The Waiouru training area is Waiouru's `cells` (DOC/LINZ polygon if available, else a
+  point).
+* **Encampment** (cities): rule TBD (M5). Proposal: a `major` or `base` installation inside the FUA's footprint, plus
+  Business Demography O760 Defence employees (`defence_emp`, by workplace, ≈) ≥ 1% of the FUA's EC for `garrison`,
+  ≥ 3% for `fortress`; `naval` when the qualifying sites are Navy. Installation-level headcounts are not published;
+  never invent them.
 
 ### wonders.json (eager)
 
-Built by `pipeline/build/wonders.py` from `nps_boundaries` (`sources/nps.py`), `nps_visits`, `ipeds`, `herd`
-(`sources/nsf_herd.py`) and `nhl_landmarks` (`sources/nrhp_nhl.py`). About 20 kB, 52 wonders.
+Built by `pipeline/build/wonders.py` from `doc_conservation_land` (DOC NaPALIS national parks), `doc_great_walks` (Great
+Walks bookings and bednights) and `doc_walks` (positions), the seed `universities.csv` (8 main campuses) and
+`wikidata_hnzpt` (Heritage New Zealand List Category 1 places via Wikidata, CC0). Expected 30–40 wonders; `check`
+WARNs outside 20–45.
 
 ```jsonc
 {
   "version": 1,
-  "vintage": {"parks": "NPS recreation visits 2025", "boundaries": "…", "universities": "NSF HERD FY2025; IPEDS …",
-              "landmarks": "NPS National Register GIS (NHL subset)"},
-  "sources": ["nps_boundaries", "nps_visits", "ipeds", "herd", "nhl_landmarks"],
-  "rules": [{"id": "national_park", "kind": "natural", "kinds": ["natural", "recreation", "coastal", "monument"],
-             "year": 2025, "text": "The 15 lower-48 National Parks …"},
-            {"id": "park_unit", "kind": "natural", "kinds": […same…], "year": 2025, "text": "The 5 most-visited other …"},
-            {"id": "research_university", "kind": "university", "year": 2025, "text": "The 20 universities …"},
-            {"id": "landmark", "kind": "landmark", "curated": true, "text": "Hand-picked by this project …"}],
-  "national": {"park_visits": 323014305, "park_visits_year": 2025, "r1_universities": 187},
-  "wonders": [{"id": "nps-GRSM", "name": "Great Smoky Mountains National Park", "short": "Great Smoky Mountains",
-               "kind": "natural|recreation|coastal|monument|university|landmark",   // must be in its rule's `kinds`
+  "vintage": {"parks": "DOC Public Conservation Land (NaPALIS), …", "great_walks": "DOC Great Walks visitor numbers, 2023/24",
+              "universities": "universities.csv (…)", "heritage": "Heritage NZ List Category 1 via Wikidata, …"},
+  "sources": ["doc_conservation_land", "doc_great_walks", "doc_walks", "universities", "wikidata_hnzpt"],
+  "rules": [{"id": "national_park", "kind": "natural", "kinds": ["natural"], "text": "All 13 national parks …, ranked by area"},
+            {"id": "great_walk", "kind": "natural", "kinds": ["recreation"], "season": "2023/24",
+             "text": "The 5 Great Walks with the most total bednights …; bednights are not walkers"},
+            {"id": "university", "kind": "university", "text": "All 8 universities, at their main campus …"},
+            {"id": "heritage", "kind": "landmark", "curated": true,
+             "text": "Hand-picked by this project from Heritage NZ Category 1 places … (wāhi tapu and wāhi tūpuna are never included)"}],
+  "national": {"national_parks": 13, "park_area_km2": …, "great_walk_bednights": …, "great_walk_season": "2023/24",
+               "universities": 8},
+  "wonders": [{"id": "doc-…", "name": "Fiordland National Park", "short": "Fiordland",
+               "kind": "natural|recreation|university|landmark",   // must be in its rule's `kinds`
                "rule": "national_park", "rank": 1,   // rank within its rule
                "metrics": {…},                    // see below; unknown values are null
-               "x": …, "y": …, "cell": …, "cells": [..] | null,   // cells: hexes a big park covers (protected land)
-               "county": "37173" | null, "cbsa": "…" | null, "state": "NC", "curated": false,
-               "listed_as": "…",                  // landmarks only: the name in the NPS layer
-               "state_note": "…"}]                // optional: why state/county differ from the publisher's (Statue of Liberty → NY)
+               "unesco": "Te Wāhipounamu" | null, // World Heritage flag (Tongariro, Te Wāhipounamu parks)
+               "x": …, "y": …, "cell": …, "cells": [..] | null,   // cells: hexes a park covers (protected land)
+               "ta": … | null, "fua": … | null, "region": "STL", "curated": false,
+               "listed_as": "…",                  // heritage only: the name on the List
+               "url": "https://www.heritage.org.nz/list/<listno>"}]   // heritage only
 }
 ```
 
-* `metrics` by rule. Parks: `{visits, year, area_km2, unit_type}`; the merged National Mall (`nps-MALL`) adds
-  `visits_of` (the memorial its `visits` come from), `memorials` ({code: visits}) and a `note`: never add the memorial
-  counts together. Universities: `{rd_usd, federal_usd, year, enrollment, enrollment_year, r1, med_school,
-  reported_as?}` (dollars; `enrollment` is IPEDS 12-month unduplicated headcount, which includes online students;
-  `reported_as` names a combined HERD report matched to its lead campus, e.g. Texas A&M with its Health Science Center).
-  Landmarks: NPS sites `{visits, year, unit_type}`, NHLs `{designated, nhl_ref, note?}` (`note` when a value the
-  NHL layer leaves blank was filled in by hand: Wrigley Field's 2020 designation).
-* Park `kind` follows the NPS unit type: National Recreation Areas → `recreation` (Golden Gate, Gateway, Lake Mead),
-  seashores and lakeshores → `coastal` (Gulf Islands), memorials, historic sites and battlefields → `monument`, plus
-  overrides for the National Mall and the Gateway Arch (a National Park, but a monument); everything else `natural`.
-  `rule.kind` stays "natural" for old readers; `rule.kinds` lists what the rule allows. Parks of any of these kinds
-  have `metrics.visits` and may have `cells` (protected land): readers should key on `rule` (national_park,
-  park_unit), not `kind`, for visits and protected land.
-* `rank` is 1-based within the wonder's rule; curated landmarks are ranked alphabetically (not by importance).
-  Recreation visits are counted differently by unit type, so parks are ranked only within their rule (the rule text
-  says so). Wonders are in rule order: national_park, park_unit, research_university, landmark.
-* `state`/`county`: the publisher's filed state wins when the point lands across a border river on the 1:20M county
-  outlines (Gateway Arch → St. Louis city). The curated landmarks never repeat a site a park rule already holds
-  (Hoover Dam was dropped for Golden Spike because Lake Mead NRA is a park-unit wonder). Statue of Liberty: NPS files it under NJ,
-  but Liberty Island is part of New York County, so `state` "NY", `county` "36061" with a `state_note`.
+* Ids: `doc-<NaPALIS_ID>`, `gw-<slug>`, `uni-<slug>`, `hnz-<listno>`.
+* `metrics` by rule. Parks: `{area_km2, area_estimated}` (`area_estimated: true` where `Recorded_Area` is null and the
+  area is computed from the polygon, e.g. Fiordland, shown with ≈). Great Walks: `{bednights, bednights_nz,
+  bednights_intl, bookings, season}`. Universities: `{enrolment, enrolment_year}` (null unless the enrolment seed
+  exists; there is no R&D figure, so v2's `rd_usd` is gone). Heritage: `{listno, category: 1}`.
+* Parks are positioned at the polygon's pole of inaccessibility; Great Walks at the DOC walking-experience point;
+  `cells` = hexes whose centre the park covers (parks ≥ 5 km²). `rank` is 1-based within the rule; curated heritage
+  places are ranked alphabetically (not by importance). Wonders are in rule order: national_park, great_walk,
+  university, heritage. The heritage list (≤ 12) is chosen from the Wikidata extract and each entry is verified against
+  the List; Te Urewera is not a national park (Te Urewera Act 2014) and is not listed as one.
+* Readers key on `rule` (national_park, great_walk), not `kind`, for park metrics and protected land.
 
 ### disasters.json (lazy)
 
-Built by `pipeline/build/disasters.py` from the sources `fema_declarations` (`pipeline/sources/openfema.py`) and
-`noaa_billions` (`pipeline/sources/noaa_billion.py`). About 160 kB.
+Built by `pipeline/build/disasters.py` from `geonet_quakes` (GeoNet FDSN events), `geonet_volcanoes` (volcanic alert
+levels), `icnz_disasters` (Insurance Council of New Zealand cost of natural disasters: facts with attribution and a
+link, no prose copied; left out if the page cannot be parsed: DECISIONS D5.3) and, if seeded, `nema_emergencies`
+(declared states of emergency).
 
 ```jsonc
 {
-  "version": 1, "sources": ["fema_declarations", "noaa_billions"],
-  "vintage": {"fema": "OpenFEMA declarations as of 2026-11-25", "noaa": "NOAA NCEI billion-dollar disasters 1980–2024 (final release)"},
-  "fema": {
-    "window": ["2000-01-01", "2026-11-25"], "as_of": "2026-11-25",     // as_of = the day the declarations were fetched
-    "rule": "Distinct major-disaster (DR) declarations naming the county …",   // full text, quote it in the UI
-    "types": [{"id": "hurricane", "name": "Hurricanes & tropical storms", "incident_types": ["Hurricane", "Tropical Storm", "Tropical Depression", "Typhoon"]},
-              {"id": "flood", …}, {"id": "fire", …}, {"id": "severe_storm", …}, {"id": "winter", …},
-              {"id": "other", "incident_types": []}],          // other = every FEMA incidentType not listed above
-    "counties": {"columns": ["geoid", "total", "hurricane", "flood", "fire", "severe_storm", "winter", "other", "last_date"],
-                 "rows": [["01001", 14, 3, 2, 0, 8, 1, 0, "2025-04-02"]]},   // world.json counties order; 0 = none declared; last_date null if none
-    "states": {"TX": {"total": 120, "statewide": 3, "by_type": {"hurricane": 30, "...": 0}}},   // every DR disaster in the state (incl. AK, HI, territories)
-    "recent_days": 365,
-    "recent": [{"disaster": 4870, "type": "hurricane", "incident_type": "Hurricane", "title": "Severe Storms And Flooding",
-                "date": "2026-10-02", "state": "FL", "counties": ["12086"], "statewide": false, "areas": 1}]
-                // declared within recent_days of as_of, newest first; counties = map GEOIDs only (CT mapped to regions),
-                // areas = FEMA's designated-county count (also counts areas off the map, e.g. Alaska or Puerto Rico)
+  "version": 1, "sources": ["geonet_quakes", "geonet_volcanoes", "icnz_disasters"],
+  "vintage": {"quakes": "GeoNet FDSN events as of 2026-…", "volcanoes": "GeoNet volcanic alert levels as of …",
+              "icnz": "ICNZ cost of natural disasters, 1968–2026", "emergencies": "…" | null},
+  "quakes": {
+    "window": ["2000-01-01", "2026-…"], "as_of": "2026-…", "min_magnitude": 5,
+    "rule": "GeoNet events of magnitude 5 or more since 2000 with an epicentre in the NZ box …",   // quote in the UI
+    "by_year": [{"year": 2000, "count": …}],
+    "largest": [{"id": "…", "date": "2016-11-13", "magnitude": 7.8, "depth_km": …, "name": "…",
+                 "x": …, "y": …, "region": "CAN" | null}],     // top 10 by magnitude
+    "regions": {"CAN": {"count": …, "max_magnitude": …}},       // epicentres inside the region's polygon (12 nmi sea)
+    "tas": {"columns": ["code", "count", "last_date"], "rows": [["001", 0, null]]}   // world.json tas order
   },
-  "noaa": {
-    "years": [1980, 2024], "final": true, "unit": "USD, CPI-adjusted", "rule": "…",
-    "types": [{"id": "drought", "name": "Drought"}, {"id": "flooding"}, {"id": "freeze"}, {"id": "severe_storm"},
-              {"id": "tropical_cyclone"}, {"id": "wildfire"}, {"id": "winter_storm"}],
-    "states": {"TX": {"count": {"drought": 20, "...": 0}, "cost_usd": {"drought": 4.4e10, "...": 0}}},   // incl. AK, HI, PR, VI, GU
-    "national": {"events": 403, "cost_usd": 2.92e12, "deaths": 16000,
-                 "by_year": [{"year": 1980, "events": 3, "cost_usd": …}],      // from the national event list
-                 "costliest": [{"name": "Hurricane Katrina (August 2005)", "type": "Tropical Cyclone", "begin": "2005-08-25",
-                                "cost_usd": 2.0e11, "deaths": 1833}]}          // top 10 by CPI-adjusted cost
-  }
+  "volcanoes": [{"id": "…", "name": "Ruapehu", "level": 1, "activity": "…", "hazards": "…",
+                 "x": …, "y": …, "cell": …}],
+  "events": {                                           // ICNZ; absent if not parsed
+    "rule": "…", "attribution": "Insurance Council of New Zealand", "url": "https://www.icnz.org.nz/…",
+    "years": [1968, 2026], "unit": "NZD; CPI-adjusted as published",
+    "national": {"events": …, "cost_nzd": …, "cost_nzd_cpi": …,
+                 "costliest": [{"name": "…", "date": "2011-02-22", "categories": "…", "cost_nzd": …, "cost_nzd_cpi": …}]}
+  } | null,
+  "emergencies": [{"date": "…", "title": "…", "regions": ["…"], "national": false}] | null   // seed only
 }
 ```
 
-NOAA events span many states: never add state costs together into a national figure (use `national`). The shared
-helper `disasters.county_declarations(fema_interim, geoids)` gives the per-county counts used by the `disasters` lens,
-the counties.json column and this file, so the three always agree.
+* ICNZ costs are insured losses, national only (no location); they are published in $m and stored here in NZD. Never
+  split them by region. Insured costs are not total economic losses: the UI says so.
+* Offshore epicentres beyond the 12 nmi region polygons count nationally only. One shared helper computes the
+  per-TA and per-hex counts used by the `quakes` lens, the tas.json `quakes` column and this file, so the three always
+  agree. The Chathams are covered by a second query box (180°–185° in 0–360 longitudes): TBD (M5) whether it is used.
 
 ## sources.json
 
 A list of `{id, title, publisher, homepage, license, description, used_for, vintage, files: [{file, url, retrieved, sha256, bytes}]}`.
 `files` lists only files the latest `process()` used (`_files`), or every manifest entry if the source didn't say. A file
-saved by `download_prefix()` has a `partial` note in the manifest, and its `sha256`/`bytes` describe the saved part.
+saved by `download_prefix()` has a `partial` note in the manifest, and its `sha256`/`bytes` describe the saved part. A
+manual or archived file records its original URL (and the snapshot URL, if any).
 
 ## Browser module boundaries (web/js)
 
-* `world.js`: `prepareWorld(world, cities, extras) → w` with `w.grid`, `w.raw`, `w.stateColor[]`, `w.cityByCell: Map<cell, city>`;
-  `applyLens(w, lens, band = null)` sets `w.colors`/`w.rgb`; exports `WATER = -1`, `FOREIGN = -2`.
+* `world.js`: `prepareWorld(world, cities, extras) → w` with `w.grid`, `w.raw`, `w.regionColor[]`, `w.cityByCell: Map<cell, city>`;
+  `applyLens(w, lens, band = null)` sets `w.colors`/`w.rgb`; `regionIndex(w, ref)`; exports `WATER = -1`, `FOREIGN = -2`
+  (kept; no cell has it).
+* Projection and inset maths shared by the terrain art, the minimap and the inset frame read `world.projection`
+  (planned module `web/js/geo.js`, or a section of `world.js`). There is no built-in projection constant.
 * `camera.js`: `Camera` with `fit()`, `toScreen()`, `toWorld()`, `zoomAt()`, `panBy()`, `centerOn()`, `flyTo(x, y, scale, ms)`,
-  `step(dt) → bool stillMoving`, `view()`.
-* `render/*`: map drawing and banners. `main.js` owns input, state and wiring. `ui/*` owns DOM panels.
-* The `state` object (owned by `main.js`, read by `render/*`): `cities`, `lens` (a lenses.json lens or null = terrain),
-  `band` (`[t0, t1]` in normalised lens units 0..1, or null: cells outside are dimmed, see `applyLens`), `hoverCell`,
-  `selectedCity` (a city object or null), `selectedState` (a state index, abbr, fips or `{index|abbr|fips}`, or null;
-  resolved with `world.js` `stateIndex(w, ref)`), `showResources`.
+  `step(dt) → bool stillMoving`, `view()`. Zoom caps are relative to R (Rpx), not absolute px/km.
+* `render/*`: map drawing and banners. `main.js` owns input, state and wiring. `ui/*` owns DOM panels
+  (`ui/regionPanel.js` was `statePanel.js`).
+* The `state` object (owned by `main.js`, read by `render/*`; the name `state` is the app state, not a US state):
+  `cities`, `lens` (a lenses.json lens or null = terrain), `band` (`[t0, t1]` in normalised lens units 0..1, or null:
+  cells outside are dimmed, see `applyLens`), `hoverCell`, `selectedCity` (a city object or null), `selectedRegion` (a
+  region index, ISO abbr, REGC code or `{index|abbr|code}`, or null; resolved with `world.js` `regionIndex(w, ref)`),
+  `showResources`.
 * `render/snapshot.js`: `renderToCanvas(target, cam, w, state, nation, opts) → {cam, hits}` draws a full frame off-screen
   (share images, OG cards) without touching the on-screen cache. `target` is a canvas, OffscreenCanvas or 2D context;
   `opts`: `banners = true`, `overlay = true`, `dpr = 1`, `fit = "contain"|"cover"|"same"`, or an explicit `scale`, `x`, `y`.
@@ -743,15 +1030,15 @@ saved by `download_prefix()` has a `partial` note in the manifest, and its `sha2
 ## Browser extension API (window.__app; main.js "extension API", app/api.js)
 
 Extensions live in `web/js/ext/<name>/index.js` and export `install(app)`; `ext/index.js` loads `cityView`, `advisors` and
-`layers` (roads, rail, forts, ports, airports, wonders and trade routes). The API:
+`layers` (roads, rail, ferry, defence sites, ports, airports, wonders and trade routes). The API:
 
 **Data.**
-* `app.data.<name>`: the core files (`world`, `cities`, `states`, `nation`, `lenses`, `resources`, `sources`) are loaded
+* `app.data.<name>`: the core files (`world`, `cities`, `regions`, `nation`, `lenses`, `resources`, `sources`) are loaded
   before anything runs. Optional files: `undefined` until loaded, `null` when missing (404) or invalid.
 * `app.loadData(name) → Promise<data | null>`: loads `data/<name>.json` once (cached promise; later calls return the same
-  promise) and sets `app.data[name]`. Emits `"data"` `{name, data}` when it arrives. `infrastructure`, `military`,
+  promise) and sets `app.data[name]`. Emits `"data"` `{name, data}` when it arrives. `infrastructure`, `defence`,
   `wonders`, `trade` are requested automatically right after the first frame; `citizens`, `districts`, `disasters` (and
-  `counties`) only when something calls `loadData`. `app.loadCounties()` = `app.loadData("counties")`.
+  `tas`) only when something calls `loadData`. `app.loadTAs()` = `app.loadData("tas")`.
 
 **Static map layers** (art that belongs in the cached map, drawn once per cache render):
 
@@ -777,35 +1064,44 @@ off();   // or app.unregisterStaticLayer("roads" | layer)
   screen css px of the cache canvas (use `o.toScreen`), `o.world()` back. Use sprites (`render/art/sprites.js`
   getSprite/drawSprite) for anything richer than a few paths.
 * Built-in z steps: `WATER 10`, `LAND 20` (land tiles), `GRID 30`, `GLYPHS 40` (terrain), `RIVERS_BORDERS 50`, `CITIES 60`
-  (city tiles), `FOG 70` (edge mist), `RESOURCES 80` (screen-space icons), `LABELS 90` (state names). A layer with z
-  between two steps draws after the lower one; equal to a step = right after it. Suggested slots: 45 terrain
-  improvements, **55 roads and rail**, 58 restricted ground / protected land hatching, **65 sites** (ports, airports,
-  forts, wonders, plaques), **85 trade routes** (above resources, under state names).
+  (city tiles), `FOG 70` (edge mist), `RESOURCES 80` (screen-space icons), `LABELS 90` (region names, the inset frame
+  label). A layer with z between two steps draws after the lower one; equal to a step = right after it. Suggested
+  slots: 45 terrain improvements, **55 roads, rail and ferry**, 58 restricted ground / protected land hatching,
+  **65 sites** (ports, airports, defence sites, wonders, plaques), **85 trade routes** (above resources, under region
+  names).
 * The cache key includes every layer's id, `visible()` and `sig()`, so toggling or restyling re-renders the cache and
   nothing else does. Errors in `draw`/`hit`/`sig`/... are logged once per layer and the layer is skipped.
 * **Performance**: nothing may animate continuously (an idle map draws no frames); keep each layer under ~3 ms per cache
   render at typical zooms (time it with `drawStatic(..., {layers: app.staticLayers(), timings: T})`: it reports
-  `layer:<id>`); precompute geometry once (not per draw); cull to `vp`.
+  `layer:<id>`); precompute geometry once (not per draw); cull to `vp`. At small R there are several times more cells
+  than in usaciv: cull and batch accordingly.
 * `app.staticLayers()` lists the registered layers; `app.hitLayer(mx, my)` (screen css px) → `{layer: id, item} | null`.
 
 **Hover and click.** The hover tooltip asks the layers (highest z first, only those drawn at the current zoom) after the
 city banners: the first non-null `hit()` wins and its `tooltip(item)` is shown (the cell tooltip otherwise). The
 `"hover"` event payload is `{cell, city, resource, x, y, layer, item}` (`layer` = id or null). A click builds
-`ev = {cell, city, resource, state, x, y, pointerType, layer, item}`; outside a mode the layer's `click(item, ev)` goes
-first (true consumes it), then the `"mapclick"` handlers, then the default (select city/state). While a mode is active
-(City View, advisors) the `"mapclick"` handlers go first and the layer's `click` only after them.
+`ev = {cell, city, resource, region, x, y, pointerType, layer, item}` (`region` = the owner index, or null); outside a mode
+the layer's `click(item, ev)` goes first (true consumes it), then the `"mapclick"` handlers, then the default (select
+city/region). While a mode is active (City View, advisors) the `"mapclick"` handlers go first and the layer's `click`
+only after them.
+
+**Selection and panels.** `app.selectRegion(ref, opts)` (ref as for `state.selectedRegion`), `app.panels.region`,
+the city panel's `onRegion` callback, and overlay highlights `{regions: Set<index>}`. Advisor `params.level` is one of
+`regions`, `fuas`, `tas`. DOM attributes: `data-region`, `data-clear-region`, `data-ta`.
 
 **Map toggles.** `app.ui.addMapToggle({id, label, icon, get() → bool, set(on), title?, default?}) → remove()`: a switch
 in the "Map" menu next to the Resources toggle in the lens dock (one button + a small menu, so it fits phones). `set` is
 yours (flip the state your layer's `visible()` reads); main redraws. The hash key `layers` lists the switches that are on
-(`#layers=roads,rail,military`, `layers=none`) and is written only while some switch differs from its default; switches
+(`#layers=roads,rail,defence`, `layers=none`) and is written only while some switch differs from its default; switches
 added after load are set from it, and ids whose extension has not loaded yet stay in the URL. `app.ui.mapToggles()` →
 `[{id, label, on}]`. `app.ui.setMapToggle(id, on) → bool` switches one from code exactly as the menu would (redraw,
-hash), e.g. an advisor's "show roads, rail and forts" button; false if no toggle has that id (yet).
+hash), e.g. an advisor's "show roads, rail and defence sites" button; false if no toggle has that id (yet).
 
-**URL.** Core keys: `lens`, `city` (CBSA id), `state`, `at`, plus extension keys (`advisor`, `layers`, ...).
-* `#state=` accepts a FIPS code (`48`, `6`), a postal code (`TX`, `tx`) or a state name; a link keeps the form it
-  was opened with.
+**URL.** Core keys: `lens`, `city`, `region`, `at`, plus extension keys (`view`, `advisor`, `layers`, ...).
+* `#region=` accepts an ISO 3166-2:NZ abbr (`WGN`, `wgn`), a REGC code (`09`, `9`) or a region name, case- and
+  macron-insensitive (`manawatu-whanganui` finds Manawatū-Whanganui; either half of a "/" dual name matches); a link
+  keeps the form it was opened with. `#region=CIT` selects the Chathams.
+* `#city=` accepts an FUA code (`1004`) or an FUA name, matched the same way (`#city=whangarei` finds Whangārei).
 * `at=x,y,z`: `x`, `y` = the map-km point at the centre of the screen (rounded), and `z` = **log2(camera scale ÷
   home-fit scale)**, the zoom relative to the "whole country fits" view: `0` = home framing, `1` = twice as close,
   negative = zoomed out past it. It is relative so a link frames the same area on any screen size; it is *not* the
@@ -822,13 +1118,34 @@ hash), e.g. an advisor's "show roads, rail and forts" button; false if no toggle
 * `app.cityView.model`: read-only getter on the City View's current model (debugging).
 * `app.mapArt = {model, on, layers}`: added by `ext/layers` for debugging. `model` holds `installations`, `ports`,
   `airports`, `wonders`, each item `{data (the json row), cell, x, y}`. The layers' hit items have the shape
-  `{kind: "fort"|"range"|"port"|"airport"|"wonder"|"route", data}` (route items: `data.route` with `a`/`b`); the
-  advisors rely on that shape for map-to-dashboard links, so keep it.
+  `{kind: "fort"|"port"|"airport"|"wonder"|"route", data}` (`fort` = a defence.json installation; route items:
+  `data.route` with `a`/`b`); the advisors rely on that shape for map-to-dashboard links, so keep it. (`range` is unused
+  in v3: there is no ranges list.)
 
-**Who reads which fields.** The advisors read every counties.json column after `cell`, military.json `states`, districts.json
-`cities` and `counties`, and citizens.json `cities`; the City View reads citizens.json, districts.json, military.json
-`cities`, trade.json zones and infrastructure.json `cbsa`. Update `web/js/ext/advisors` and `web/js/ext/cityView`
-when renaming a field in those files.
+**Who reads which fields.** The advisors read every tas.json column after `cell`, defence.json `regions` and
+`national`, districts.json `cities` and `tas`, and citizens.json `cities`; the City View reads citizens.json,
+districts.json, defence.json `cities`, trade.json zones and infrastructure.json `fua`. Update `web/js/ext/advisors` and
+`web/js/ext/cityView` when renaming a field in those files.
 
-**Lenses.** Legend ticks print numbers only (plus short units: %, $, min, /km²); a longer `unit` is printed once under
-the ticks, so keep `unit` a plain phrase ("adherents per 100 residents"), not part of the number. `lens.note` is shown in the legend; `format: "category"` lenses get a swatch legend (see lenses.json).
+**Lenses.** Legend ticks print numbers only (plus short units: %, $, /km²); a longer `unit` is printed once under the
+ticks, so keep `unit` a plain phrase ("NZD per week", "head per km² of pasture"), not part of the number. `lens.note` is
+shown in the legend (every lens has one); `format: "category"` lenses get a swatch legend (see lenses.json). A
+`maori_data` lens shows its caveat in full wherever it is shown.
+
+## Changes from v2 (usaciv), in brief
+
+| v2 | v3 |
+|---|---|
+| world.json `version: 2`, `radius: 25`, `margin: 200`, no `projection` | `version: 3`, `radius: 5` (gate D2, D2a), `margin: 100`, `projection` with `insets` (required) |
+| `states` `[{fips, abbr, name}]`, `owner` → states, -2 foreign land | `regions` `[{code, abbr, name, full, ranked}]`, `owner` → regions, -2 unused (check asserts none) |
+| `county` / `counties` `[{geoid, name}]` | `ta` / `tas` `[{code, name}]` |
+| `_world.county_samples` | `_world.ta_samples`, `unit_samples` (+ `unit`, `units`), `sa2_samples` (+ `sa2s`) |
+| `tables.cover[].nlcd`, NLCD | `tables.cover[].lcdb`, LCDB v6.0; `pct.indigenous` |
+| cities `id` CBSA, `states`, `metro`, `counties` | `id` FUA2026, `regions`, `fua_class` (+ `fua_class_name`), `tas` |
+| cities USD, monthly rent, PEP growth 2021→end | NZD, weekly rent (+ `median_basis`), census growth 2018→2023 (+ `growth_note`), `population_note`, `gdp_basis`, `gdp_estimated` always set |
+| states.json, `ranks 1..49` | regions.json, `ranks 1..16` (Chathams null), `gdp_parts`, `gdp_estimated` |
+| counties.json (`geoid`, `state`, `cbsa`) | tas.json (`code`, `region`, `regions`, `fua`) |
+| lens formats `usd`, `minutes`; `note` optional | `nzd`, no `minutes`; `note` required; `unit_level`, `maori_data`; file-level `unit` |
+| item fields `state`, `cbsa`, `county`; `_musd`; short tons | `region`, `fua`, `ta`; `_mnzd`; tonnes |
+| military.json | defence.json (no spending, no ranges) |
+| `#state=`, `selectedState`, `selectState`, `panels.state`, `ev.state`, `{states}`, `onState`, `loadCounties`, levels `states/metros/counties`, layer `military` | `#region=`, `selectedRegion`, `selectRegion`, `panels.region`, `ev.region`, `{regions}`, `onRegion`, `loadTAs`, levels `regions/fuas/tas`, layer `defence` |

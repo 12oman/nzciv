@@ -23,9 +23,8 @@
 //   1. Texture: one world-anchored repeating pattern per texture family (grass strokes, canopy dapples, sand
 //      ripples, rock speckle, marsh streaks, snow), filled through one Path2D of hexes per family.
 //   2. Fields: cropland is one world-anchored patchwork pattern (big fields, furrows, windbreaks), so fields run on
-//      across neighbouring hexes. Its orientation follows the survey grid: west of ~82.5°W the fields are squared
-//      to the meridians (the township-and-range grid), rotated per 3° band by the projection's convergence; in the
-//      East each ~280 km region gets its own irregular direction.
+//      across neighbouring hexes. Field sizes scale with R; each block of 56 R gets its own irregular direction
+//      (usaciv squared the western US fields to the township-and-range survey; that rule is gone).
 //   3. Stamps: every piece of art is a sprite (render/art/sprites.js) painted once per (kind, variant, zoom
 //      bucket) in "R units" (1 unit = the hex radius) and blitted with drawImage. Ground-level stamps (pastures,
 //      marsh pools, centre pivots) go first; upright stamps (trees, hills, mountains, houses) are then sorted by
@@ -33,9 +32,9 @@
 //   Relief is composed per cell, not stamped once: 1–3 jittered, rescaled massifs or mounds, plus "bridge"
 //   stamps on the edges shared with neighbours of the same relief so ranges run on across hexes. Wooded hills
 //   are earthy mounds strung along the local ridge direction (Appalachian Valley-and-Ridge) with single trees on
-//   their crests and flanks; desert ranges are grey-brown fault-block mountains, lined up north–south and broken
-//   by sage basins in the Great Basin; snow follows the highest sample (elev_max); mesas and buttes only appear on
-//   the Colorado Plateau between 1,400 and 2,400 m.
+//   their crests and flanks; desert ranges are grey-brown fault-block mountains; snow follows the highest sample
+//   (elev_max). The usaciv lon/lat rules (Great Basin basins, Colorado Plateau mesas, High Plains pivots, cacti and
+//   dunes on scrub) are off on real maps; the dev gallery's synthetic worlds still show that art. NZ rules: M6.
 //   Sprites are never mirrored: the light always comes from the upper left, so variety comes from variants,
 //   jitter, scale and composition instead.
 //   LOD: far = texture, fields, mountains, hills and one clump per forest; mid = + marsh, suburbs, sparse scrub;
@@ -43,11 +42,12 @@
 //   windows, cattails) also scales with the sprite's pixel size.
 //   Everything is deterministic per cell (hash01(cell, salt)), so tiles never shimmer between renders.
 //
-// Geography: lon/lat come from the world projection (world.json `projection` {min_x, max_y, margin} when present,
-// else the constants of the shipped grid). Worlds without one (the dev gallery) fall back to hash-based choices.
+// Geography: lon/lat come from world.json `projection` (web/js/geo.js, insets included). Worlds without one (the dev
+// gallery) fall back to hash-based choices.
 import { hash01 } from "../../hex.js";
-import { COVER } from "../../terrain.js";
+import { COVER, SNOW_LINE_M } from "../../terrain.js";
 import { FOREIGN } from "../../world.js";
+import { makeProjection } from "../../geo.js";
 import { css, mix, shade, parseHex } from "../../color.js";
 import { cityIsDot, metroSpill, SUBURB_ART } from "./city.js";
 import { lodFor, atLeast } from "./lod.js";
@@ -148,7 +148,8 @@ const TEX_ALPHA = { far: 0.55, mid: 0.8, near: 1, close: 1 };
 function texFamily(w, i) {
   const cv = w.cover[i], rel = w.relief[i];
   if (cv === COVER.ICE) return "snow";
-  if (rel >= 2) return rel === 3 || w.raw.elev[i] > 2600 ? "snowrock" : "rock";
+  const emax = w.raw.elev_max ? w.raw.elev_max[i] : w.raw.elev[i];
+  if (rel >= 2) return rel === 3 || emax >= SNOW_LINE_M ? "snowrock" : "rock";
   switch (cv) {
     case COVER.DECIDUOUS: case COVER.EVERGREEN: case COVER.MIXED: return "canopy";
     case COVER.SCRUB: return "sand";
@@ -370,71 +371,74 @@ function speckle(g, S, r, n, dark, light) {
 
 // --- geography (lon/lat of a cell) ---------------------------------------------------------------------------------
 
-// Albers equal-area conic of the pipeline (pipeline/core/geo.py Albers + MapProjection); keep in sync.
+// lon/lat come from world.json `projection` (web/js/geo.js, a mirror of pipeline/core/geo.py MapProjection, insets
+// and the antimeridian included). There is no built-in projection: a world without one (the dev gallery's synthetic
+// worlds) gets null, and the rules below fall back to hash-based choices there.
 const RAD = Math.PI / 180;
-const ALBERS = (() => {
-  const RE = 6371.0088, p1 = 29.5 * RAD, p2 = 45.5 * RAD, p0 = 37.5 * RAD;
-  const n = (Math.sin(p1) + Math.sin(p2)) / 2;
-  const c = Math.cos(p1) ** 2 + 2 * n * Math.sin(p1);
-  return { RE, n, c, rho0: (RE * Math.sqrt(c - 2 * n * Math.sin(p0))) / n, lon0: -96 };
-})();
-// The shipped grid's projection (data/interim/_world.json), used when world.json does not carry `projection`.
-const SHIPPED_PROJ = { min_x: -2350.109311515341, max_y: 1559.2228881834299, margin: 200, grid: [25, 117, 90] };
 const geoTables = new WeakMap();
 
 function geoTable(w) {
   let t = geoTables.get(w);
   if (t === undefined) {
-    const raw = w.raw, g = w.grid, sp = SHIPPED_PROJ;
-    const p = raw.projection
-      || (raw.margin === sp.margin && g.R === sp.grid[0] && g.cols === sp.grid[1] && g.rows === sp.grid[2] ? sp : null);
-    t = p ? { p, lon: new Float32Array(g.size).fill(NaN), lat: new Float32Array(g.size) } : null;
+    const p = makeProjection(w.raw?.projection);
+    t = p ? { p, lon: new Float32Array(w.grid.size).fill(NaN), lat: new Float32Array(w.grid.size) } : null;
     geoTables.set(w, t);
   }
   return t;
 }
 
-/** The geo table with cell i's lon/lat filled in, or null when the world has no known projection. */
+/** The geo table with cell i's lon/lat filled in, or null when the world has no projection. */
 function geo(w, i) {
   const t = geoTable(w);
   if (t && Number.isNaN(t.lon[i])) {
-    const { RE, n, c, rho0, lon0 } = ALBERS;
-    const X = w.grid.cx(i) + t.p.min_x - t.p.margin, Y = t.p.max_y + t.p.margin - w.grid.cy(i);
-    const dy = rho0 - Y, rho = Math.hypot(X, dy);
-    const s = (c - ((rho * n) / RE) ** 2) / (2 * n);
-    t.lon[i] = lon0 + Math.atan2(X, dy) / n / RAD;
-    t.lat[i] = Math.asin(Math.max(-1, Math.min(1, s))) / RAD;
+    const [lon, lat] = t.p.inverse(w.grid.cx(i), w.grid.cy(i));
+    t.lon[i] = lon;
+    t.lat[i] = lat;
   }
   return t;
 }
 
-/** Colorado Plateau (canyon country): the only place mesas and buttes are drawn. */
+// The usaciv lon/lat art rules (Colorado Plateau mesas, Great Basin basin-and-range, High Plains centre pivots,
+// township-and-range fields) are switched off on real maps: they described the US. NZ rules (pivots on the
+// Canterbury Plains, arid Central Otago and the Mackenzie, ...) come in M6. The synthetic gallery worlds (no
+// projection) keep the old hash-based choices so the art stays visible there.
+const US_GEO_RULES = false;
+
+/** Mesa and butte country (usaciv: the Colorado Plateau). Off on real maps until M6 gives it an NZ rule. */
 function onPlateau(w, i) {
   const e = w.raw.elev[i];
   if (e < 1400 || e > 2400) return false; // tablelands, not the high ranges or the low desert
   const t = geo(w, i);
   if (!t) return hash01(i, 97) < 0.5; // synthetic worlds (the dev gallery): some high desert
+  if (!US_GEO_RULES) return false;
   const lon = t.lon[i], lat = t.lat[i];
   return lat > 35.8 && lat < 38.6 && lon > -112.6 && lon < -107.8;
 }
 
-/** The Great Basin (Nevada, western Utah, eastern Oregon and California): basin-and-range country. */
+/** Basin-and-range country (usaciv: the Great Basin). Off on real maps. */
 function inGreatBasin(w, i) {
   const t = geo(w, i);
-  if (!t) return false;
+  if (!t || !US_GEO_RULES) return false;
   const lon = t.lon[i], lat = t.lat[i];
   return lat > 36.2 && lat < 43.6 && lon > -120.3 && lon < -111.8;
 }
 
-/** Centre-pivot irrigation belongs to the dry High Plains and the West (west of ~98°W). */
+/** Centre-pivot irrigation (usaciv: west of ~98°W). Off on real maps until M6 (Canterbury, Otago). */
 function pivotCountry(w, i) {
   const t = geo(w, i);
-  return !t || t.lon[i] < -98;
+  if (!t) return true;
+  return US_GEO_RULES && t.lon[i] < -98;
 }
+
+/** Cacti and sand dunes belong to US deserts; real (NZ) scrub hexes get sage-like shrubs and rocks only. */
+const desertExtras = (w) => !geoTable(w);
 
 // --- 2. cropland patchwork ----------------------------------------------------------------------------------------
 
-const FIELD_T = 256; // km per pattern tile (about six hexes across, so the repeat is hard to spot)
+const FIELD_T = 256; // pattern-tile units per tile (about six hexes across, so the repeat is hard to spot)
+// Fields scale with the hex: one tile unit is R / FIELD_R0 km (usaciv drew them at R = 25 km, 1 unit = 1 km).
+const FIELD_R0 = 25;
+const fieldK = (w) => w.grid.R / FIELD_R0;
 const FIELD_TILE_MAX_PX = 2048;
 const FIELD_ALPHA = { far: 0.6, mid: 0.9, near: 1, close: 1 };
 
@@ -447,19 +451,14 @@ function isFieldCell(w, i, Rpx) {
 
 /** Field orientation region of a cell: {key, ang (rad), ox, oy (km pattern offset)}. */
 function fieldRegion(w, i) {
-  const t = geo(w, i);
-  if (t && t.lon[i] < -82.5) {
-    // Township-and-range country: fields squared to the meridians. Rotating north by the Albers convergence
-    // n·(lon − lon0) per 3° band keeps them aligned with the real section lines.
-    const band = Math.floor((t.lon[i] + 130) / 3);
-    const lonMid = band * 3 - 130 + 1.5;
-    return { key: `p${band}`, ang: -ALBERS.n * (lonMid - ALBERS.lon0) * RAD, ox: band * 37.3, oy: band * 23.9 };
-  }
-  // Metes-and-bounds country (or no projection): an irregular direction per ~280 km region.
-  const bx = Math.floor(w.grid.cx(i) / 280), by = Math.floor(w.grid.cy(i) / 280);
+  // An irregular direction per ~280 km block (usaciv squared the fields to the meridians west of 82.5°W, the US
+  // township-and-range survey; NZ has no such grid). The block is 56 R, so it scales with the hex size.
+  const B = 56 * w.grid.R;
+  const bx = Math.floor(w.grid.cx(i) / B), by = Math.floor(w.grid.cy(i) / B);
   const id = bx * 7919 + by * 104729;
   const ang = [-0.42, -0.2, 0.12, 0.3, 0.52, -0.08][Math.floor(hash01(id, 5) * 6)];
-  return { key: `e${bx},${by}`, ang, ox: hash01(id, 6) * FIELD_T, oy: hash01(id, 7) * FIELD_T };
+  const T = FIELD_T * fieldK(w);
+  return { key: `e${bx},${by}`, ang, ox: hash01(id, 6) * T, oy: hash01(id, 7) * T };
 }
 
 function drawFields(ctx, cells, w, s, dpr, lod, Rpx) {
@@ -473,8 +472,9 @@ function drawFields(ctx, cells, w, s, dpr, lod, Rpx) {
     gr.cells.push(i);
   }
   if (!groups.size) return;
-  // Pattern pixels per km: the power-of-two bucket of the zoom, capped so the tile canvas stays small.
-  let sb = 2 ** Math.round(Math.log2(s));
+  // Pattern pixels per tile unit: the power-of-two bucket of the zoom, capped so the tile canvas stays small.
+  const K = fieldK(w);
+  let sb = 2 ** Math.round(Math.log2(s * K));
   while (FIELD_T * sb * dpr > FIELD_TILE_MAX_PX && sb > 1 / 64) sb /= 2;
   const dpx = sb * dpr;
   const base = FIELD_ALPHA[lod] ?? 1;
@@ -483,7 +483,7 @@ function drawFields(ctx, cells, w, s, dpr, lod, Rpx) {
     paintFieldTile(g, dpx);
   }));
   for (const { reg, foreign, cells: list } of groups.values()) {
-    pat.setTransform(new DOMMatrix().translateSelf(reg.ox, reg.oy).rotateSelf(reg.ang / RAD).scaleSelf(1 / dpx));
+    pat.setTransform(new DOMMatrix().translateSelf(reg.ox, reg.oy).rotateSelf(reg.ang / RAD).scaleSelf(K / dpx));
     ctx.globalAlpha = foreign ? FOREIGN_ALPHA : 1;
     ctx.fillStyle = pat;
     ctx.fill(hexRunsPath(w.grid, list));
@@ -498,7 +498,7 @@ const CROPS = [
 ].map(([c, wgt]) => [C(c), wgt]);
 const CROP_W = CROPS.map((c) => c[1]);
 
-/** One seamless tile of fields, painted in km (dpx = device px per km): lanes between fields, furrows, windbreaks. */
+/** One seamless tile of fields, painted in tile units (dpx = device px per unit): lanes between fields, furrows, windbreaks. */
 function paintFieldTile(g, dpx) {
   const r = rng(4021);
   const T = FIELD_T, px = 1 / dpx;
@@ -645,7 +645,7 @@ const NV_MTN = 12, NV_HILL = 12, NV_RIDGE = 4, NV_MESA = 6;
 
 // Ridge directions on screen (rad; 0 = east, negative = rising to the north-east), already foreshortened.
 const RIDGE_ANG = [-0.9, -0.72, -0.54, -0.37, -0.2, -0.04, 0.12];
-const RIDGE_BIAS = -0.45; // SW–NE, the trend of the Appalachians, used where the terrain gives no clear direction
+const RIDGE_BIAS = -0.45; // SW–NE (usaciv: the Appalachians; also the trend of NZ's axial ranges), used where the terrain gives no clear direction
 
 function planCell(env, i) {
   const { w, R, lod } = env;
@@ -672,10 +672,11 @@ function planCell(env, i) {
   const isForest = cv === COVER.DECIDUOUS || cv === COVER.EVERGREEN || cv === COVER.MIXED;
   const forestPct = w.pct?.forest ? w.pct.forest[i] || 0 : isForest ? 70 : 0;
   const desert = cv === COVER.SCRUB || cv === COVER.BARREN;
-  // Snow from absolute height: the highest sample in the hex (world.json elev_max) catches ranges like the Sierra
-  // Nevada whose mean is held down by their valleys. Arid ranges stay bare below ~3200 m.
+  // Snow from absolute height: the highest sample in the hex (world.json elev_max) reaching the snow line, so ranges
+  // whose mean is held down by their valleys still carry snow. Bare rock and scree (barren, scrub) above the snow
+  // line is alpine, not desert, in New Zealand, so it is snowy too.
   const emax = w.raw.elev_max ? w.raw.elev_max[i] : elev;
-  const snowy = cv === COVER.ICE || rel === 3 || (desert ? elev > 3000 || emax > 3200 : elev > 2400 || emax > 3000);
+  const snowy = cv === COVER.ICE || rel === 3 || emax >= SNOW_LINE_M;
   const alpine = rel === 3 || (rel === 2 && emax > 3500); // the tallest summits get the big snow-capped peak
   const near = atLeast(lod, "near"), mid = atLeast(lod, "mid"), close = lod === "close";
   const c = { w, i, h, vary, up, rel, cv, elev, alpine, isForest, forestPct, desert, snowy, near, lod, city, bridges: env.bridges };
@@ -771,7 +772,7 @@ function planCell(env, i) {
         if (near) onTops(close ? 3 : 2, 200, (px, py, z, k) => up(h(220 + k) < 0.75 ? "sage" : "rocks", "", vary(240 + k, 6), px, py, 0.8 + h(260 + k) * 0.3, z));
         break;
       }
-      const low = elev < 800;
+      const low = elev < 800 && desertExtras(w); // cacti and dunes: US desert art, synthetic worlds only
       const n = lod === "mid" ? 3 : lod === "near" ? 5 : 8;
       if (low && h(190) < 0.35) up("dune", "", vary(191, 6), (h(192) - 0.5) * 0.3, 0.3 + (h(193) - 0.5) * 0.3, 1);
       spots(n, 200).forEach(([px, py], k) => {

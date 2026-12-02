@@ -10,14 +10,14 @@ import { yieldGrid, amenities, industries, gdpRow, popLine, growthSpan, showPane
 export function openStatePanel(idx, ctx) {
   const { w, nation } = ctx;
   const n = nation.nation;
-  const geo = w.raw.states[idx] || {};
+  const geo = w.raw.regions[idx] || {};
   // states.json is in the same order as world.json states; fall back to matching by fips.
   let st = ctx.states?.[idx];
   if (st && geo.fips && st.fips && st.fips !== geo.fips) st = ctx.states.find((s) => s.fips === geo.fips);
   st = st || { ...geo };
   const name = st.name || geo.name || "State";
   const abbr = st.abbr || geo.abbr || "";
-  const count = ctx.states?.length || w.raw.states.length;
+  const count = ctx.states?.length || w.raw.regions.length;
 
   const cities = (ctx.cities || []).filter((c) => (c.states || []).includes(abbr)).slice(0, 8);
   const cityRows = cities.length
@@ -34,7 +34,7 @@ export function openStatePanel(idx, ctx) {
   const hasEcon = st.population != null || st.yields;
   showPanel({
     kind: "state",
-    stripe: css(w.stateColor[idx] || [190, 190, 190]),
+    stripe: css(w.regionColor[idx] || [190, 190, 190]),
     title: name,
     sub: `${esc(abbr)}${geo.fips ? ` · FIPS ${esc(geo.fips)}` : ""}`,
     headExtra: hasEcon ? popLine(st, growthSpan(st, n)) : "",

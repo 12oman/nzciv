@@ -9,6 +9,12 @@ export const V1_TERRAIN = [
   { id: 7, name: "Hills", relief: 1 }, { id: 8, name: "Mountains", relief: 2 }, { id: 9, name: "Alpine", relief: 3 },
 ];
 
+// Snow line (m) for the art: a hex whose highest sample (world.json elev_max) reaches it carries snow. New Zealand's
+// permanent snow line runs from about 1,600 m (west of the Southern Alps' main divide) to 2,200 m (east of it); at
+// ETOPO hex sampling, which under-reads tops by several hundred metres, 2,000 m picks out the main divide from
+// Aoraki / Mount Cook to Mount Aspiring / Tititea, the Arthur's Pass ranges and the Kaikōura peaks.
+export const SNOW_LINE_M = 2000;
+
 export const DEFAULT_TABLES = {
   water: [
     { id: 0, name: "Land" },

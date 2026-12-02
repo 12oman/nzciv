@@ -280,6 +280,7 @@ export function swatchLegend(items, label = "") {
 
 /** Circles for values (e.g. [100, 1000, 4000]) with radius fn r(v) (px). */
 export function sizeLegend(values, r, fmt = String, label = "") {
+  if (!values.length) return ""; // nothing to size (e.g. no data in this build): no legend, not an svg of height -Infinity
   const rs = values.map((v) => Math.max(1.5, r(v)));
   const H = Math.ceil(Math.max(...rs) * 2 + 4);
   let x = 4;

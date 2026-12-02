@@ -31,7 +31,7 @@ from typing import Callable
 from .paths import RAW
 from .store import atomic_write_text
 
-USER_AGENT = "civ-usa-visualizer/0.1 (open data pipeline)"
+USER_AGENT = "nzciv/0.1 (open data pipeline)"
 OFFLINE = False  # set by the CLI's --offline flag
 RETRIES = 3  # total attempts per download
 BACKOFF = 2.0  # seconds before the 2nd attempt; doubles each time
@@ -47,6 +47,13 @@ class UnexpectedContentError(RuntimeError):
 
 def _request(url: str, method: str = "GET", headers: dict | None = None) -> urllib.request.Request:
     return urllib.request.Request(url, method=method, headers={"User-Agent": USER_AGENT, **(headers or {})})
+
+
+def redact(text: str, headers: dict | None) -> str:
+    """`text` with every caller-supplied header value (API keys and the like) replaced by "***"."""
+    for value in sorted({str(v) for v in (headers or {}).values() if v}, key=len, reverse=True):
+        text = text.replace(value, "***")
+    return text
 
 
 def _retryable(exc: BaseException) -> bool:
@@ -107,11 +114,12 @@ def _fetch_to(url: str, tmp: Path, timeout: int, headers: dict | None, expect_bi
 
 def _download_with(
     source_id: str, url: str, rel_path: str, attempt: Callable[[Path], tuple[str, int]], *,
-    force: bool, note: str = "", extra: dict | None = None,
+    force: bool, note: str = "", extra: dict | None = None, headers: dict | None = None,
 ) -> Path:
     """Shared body of download() and download_prefix(): cache check, --offline, retries, atomic
     replace and the manifest entry. `attempt(tmp)` writes one try into `tmp` and returns
-    (sha256 hex, size); `extra` (a dict, may be filled in by `attempt`) is merged into the entry."""
+    (sha256 hex, size); `extra` (a dict, may be filled in by `attempt`) is merged into the entry. `headers` are only
+    used to redact their values from what is printed: header values never reach the manifest or the log."""
     dest = RAW / source_id / rel_path
     if dest.exists() and not force:
         return dest
@@ -131,7 +139,7 @@ def _download_with(
             if isinstance(exc, urllib.error.HTTPError):
                 exc.close()
             wait = BACKOFF * 2 ** (n - 1)
-            print(f"      attempt {n} failed ({exc}); retrying in {wait:g}s")
+            print(f"      attempt {n} failed ({redact(str(exc), headers)}); retrying in {wait:g}s")
             time.sleep(wait)
     tmp.replace(dest)
 
@@ -160,11 +168,13 @@ def download(
 ) -> Path:
     """Download `url` to data/raw/<source_id>/<rel_path> unless already cached.
 
-    `headers` are extra request headers. With `expect_binary=True` a text/html
+    `headers` are extra request headers (e.g. an API key header): they are sent but never written to the manifest,
+    and their values are redacted from anything printed. Keep keys out of `url`, which is recorded. With `expect_binary=True` a text/html
     response is an error (some publishers answer missing files with a 200 page).
     """
     return _download_with(
-        source_id, url, rel_path, lambda tmp: _fetch_to(url, tmp, timeout, headers, expect_binary), force=force
+        source_id, url, rel_path, lambda tmp: _fetch_to(url, tmp, timeout, headers, expect_binary), force=force,
+        headers=headers,
     )
 
 

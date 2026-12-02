@@ -1,5 +1,5 @@
 import { Camera } from "./camera.js";
-import { prepareWorld, applyLens, stateIndex } from "./world.js";
+import { prepareWorld, applyLens, regionIndex } from "./world.js";
 import * as mapRender from "./render/map.js";
 import { drawBanners } from "./render/banners.js";
 import { renderTopbar } from "./ui/topbar.js";
@@ -36,6 +36,13 @@ async function loadJSON(name, optional = false) {
 // Optional data files (docs/DATA_CONTRACTS.md). Small map-layer files are fetched right after the first frame; the
 // others only when something asks for them (app.loadData(name)). A missing file (404) loads as null.
 const EAGER_DATA = ["infrastructure", "military", "wonders", "trade"];
+// TEMPORARY (port, M2): optional files whose NZ builders do not exist yet. loadData() answers null for them without a
+// request, so the app does not log a 404 for each. Remove a name when its builder lands (tas M4; citizens,
+// districts M5; infrastructure, defence/military, wonders, trade, disasters M5). counties/states are the usaciv
+// names of tas/regions and never come back.
+const PORT_PENDING = new Set([
+  "counties", "states", "tas", "citizens", "districts", "disasters", "infrastructure", "military", "defence", "wonders", "trade",
+]);
 const DATA_NAME = /^[a-z0-9_-]+$/;
 
 // render/snapshot.js draws a whole view into any canvas; optional, with a local fallback.
@@ -50,9 +57,9 @@ const SELECT_ANIM_MS = 33; // ~30 fps while a state's border highlight animates
 const isMobile = () => matchMedia("(max-width: 700px)").matches;
 
 async function main() {
-  const [world, cities, nation, lenses, sources, resources, statesData] = await Promise.all([
+  const [world, cities, nation, lenses, sources, resources, regionsData] = await Promise.all([
     loadJSON("world"), loadJSON("cities"), loadJSON("nation"),
-    loadJSON("lenses", true), loadJSON("sources", true), loadJSON("resources", true), loadJSON("states", true),
+    loadJSON("lenses", true), loadJSON("sources", true), loadJSON("resources", true), loadJSON("regions", true),
   ]);
   const lensFile = lenses && Array.isArray(lenses.lenses) ? lenses : { vintage: "", groups: [], lenses: [] };
   const w = prepareWorld(world, cities, { resources });
@@ -61,7 +68,9 @@ async function main() {
     highlight: null, // {cells?, cities?, states?, resources?, dimOthers?, color?} (render/overlays.js)
     resourceFilter: null, // {types?: Set<typeId>, minValue?: number}
   };
-  const states = Array.isArray(statesData) ? statesData : null;
+  // regions.json (same order as world.json regions). The panels and reports not yet renamed (M3) still take it as
+  // `states`.
+  const states = Array.isArray(regionsData) ? regionsData : null;
   const lensById = new Map(lensFile.lenses.map((l) => [l.id, l]));
   const cityById = new Map(cities.map((c) => [c.id, c]));
   const overlays = []; // app.registerOverlay(), sorted by z
@@ -77,7 +86,7 @@ async function main() {
 
   const canvas = document.getElementById("map");
   const ctx = canvas.getContext("2d");
-  const cam = new Camera(world.width, world.height);
+  const cam = new Camera(world.width, world.height, { R: w.grid.R });
   let dpr = 1;
   let hits = [];
   let queued = false;
@@ -289,8 +298,9 @@ async function main() {
 
   // --- view ----------------------------------------------------------------------------------------------------
   // Home view: the land's bounding box framed in the visible area (below the top bar, above the mobile dock), with
-  // extra room left and right so the coastal city banners (~120 px, centred on the city) are not clipped.
-  const HOME_M = 190; // fallback frame if the world has no owned cells: world.json margin is 200 km
+  // extra room left and right so the coastal city banners (~120 px, centred on the city) are not clipped. The box
+  // includes inset frames (the Chathams), which sit inside the map.
+  const HOME_M = 0.95 * (world.margin ?? 100); // fallback frame if the world has no owned cells (usaciv: 190 of 200 km)
   const HOME_PAD_X = 92;
   const HOME_PAD_Y = 26;
   const landBox = (() => {
@@ -304,12 +314,22 @@ async function main() {
       if (y < y0) y0 = y;
       if (y > y1) y1 = y;
     }
+    for (const ins of w.projection?.insets || []) {
+      const [fx0, fy0, fx1, fy1] = ins.frame;
+      if (fx0 < x0) x0 = fx0;
+      if (fy0 < y0) y0 = fy0;
+      if (fx1 > x1) x1 = fx1;
+      if (fy1 > y1) y1 = fy1;
+    }
     if (!Number.isFinite(x0)) return { x0: HOME_M, y0: HOME_M, x1: world.width - HOME_M, y1: world.height - HOME_M };
     return { x0: x0 - g.R, y0: y0 - g.R, x1: x1 + g.R, y1: y1 + g.R };
   })();
-  // Portrait phones: the whole country would be a thin strip between big bands of fog, so start closer in.
+  // Portrait phones. usaciv zoomed in 1.3× here (a wide country was a thin strip between bands of fog); a tall
+  // country already fills a portrait screen, so a land box taller than wide gets 1.2×: that only uses up the side
+  // padding of the width-limited fit, and the whole country (the Chathams inset included) stays on screen. Wide land
+  // boxes keep the old 1.3×.
   const isPortraitPhone = () => cam.w <= 700 && cam.h > cam.w * 1.15;
-  const PORTRAIT_ZOOM = 1.3; // the country fills the width (Maine and Washington crop a little; banners stay on screen)
+  const PORTRAIT_ZOOM = landBox.y1 - landBox.y0 > landBox.x1 - landBox.x0 ? 1.2 : 1.3;
   // The scale that frames the whole land in the visible area (URL zoom levels are relative to it).
   const fitIn = (a, padFrac = 0.1) => {
     const padX = Math.min(HOME_PAD_X, (a.x1 - a.x0) * padFrac);
@@ -439,8 +459,11 @@ async function main() {
     requestDraw();
   }
 
+  // Zoom targets as hex radii in css px (Rpx = R × scale), so they frame the same number of hexes at any R. At
+  // usaciv's R = 25 km these are its old 0.8 and 2.2 px/km.
+  const FOCUS_CITY_RPX = 20, FOCUS_REGION_MAX_RPX = 55;
   function focusCity(city) {
-    const s = Math.min(cam.maxScale, Math.max(cam.scale, 0.8));
+    const s = Math.min(cam.maxScale, Math.max(cam.scale, FOCUS_CITY_RPX / w.grid.R));
     flyToVisible(w.grid.cx(city.cell), w.grid.cy(city.cell), s);
   }
 
@@ -486,7 +509,7 @@ async function main() {
     const a = visibleArea(true);
     const pad = 36;
     const s = Math.min((a.x1 - a.x0 - 2 * pad) / (b.x1 - b.x0), (a.y1 - a.y0 - 2 * pad) / (b.y1 - b.y0));
-    flyToVisible((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, Math.min(2.2, Math.max(fitScale(), s * 0.85))); // a little context around it
+    flyToVisible((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, Math.min(FOCUS_REGION_MAX_RPX / w.grid.R, Math.max(fitScale(), s * 0.85))); // a little context around it
   }
 
   // --- lens ------------------------------------------------------------------------------------------------------
@@ -530,10 +553,10 @@ async function main() {
     announceEl.textContent = "";
     setTimeout(() => (announceEl.textContent = text), 30);
   };
-  const stateName = (idx) => states?.[idx]?.name || w.raw.states[idx]?.name || "State";
+  const stateName = (idx) => states?.[idx]?.name || w.raw.regions[idx]?.name || "Region";
 
   function describeCanvas() {
-    const parts = ["Hex map of the contiguous United States", state.lens ? `coloured by the ${state.lens.name} lens` : "showing terrain"];
+    const parts = ["Hex map of Aotearoa New Zealand", state.lens ? `coloured by the ${state.lens.name} lens` : "showing terrain"];
     if (state.selectedCity) parts.push(`${state.selectedCity.name} selected`);
     else if (state.selectedState != null) parts.push(`${stateName(state.selectedState)} selected`);
     canvas.setAttribute("aria-label", parts.join(", "));
@@ -558,7 +581,7 @@ async function main() {
   }
 
   function selectState(idx, { fly = false } = {}) {
-    if (idx == null || !w.raw.states[idx]) return clearSelection();
+    if (idx == null || !w.raw.regions[idx]) return clearSelection();
     state.selectedCity = null;
     state.selectedState = idx;
     app.panels.state(idx, panelCtx());
@@ -586,7 +609,7 @@ async function main() {
     if (sig !== lastSelSig) {
       lastSelSig = sig;
       events.emit("select", state.selectedCity ? { kind: "city", city: state.selectedCity }
-        : state.selectedState != null ? { kind: "state", index: state.selectedState, state: states?.[state.selectedState] ?? null, info: w.raw.states[state.selectedState] }
+        : state.selectedState != null ? { kind: "state", index: state.selectedState, state: states?.[state.selectedState] ?? null, info: w.raw.regions[state.selectedState] }
           : null);
     }
   }
@@ -594,16 +617,11 @@ async function main() {
   installSheetSwipe(() => clearSelection());
 
   // --- URL state -------------------------------------------------------------------------------------------------
-  // #state= accepts a FIPS code ("48", "6"), a postal code ("TX", "tx") or a name ("Texas"). Links keep the form
-  // they were opened with; the app itself writes FIPS.
+  // #state= (renamed #region= with the app API in M3) accepts a REGC code ("09", "9"), an ISO abbr ("WGN", "wgn")
+  // or a name ("Manawatu-Whanganui"), case- and macron-insensitive (world.js regionIndex). Links keep the form they
+  // were opened with; the app itself writes the ISO abbr.
   function stateFromHash(ref) {
-    const t = String(ref ?? "").trim();
-    if (!t) return -1;
-    if (/^\d{1,2}$/.test(t)) return stateIndex(w, t.padStart(2, "0"));
-    const k = stateIndex(w, t.toUpperCase());
-    if (k >= 0) return k;
-    const name = t.toLowerCase().replace(/[_+]/g, " ");
-    return w.raw.states.findIndex((st, i) => (states?.[i]?.name || st.name || "").toLowerCase() === name);
+    return regionIndex(w, ref);
   }
   let stateHashRef = null; // {idx, raw}: the form of the #state value the current selection came from
   const url = createHashState({
@@ -612,7 +630,7 @@ async function main() {
     read() {
       const sel = state.selectedCity ? { city: state.selectedCity.id }
         : state.selectedState != null ? {
-          state: stateHashRef && stateHashRef.idx === state.selectedState ? stateHashRef.raw : w.raw.states[state.selectedState]?.fips,
+          state: stateHashRef && stateHashRef.idx === state.selectedState ? stateHashRef.raw : w.raw.regions[state.selectedState]?.abbr,
         } : {};
       return {
         lens: state.lens?.id || null,
@@ -669,7 +687,7 @@ async function main() {
 
   const search = initSearch({
     cities,
-    states: w.raw.states.map((s, i) => ({ name: states?.[i]?.name || s.name, abbr: s.abbr, population: states?.[i]?.population })),
+    states: w.raw.regions.map((s, i) => ({ name: states?.[i]?.name || s.name, abbr: s.abbr, population: states?.[i]?.population })),
     onPick(r) {
       if (r.kind === "city") selectCity(r.city, { fly: true });
       else selectState(r.index, { fly: true });
@@ -786,7 +804,7 @@ async function main() {
     beforeCopy: () => url.flush(),
     fileName: () => {
       const sel = shareInfo().selection;
-      return `united-states-${state.lens?.id || "terrain"}${sel ? "-" + slug(sel.name) : ""}.png`;
+      return `aotearoa-new-zealand-${state.lens?.id || "terrain"}${sel ? "-" + slug(sel.name) : ""}.png`;
     },
     onToast: toast,
   });
@@ -1139,7 +1157,7 @@ async function main() {
   function loadData(name) {
     if (!DATA_NAME.test(String(name))) return Promise.reject(new Error(`loadData: bad name "${name}"`));
     if (!dataLoads.has(name)) {
-      dataLoads.set(name, loadJSON(name, true).then((d) => {
+      dataLoads.set(name, (PORT_PENDING.has(name) ? Promise.resolve(null) : loadJSON(name, true)).then((d) => {
         app.data[name] = d ?? null;
         events.emit("data", { name, data: app.data[name] });
         return app.data[name];
@@ -1168,7 +1186,8 @@ async function main() {
   }
   Object.assign(app, {
     // data. Optional files arrive via loadData(name) (and the "data" event); see docs/DATA_CONTRACTS.md.
-    data: { world, cities, states, nation, lenses: lensFile, resources, sources: sources || [], counties: null },
+    // `states` is the usaciv name of `regions` (same array), kept until the extensions are renamed in M3.
+    data: { world, cities, regions: states, states, nation, lenses: lensFile, resources, sources: sources || [], counties: null },
     loadData,
     loadCounties: () => loadData("counties"),
     w, cam, state, cityById, lensById,
@@ -1210,7 +1229,7 @@ async function main() {
       return city ? selectCity(city, { fly }) : clearSelection();
     },
     selectState(ref, { fly = true } = {}) {
-      const idx = stateIndex(w, ref);
+      const idx = regionIndex(w, ref);
       return idx >= 0 ? selectState(idx, { fly }) : clearSelection();
     },
     clearSelection,

@@ -15,6 +15,7 @@ import math
 from datetime import datetime, timezone
 
 from ..core.geo import Albers, load_geojson
+from ..core.geo import polygon_area_km2 as _polygon_area_km2
 from ..core.source import Source, SourceInfo
 from ._resource_util import download_checked
 
@@ -26,33 +27,16 @@ POINTS_Q = POINTS + "/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
 POLY_Q = POLYGONS + "/query?where=1%3D1&outFields=*&geometryPrecision=4&outSR=4326&f=geojson"
 SIMPLIFY_DEG = 0.004  # ~400 m: far finer than a 25 km hex
 
-_ALBERS = Albers()
+# US source: keep measuring in the CONUS Albers it always used (any Albers is equal-area; this keeps outputs identical).
+_ALBERS = Albers(29.5, 45.5, 37.5, -96.0)
 
 
 # --- geometry helpers (also used by nps.py) ---------------------------------------
 
 
-def _ring_area(ring) -> float:
-    pts = [_ALBERS(lon, lat) for lon, lat in ring]
-    s = 0.0
-    for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
-        s += x0 * y1 - x1 * y0
-    return abs(s) / 2
-
-
 def polygon_area_km2(geom: dict | None) -> float | None:
-    """Area of a GeoJSON (Multi)Polygon in km² (Albers equal-area; first ring of each polygon is the outer ring,
-    the rest are holes)."""
-    if not geom:
-        return None
-    t, c = geom.get("type"), geom.get("coordinates")
-    polys = [c] if t == "Polygon" else c if t == "MultiPolygon" else []
-    total = 0.0
-    for poly in polys:
-        if not poly:
-            continue
-        total += _ring_area(poly[0]) - sum(_ring_area(h) for h in poly[1:])
-    return total if polys else None
+    """Area of a GeoJSON (Multi)Polygon in km² (see core.geo.polygon_area_km2, which this wraps)."""
+    return _polygon_area_km2(geom, _ALBERS)
 
 
 def _dp(pts, tol):

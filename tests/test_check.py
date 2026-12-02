@@ -1,4 +1,4 @@
-"""pipeline.check on a tiny synthetic v2 dataset (a 3×2 grid)."""
+"""pipeline.check on a tiny synthetic dataset (a 3×2 grid): a v3 world.json plus the other files in their v2 shapes."""
 
 import copy
 import json
@@ -16,32 +16,45 @@ ECON = {"population": 1000, "employed": 500, "yields": YIELDS, "jobs": {"agricul
 HEX_AREA = 1.5 * math.sqrt(3) * 25.0**2
 
 
-def dataset():
-    """Grid 3×2: cells 0, 1, 3, 4 are state 0 (counties 0/1), cell 2 is ocean, cell 5 Canada."""
-    owner = [0, 0, -1, 0, 0, -2]
-    world = {
-        "version": 2, "grid": {"radius": 25.0, "cols": 3, "rows": 2}, "width": 120.0, "height": 60.0, "margin": 0,
-        "owner": owner, "county": [0, 0, -1, 1, 1, -1], "elev": [10, 20, -50, 30, 40, 100],
-        "water": [0, 0, 1, 0, 0, 0], "relief": [0, 1, 0, 0, 2, 1], "cover": [1, 7, 0, 9, 5, 0],
-        "pct": {k: [50 if k == "forest" and o >= 0 else 0 for o in owner] for k in check.PCT_KEYS},
+def world_v3():
+    """The world part of the fixture (DATA_CONTRACTS v3): grid 3×2, cells 0 and 1 Northland (TAs 001/002), cells 3
+    and 4 Auckland, cells 2 and 5 sea. No inset (the inset rules have their own tests below)."""
+    owner = [0, 0, -1, 1, 1, -1]
+    return {
+        "version": 3, "grid": {"radius": 25.0, "cols": 3, "rows": 2}, "width": 120.0, "height": 60.0, "margin": 0,
+        "projection": {"kind": "albers", "lat1": -36.0, "lat2": -46.0, "lat0": -41.0, "lon0": 173.0, "R": 6371.0088,
+                       "min_x": -100.0, "max_y": 700.0, "margin": 0, "insets": []},
+        "owner": owner, "ta": [0, 0, -1, 1, 1, -1], "elev": [10, 20, -50, 30, 40, -100],
+        "water": [0, 0, 1, 0, 0, 1], "relief": [0, 1, 0, 0, 2, 0], "cover": [1, 7, 0, 9, 5, 0],
+        "pct": {k: [(50 if k == "forest" else 20 if k == "indigenous" else 0) if o >= 0 else 0 for o in owner]
+                for k in check.PCT_KEYS},
         "tables": {
             "water": [{"id": i, "name": n} for i, n in enumerate(["Land", "Ocean", "Coast", "Lake"])],
             "relief": [{"id": i, "name": n} for i, n in enumerate(["Flat", "Hills", "Mountains", "Peaks"])],
             "cover": [{"id": 0, "key": "none", "name": "None"}]
-            + [{"id": i, "key": k, "name": k, "color": "#123456"} for i, k in enumerate(check.COVER_KEYS) if i],
+            + [{"id": i, "key": k, "name": k, "color": "#123456", "lcdb": [i]} for i, k in enumerate(check.COVER_KEYS) if i],
         },
-        "states": [{"fips": "01", "abbr": "AL", "name": "Alabama"}, {"fips": "02", "abbr": "AK", "name": "Alaska"}],
-        "counties": [{"geoid": "01001", "name": "A County"}, {"geoid": "01003", "name": "B County"}],
-        "rivers": [{"name": "Big", "rank": 1, "pts": [1.0, 1.0, 50.0, 30.0]}],
+        "regions": [{"code": "01", "abbr": "NTL", "name": "Northland", "full": "Northland Region", "ranked": True},
+                    {"code": "02", "abbr": "AUK", "name": "Auckland", "full": "Auckland", "ranked": True}],
+        "tas": [{"code": "001", "name": "Far North District"}, {"code": "002", "name": "Whangarei District"}],
+        "rivers": [{"name": "Wairoa", "rank": 1, "pts": [1.0, 1.0, 50.0, 30.0]}],
     }
+
+
+def dataset():
+    """A v3 world plus the files not yet ported to v3 (cities, states, lenses, resources, counties: v2 shapes with NZ
+    region abbreviations), so every section of check still has a fixture until its milestone lands."""
+    world = world_v3()
+    # v2 key kept only for the builder checks not yet ported (military, disasters: M5); check_world ignores it.
+    world["counties"] = [{"geoid": "01001", "name": "A County"}, {"geoid": "01003", "name": "B County"}]
     # Ranks: equal values keep population order; Small has the higher GDP per person (same GDP, fewer people).
     city_ranks = {"population": 1, "gdp": 1, "gdp_per_capita": 2, "growth": 1,
                   **{k: (None if v is None else 1) for k, v in YIELDS.items()}}
     cities = [
-        {"id": "10000", "name": "Big", "full": "Big, AL", "states": ["AL"], "metro": True, "capital": True,
+        {"id": "10000", "name": "Big", "full": "Big, NTL", "states": ["NTL"], "metro": True, "capital": True,
          "x": 1.0, "y": 1.0, "cell": 0, **ECON, "counties": ["01001"], "footprint": [0, 1],
          "pop_series": {"2020": 990, "2021": 995, "2025": 1020}, "ranks": city_ranks, "peers": ["10001"]},
-        {"id": "10001", "name": "Small", "full": "Small, AL", "states": ["AL"], "metro": False, "capital": False,
+        {"id": "10001", "name": "Small", "full": "Small, NTL", "states": ["NTL"], "metro": False, "capital": False,
          "x": 40.0, "y": 40.0, "cell": 4, **ECON, "population": 10, "counties": ["01003"], "footprint": [3, 4],
          "pop_series": None, "ranks": {k: (None if v is None else (1 if k == "gdp_per_capita" else 2))
                                        for k, v in city_ranks.items()}, "peers": ["10000"]},
@@ -51,9 +64,9 @@ def dataset():
     small = {k: (None if v is None else v / 2) for k, v in YIELDS.items()}
     land = {k: (0.5 if k == "forest" else 0.0) for k in check.PCT_KEYS}
     energy = {"unit": "MW", "total": 100, "by_type": {"nuclear": 100}, "sites": {"nuclear": 1}, "note": "mapped sites only"}
-    states = [{"fips": "01", "abbr": "AL", "name": "Alabama", **ECON, "ranks": ranks,
+    states = [{"fips": "01", "abbr": "NTL", "name": "Northland", **ECON, "ranks": ranks,
                "label": {"x": 10, "y": 10, "angle": 0, "size": 12}, "land": land, "energy": energy},
-              {"fips": "02", "abbr": "AK", "name": "Alaska", **ECON, "yields": small,
+              {"fips": "02", "abbr": "AUK", "name": "Auckland", **ECON, "yields": small,
                "ranks": {k: (None if v is None else 2) for k, v in ranks.items()}, "land": None,
                "energy": {**energy, "total": 0, "by_type": {"nuclear": 0}, "sites": {"nuclear": 0}}}]
     nation = {"vintage": "ACS 2025 1-year", "year": 2025, "gdp_vintage": None, "nation": ECON, "industries": {"agriculture": "Agriculture"},
@@ -71,16 +84,16 @@ def dataset():
     resources = {"types": [{"id": "nuclear", "name": "Nuclear", "category": "energy", "emoji": "*", "icon": "r-n", "color": "#e8d44d",
                             "unit": "MW", "description": "≥ 1 MW", "source": "acs_5yr"}],
                  "items": [{"type": "nuclear", "name": "P", "x": 5.0, "y": 5.0, "cell": 0, "value": 100, "detail": "",
-                            "state": "AL", "cbsa": "10000"}],
+                            "state": "NTL", "cbsa": "10000"}],
                  "summary": {"note": "mapped sites only", "national": {"nuclear": {"count": 1, "value": 100, "unit": "MW"}},
-                             "states": {"AL": {"nuclear": {"count": 1, "value": 100, "unit": "MW"}}}}}
+                             "states": {"NTL": {"nuclear": {"count": 1, "value": 100, "unit": "MW"}}}}}
     county_fields = [{"key": k, "label": k, "format": f, "unit": None, "higher_is": "neutral", "source": "acs_5yr",
                       "description": "d"}
                      for k, f in [("geoid", "text"), ("name", "text"), ("state", "text"), ("population", "int"),
                                   ("land_km2", "km2"), ("density", "float"), ("poverty", "pct"), ("cbsa", "text")]]
     counties = {"vintage": "ACS 2024 5-year", "fields": county_fields, "columns": [f["key"] for f in county_fields],
-                "rows": [["01001", "A County", "AL", 1000, 100.0, 10.0, 0.12, "10000"],
-                         ["01003", "B County", "AL", 2000, 50.0, 40.0, None, None]]}
+                "rows": [["01001", "A County", "NTL", 1000, 100.0, 10.0, 0.12, "10000"],
+                         ["01003", "B County", "NTL", 2000, 50.0, 40.0, None, None]]}
     interim = {
         "_world": {"data": {"counties": ["01001", "01003"], "county_samples": [[0] * 7, [0] * 7, [], [1] * 7, [1] * 7, []]}},
         "acs_5yr": {"data": {"geos": {"0500000US01001": {"B01003_001": 1000.0}, "0500000US01003": {"B01003_001": 2000.0}}}},
@@ -129,14 +142,14 @@ class CheckTest(unittest.TestCase):
         res["types"].append({**res["types"][0], "id": "oil", "unit": "km² play area"})
         res["items"].append({**res["items"][0], "type": "oil", "value": 5000})
         res["summary"]["national"]["oil"] = {"count": 1, "value": None, "unit": "km² play area"}
-        res["summary"]["states"]["AL"]["oil"] = {"count": 1, "value": None, "unit": "km² play area"}
+        res["summary"]["states"]["NTL"]["oil"] = {"count": 1, "value": None, "unit": "km² play area"}
         self.assertFalse(self.run_check(web, interim).failed)
         res["summary"]["national"]["oil"]["value"] = 5000
         self.assertTrue(self.run_check(web, interim).failed)
 
     def test_missing_required_fails(self):
         web, interim = dataset()
-        web["states.json"] = None
+        web["world.json"] = None
         self.assertTrue(self.run_check(web, interim).failed)
 
     def test_v1_world_fails(self):
@@ -214,14 +227,15 @@ class CheckTest(unittest.TestCase):
             "resource missing cbsa": lambda w: w["resources.json"]["items"][0].pop("cbsa"),
             "summary missing": lambda w: w["resources.json"].pop("summary"),
             "summary count off": lambda w: w["resources.json"]["summary"]["national"]["nuclear"].__setitem__("count", 2),
-            "summary value off": lambda w: w["resources.json"]["summary"]["states"]["AL"]["nuclear"].__setitem__("value", 5),
+            "summary value off": lambda w: w["resources.json"]["summary"]["states"]["NTL"]["nuclear"].__setitem__("value", 5),
             "summary missing state": lambda w: w["resources.json"]["summary"].__setitem__("states", {}),
             # counties.json
             "county columns vs fields": lambda w: w["counties.json"]["columns"].reverse(),
             "county row too short": lambda w: w["counties.json"]["rows"][0].pop(),
             "county pct as percent": lambda w: w["counties.json"]["rows"][0].__setitem__(6, 12.0),
             "county unknown cbsa": lambda w: w["counties.json"]["rows"][1].__setitem__(7, "99999"),
-            "county order": lambda w: w["counties.json"]["rows"].reverse(),
+            # (v2 "county order" against world.json counties is gone: world.json v3 has tas; tas.json replaces
+            # counties.json in M4.)
             "county bad format": lambda w: w["counties.json"]["fields"][3].__setitem__("format", "weird"),
         }
         for label, mutate in cases.items():
@@ -283,7 +297,7 @@ class CheckTest(unittest.TestCase):
 
     def _add_unsampled_county(self, web, interim, pop):
         interim["_world"]["data"]["counties"].append("01005")
-        web["world.json"]["counties"].append({"geoid": "01005", "name": "C County"})
+        web["world.json"]["tas"].append({"code": "003", "name": "Kaipara District"})
         interim["acs_5yr"]["data"]["geos"]["0500000US01005"] = {"B01003_001": pop}
 
     def test_unsampled_county_placed_is_noted(self):
@@ -302,6 +316,142 @@ class CheckTest(unittest.TestCase):
         rep = self.run_check(web, interim)
         self.assertTrue(any("density conservation" in m for m in self.levels(rep, "PASS")))
         self.assertTrue(any("hit by no sample" in m for m in self.levels(rep, "WARN")))
+
+
+def inset_world():
+    """A 16×12 grid (R 10 km): Northland on the left, the Chathams (one cell) inside an inset frame on the right,
+    open ocean between them."""
+    from pipeline.core.hexgrid import HexGrid
+
+    g = HexGrid(10.0, 16, 12)
+    frame = [195.0, 55.0, 265.0, 125.0]
+    cit = g.cell_at(230.0, 90.0)
+    owner = [-1] * g.size
+    for i in range(g.size):
+        col, row = g.col_row(i)
+        if col <= 2 and 2 <= row <= 9:
+            owner[i] = 0
+    owner[cit] = 1
+    water = [0 if o >= 0 else 1 for o in owner]
+    for i in range(g.size):
+        if water[i] == 1 and any(owner[j] >= 0 for j in g.neighbours(i)):
+            water[i] = 2
+    w = world_v3()
+    w.update({
+        "grid": g.to_dict(), "width": 280.0, "height": 180.0, "owner": owner, "water": water,
+        "ta": [0 if o == 0 else 1 if o == 1 else -1 for o in owner],
+        "elev": [100 if o >= 0 else -500 for o in owner], "elev_max": [200 if o >= 0 else 0 for o in owner],
+        "relief": [0] * g.size, "cover": [6 if o >= 0 else 0 for o in owner],
+        "pct": {k: [(50 if k == "pasture" else 0) if o >= 0 else 0 for o in owner] for k in check.PCT_KEYS},
+        "regions": [w["regions"][0], {"code": "99", "abbr": "CIT", "name": "Chatham Islands",
+                                      "full": "Area Outside Region", "ranked": False}],
+        "tas": [{"code": "001", "name": "Far North District"}, {"code": "067", "name": "Chatham Islands Territory"}],
+        "rivers": [],
+    })
+    # The geo box is the frame's preimage (its corners moved back by the offset), so the round trip holds.
+    from pipeline.core.geo import MapProjection
+
+    p0 = MapProjection(**{**w["projection"], "insets": []})
+    dx, dy = -400.0, 0.0
+    corners = [p0.inverse(x - dx, y - dy) for x in (frame[0], frame[2]) for y in (frame[1], frame[3])]
+    geo = [min(c[0] for c in corners) - 0.05, min(c[1] for c in corners) - 0.05,
+           max(c[0] for c in corners) + 0.05, max(c[1] for c in corners) + 0.05]
+    w["projection"]["insets"] = [{"id": "chathams", "dx": dx, "dy": dy, "frame": frame, "geo": geo,
+                                  "label": "Chatham Islands / Rēkohu"}]
+    return w, g, cit
+
+
+class WorldV3Test(unittest.TestCase):
+    """world.json v3 rules: regions/TAs, owner -2 unused, every region has a hex, projection, Chathams inset."""
+
+    def check(self, w):
+        rep = check.Report(quiet=True)
+        ctx = check.check_world(rep, w)
+        return rep, ctx
+
+    def fails(self, rep):
+        return [m for lv, m in rep.lines if lv == "FAIL"]
+
+    def test_inset_world_passes(self):
+        w, _, _ = inset_world()
+        rep, ctx = self.check(w)
+        self.assertEqual(self.fails(rep), [])
+        self.assertTrue(any(m.startswith("inset chathams: 1 land cells") for lv, m in rep.lines if lv == "PASS"))
+        self.assertEqual([s["fips"] for s in ctx["states"]], ["01", "99"])  # legacy alias for unported sections
+
+    def test_fixture_world_passes(self):
+        rep, _ = self.check(world_v3())
+        self.assertEqual(self.fails(rep), [])
+
+    def test_violations(self):
+        def move_cit_outside(w, g, cit):
+            w["owner"][g.index(5, 5)] = 1  # a CIT cell outside the frame
+            w["water"][g.index(5, 5)] = 0
+
+        def land_near_frame(w, g, cit):
+            i = g.cell_at(180.0, 90.0)  # outside the frame, within 3 hexes of it
+            w["owner"][i], w["water"][i], w["ta"][i] = 0, 0, 0
+
+        def coast_near_frame(w, g, cit):
+            w["water"][g.cell_at(275.0, 90.0)] = 2
+
+        def mainland_in_frame(w, g, cit):
+            w["owner"][g.cell_at(210.0, 70.0)] = 0
+            w["water"][g.cell_at(210.0, 70.0)] = 0
+
+        cases = {
+            "owner -2": lambda w, g, c: w["owner"].__setitem__(c, -2),
+            "region without a hex": lambda w, g, c: [w["owner"].__setitem__(c, -1), w["water"].__setitem__(c, 1)],
+            "projection missing": lambda w, g, c: w.pop("projection"),
+            "projection without insets": lambda w, g, c: w["projection"].pop("insets"),
+            "projection wrong kind": lambda w, g, c: w["projection"].__setitem__("kind", "mercator"),
+            "inset without geo": lambda w, g, c: w["projection"]["insets"][0].pop("geo"),
+            "inset frame outside the map": lambda w, g, c: w["projection"]["insets"][0].__setitem__("frame", [250.0, 55.0, 320.0, 125.0]),
+            "CIT outside the frame": move_cit_outside,
+            "land near the frame": land_near_frame,
+            "coast near the frame": coast_near_frame,
+            "mainland region inside the frame": mainland_in_frame,
+            "version 2": lambda w, g, c: w.__setitem__("version", 2),
+            "states instead of regions": lambda w, g, c: w.__setitem__("regions", [{"fips": "01", "abbr": "NTL", "name": "N"}]),
+            "abbr not ISO": lambda w, g, c: w["regions"][0].__setitem__("abbr", "NL"),
+            "ranked not bool": lambda w, g, c: w["regions"][0].__setitem__("ranked", 1),
+            "Chathams ranked": lambda w, g, c: w["regions"][1].__setitem__("ranked", True),
+            "TA 999": lambda w, g, c: w["tas"][0].__setitem__("code", "999"),
+            "TA on water": lambda w, g, c: w["ta"].__setitem__(g.cell_at(150.0, 30.0), 0),
+            "ta out of range": lambda w, g, c: w["ta"].__setitem__(c, 5),
+            "indigenous above forest": lambda w, g, c: w["pct"]["indigenous"].__setitem__(c, 40),
+            "pct missing indigenous": lambda w, g, c: w["pct"].pop("indigenous"),
+            "cover without lcdb": lambda w, g, c: w["tables"]["cover"][2].pop("lcdb"),
+        }
+        for label, mutate in cases.items():
+            w, g, cit = inset_world()
+            mutate(w, g, cit)
+            with self.subTest(label):
+                self.assertTrue(self.fails(self.check(w)[0]), label)
+
+    def test_sample_coverage_quality(self):
+        rep = check.Report(quiet=True)
+        wi = {"tas": ["001", "002", "003"], "ta_samples": [[0, 0, 1], [], [1, -1, 1]],
+              "unit": "sa3", "units": ["50010", "50020"], "unit_samples": [[0], [], [0]],
+              "sa2s": ["100100"], "sa2_samples": [[0], [], [0]]}
+        check.quality_world_samples(rep, {}, wi)
+        self.assertTrue(any(lv == "WARN" and "2 of 3 TAs" in m and "003" in m for lv, m in rep.lines), rep.lines)
+        self.assertTrue(any(lv == "NOTE" and m.startswith("sa3 coverage: 1 of 2") for lv, m in rep.lines), rep.lines)
+
+    def test_real_world_if_built(self):
+        """The built web/data/world.json (if it is the NZ v3 one) passes the world section."""
+        path = Path(__file__).resolve().parents[1] / "web" / "data" / "world.json"
+        if not path.exists():
+            self.skipTest("world.json not built")
+        w = json.loads(path.read_text())
+        if w.get("version") != 3:
+            self.skipTest("web/data/world.json is not v3")
+        rep, ctx = self.check(w)
+        self.assertEqual(self.fails(rep), [])
+        self.assertEqual(len(ctx["regions"]), 17)
+        self.assertEqual(ctx["regions"][-1]["abbr"], "CIT")
+        land = sum(1 for o in ctx["owner"] if o >= 0)
+        self.assertTrue(3000 <= land <= 4500, land)
 
 
 if __name__ == "__main__":
