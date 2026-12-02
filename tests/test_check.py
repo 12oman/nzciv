@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from pipeline import check
+from pipeline.build.lenses import VALUES_RULE
 from pipeline.build.yields import GDP_INDUSTRIES, GDP_LINES, INDUSTRIES, gdp_lines
 
 HEX_AREA = 1.5 * math.sqrt(3) * 25.0**2
@@ -89,18 +90,18 @@ def nz_lenses() -> list[dict]:
         lens = {"id": lid, "group": "people", "name": lid, "icon": "l-x", "emoji": "*", "unit": "", "format": "pct",
                 "scale": "linear", "domain": [0, 1], "ramp": ["#3e2b60", "#ffffff"], "higher_is": "neutral",
                 "source": src, "unit_level": "hex" if kind == "land" else "unit", "description": "d",
-                "note": "Census counts are randomly rounded to base 3.", "values": [0.5, 0.25, None, 0.5, 0.75, None]}
+                "note": "Census counts are randomly rounded to base 3.", "values": [0.5, 0.25, 0.5, 0.75]}
         if lid in L.MAORI_LENSES:
             lens.update(maori_data=True, maori_caveat=L.MAORI_DATA, note=L.MAORI_DATA + " Randomly rounded.",
                         ramp=["#3e2b60", "#ffffff"] if lid == "te_reo" else ["#45285a", "#f3def2"])
         if kind == "median":
-            lens.update(format="nzd", domain=[1, 100], values=[40, 50, None, 60, 70, None])
+            lens.update(format="nzd", domain=[1, 100], values=[40, 50, 60, 70])
         if kind == "decile":
-            lens.update(format="int", domain=[1, 10], values=[1, 5, None, 10, 7, None], note=L.DEPRIVATION_NOTE)
+            lens.update(format="int", domain=[1, 10], values=[1, 5, 10, 7], note=L.DEPRIVATION_NOTE)
         if kind == "category":
             cats = [{k: c[k] for k in ("id", "name", "color")} for c in L.RELIGION_CATEGORIES]
             lens.update(format="category", categories=cats, ramp=[c["color"] for c in cats], domain=[0, len(cats) - 1],
-                        values=[0, 4, None, 1, 0, None])
+                        values=[0, 4, 1, 0])
         out.append(lens)
     return out
 
@@ -158,12 +159,12 @@ def dataset():
                           "unit": "nzd" if k == "gold" else "workers", "description": "d"} for k in check.YIELD_KEYS]}
     # Population 2000 + 1000 spread as density over full-land cells → conserves the census total exactly.
     d0, d1 = 1000 / (2 * HEX_AREA), 2000 / (2 * HEX_AREA)
-    lenses = {"vintage": "2023 Census", "unit": "SA3", "unit_rule": "r", "groups": [{"id": "people", "name": "People"}],
+    lenses = {"vintage": "2023 Census", "unit": "SA3", "unit_rule": "r", "values_rule": VALUES_RULE, "groups": [{"id": "people", "name": "People"}],
               "lenses": [{"id": "density", "group": "people", "name": "Population", "icon": "l-people", "emoji": "*",
                           "unit": "people / km²", "format": "float", "scale": "log", "domain": [1, 2000],
                           "ramp": ["#3e2b60", "#ffffff"], "higher_is": "neutral", "source": "place_summaries",
                           "unit_level": "unit", "description": "d",
-                          "note": "usual residents; randomly rounded counts", "values": [d0, d0, None, d1, d1, None]}]
+                          "note": "usual residents; randomly rounded counts", "values": [d0, d0, d1, d1]}]
               + nz_lenses()}
     sources = [{"id": sid, "title": sid, "publisher": "Stats NZ", "homepage": "h", "license": "CC BY 4.0",
                 "description": "d", "used_for": ["cities"], "vintage": "2023",
@@ -332,8 +333,10 @@ class CheckTest(unittest.TestCase):
             s["gdp_parts"]["rest"] += 1_000_000
 
         cases = {
-            "lens value on water": lambda w: w["lenses.json"]["lenses"][0]["values"].__setitem__(2, 5.0),
+            "lens per cell, not per land cell": lambda w: w["lenses.json"]["lenses"][0].__setitem__(
+                "values", [5.0, 5.0, None, 5.0, 5.0, None]),
             "lens wrong length": lambda w: w["lenses.json"]["lenses"][0]["values"].pop(),
+            "lens no values_rule": lambda w: w["lenses.json"].pop("values_rule"),
             "lens usd format": lambda w: w["lenses.json"]["lenses"][0].__setitem__("format", "usd"),
             "owner out of range": lambda w: w["world.json"]["owner"].__setitem__(0, 7),
             "relief on water": lambda w: w["world.json"]["relief"].__setitem__(2, 2),

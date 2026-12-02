@@ -35,18 +35,27 @@ export function mount(ctx) {
   const gdpKeyOf = (k) => Object.keys(gdpInd).find((g) => jobsKeyOf(g, jobInd) === k) || null;
 
   // --- headline -------------------------------------------------------------------------------------------------
-  const topInd = Object.entries(gdpInd).filter(([k, v]) => fin(v) && k !== "taxes").sort((a, b) => b[1] - a[1])[0];
+  // Taxes on production and owner-occupied housing are lines of the GDP table but not industries: they are listed
+  // after the industries, never ranked among them.
+  const NOT_INDUSTRY = new Set(["taxes", "owner_occupied"]);
+  const topInd = Object.entries(gdpInd).filter(([k, v]) => fin(v) && !NOT_INDUSTRY.has(k)).sort((a, b) => b[1] - a[1])[0];
+  const topShort = topInd ? industryShort(topInd[0], nation.gdp_industries?.[topInd[0]]) : "–";
   el.insertAdjacentHTML("beforeend", tiles([
     { label: `GDP, YE March ${n.gdp_year || nation.gdp_year || ""}`, value: money(n.gdp), sub: "NZ$, current prices" },
     { label: "Per person", value: money(ratio(n.gdp, n.population)), sub: "GDP ÷ census residents" },
-    { label: "Top industry", value: topInd ? industryShort(topInd[0], nation.gdp_industries?.[topInd[0]]) : "–", sub: topInd ? `${pct(topInd[1] / n.gdp)} of GDP` : "" },
+    { label: "Top industry", value: topShort.replace(/^Professional services$/i, "Prof. services"), sub: topInd ? `${topShort}: ${pct(topInd[1] / n.gdp)} of GDP` : "" },
   ]));
 
   // --- GDP by industry ------------------------------------------------------------------------------------------
-  const indBody = section(el, { title: "GDP by industry", kicker: "New Zealand", note: "Value added by each industry (Stats NZ regional GDP lines, which sum to the national total with taxes). Hover an industry to light up the regions where it is the biggest share of the economy; click it to rank the urban areas that specialise in it." });
-  const indRows = Object.entries(gdpInd).filter(([, v]) => fin(v)).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({
-    key: k, label: industryShort(k, nation.gdp_industries?.[k]), full: nation.gdp_industries?.[k], value: v, text: money(v), sub: pct(v / n.gdp), icon: indIcon(k),
-  }));
+  const indBody = section(el, { title: "GDP by industry", kicker: "New Zealand", note: "Value added by each industry (Stats NZ regional GDP lines, which sum to the national total with taxes). Owner-occupied housing and taxes on production complete the total but are not industries, so they are listed last. Hover an industry to light up the regions where it is the biggest share of the economy; click it to rank the urban areas that specialise in it." });
+  const indRow = ([k, v]) => ({
+    key: k, label: industryShort(k, nation.gdp_industries?.[k]) + (NOT_INDUSTRY.has(k) ? " (not an industry)" : ""),
+    full: nation.gdp_industries?.[k], value: v, text: money(v), sub: pct(v / n.gdp), icon: indIcon(k),
+  });
+  const byValue = (a, b) => b[1] - a[1];
+  const indEntries = Object.entries(gdpInd).filter(([, v]) => fin(v));
+  const indRows = [...indEntries.filter(([k]) => !NOT_INDUSTRY.has(k)).sort(byValue),
+    ...indEntries.filter(([k]) => NOT_INDUSTRY.has(k)).sort(byValue)].map(indRow);
   const regions = app.data.regions || [];
   const indBars = barList(indBody, {
     rows: indRows, ariaLabel: "GDP by industry",

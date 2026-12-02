@@ -140,6 +140,9 @@ export function citizensHtml(m, data) {
   // Headline: median age (published values only), degrees, born overseas, and the "great person" call-out (the
   // strongest specialist).
   const med = row0.age?.median, nzMed = nat.age?.median;
+  // Below the 60% rule (D5.9) the urban area has no median age; its main urban area's published one is shown,
+  // labelled as that urban area's (citizens.json age.median_core). With neither, the chip says why it is blank.
+  const medCore = med == null ? row0.age?.median_core || null : null;
   const ba = row0.education?.degree_plus, nzBa = nat.education?.degree_plus;
   const ob = row0.nativity?.overseas_born, nzOb = nat.nativity?.overseas_born;
   const chip = (v, nz, fmt, lbl, tip) => (v == null ? "" : `<div class="cv-cz-chip" title="${esc(tip)}"><b>${fmt(v)}</b><span>${esc(lbl)}</span>${nz != null ? `<small>NZ ${fmt(nz)}</small>` : ""}</div>`);
@@ -183,7 +186,8 @@ export function citizensHtml(m, data) {
       return s > 0 ? `<i style="flex:${s};background:${esc(CATEGORY_COLOR[rd.id]?.[k] || "#888")}" title="${esc(SHORT[rd.id]?.[k] || k)}: ${pct(s, 1)} in New Zealand"></i>` : "";
     }).join("")}</div></div>` : "";
     const cap = `Each figure ≈ ${compact(per)} ${rd.noun[1]} · ${compact(row.total)} in all${rd.n && !row.figures ? " · rounded here" : ""}`;
-    const extra = rd.id === "age" && med != null ? ` · median age ${med.toFixed(1)}${nzMed != null ? ` (NZ ${nzMed.toFixed(1)})` : ""}` : "";
+    const extra = rd.id === "age" && med != null ? ` · median age ${med.toFixed(1)}${nzMed != null ? ` (NZ ${nzMed.toFixed(1)})` : ""}`
+      : rd.id === "age" && medCore ? ` · median age ${medCore.value.toFixed(1)} in the ${medCore.area} urban area${nzMed != null ? ` (NZ ${nzMed.toFixed(1)})` : ""}` : "";
     return `<div class="cv-cz-row" data-row="${rd.id}" style="--n:${n}">${head}
       <div class="cv-figs" role="group" aria-label="${esc(rd.title)}: ${keys.filter((k) => figs[k]).map((k) => `${figs[k]} of ${n} ${SHORT[rd.id]?.[k] || k}`).join(", ")}">${cells.join("")}</div>
       ${nzBar}
@@ -196,7 +200,10 @@ export function citizensHtml(m, data) {
     ? `<p class="cv-warn">Small urban area: random rounding of the census counts is large next to counts this small, so read these figures as rough.</p>` : "";
   return `
     <div class="cv-cz-top">
-      ${chip(med, nzMed, (v) => v.toFixed(1), "median age", "Median age (published by Stats NZ, 2023 Census)")}
+      ${med != null ? chip(med, nzMed, (v) => v.toFixed(1), "median age", "Median age (published by Stats NZ, 2023 Census)")
+        : medCore ? chip(medCore.value, nzMed, (v) => v.toFixed(1), `median age, ${medCore.area} urban area`,
+          `Stats NZ's published 2023 Census median age for the ${medCore.area} urban area, which holds ${pct(medCore.share, 0)} of this urban area's people. Stats NZ publishes no median for the whole functional urban area, and medians are never averaged.`)
+        : `<div class="cv-cz-chip na" title="Stats NZ publishes median age for urban areas, not for functional urban areas; this one's main urban area holds under 60% of its people, so no median is shown (medians are never averaged)."><b>–</b><span>median age not published at this level</span></div>`}
       ${chip(ba, nzBa, (v) => pct(v, 0), "have a degree", "People 15+ with a bachelor's degree or higher (2023 Census, highest qualification)")}
       ${chip(ob, nzOb, (v) => pct(v, 0), "born overseas", "Residents born outside New Zealand (2023 Census, birthplace)")}
     </div>

@@ -1,0 +1,37 @@
+# Station positions for current EMI generating units. Read by pipeline/sources/ea_generation.py.
+# Two kinds of row:
+#   * plant_name blank: a POC pin. The unit's grid connection point (POC) has no NZTM coordinates in the Electricity
+#     Authority's Network Supply Points table; every unit on that POC takes the pinned position.
+#   * plant_name set (the exact EMI PlantName): a station pin. It replaces the POC point for that plant, because the
+#     plant lies more than about 5 km (one hex radius) from its grid connection point (GXP). Checked 2026-12-02 by
+#     comparing every mapped site with its Wikidata coordinate (M5 review); sites over 5 km away are pinned here.
+# Source: Wikidata coordinate location (P625) of the station's item, retrieved 2026-12-02 via
+# https://www.wikidata.org/wiki/Special:EntityData/<QID>.json (CC0), unless the source column says otherwise.
+# Junction Road (JRD1101, Nova Energy gas peaker) has no Wikidata item; it stands beside McKee, so it takes McKee's
+# Wikidata point (≈, marked in the source column).
+poc_code,plant_name,plant,lat,lon,source,source_url,retrieved,transcriber
+HRP2201,,Harapaki,-39.183889,176.693056,Wikidata Q5684897 (Harapaki Wind Farm) P625,https://www.wikidata.org/wiki/Q5684897,2026-12-02,nzciv M5 resources agent
+KIW2201,,Kaiwera Downs (Stage 2),-46.2414,169.056,Wikidata Q6348695 (Kaiwera Downs Wind Farm) P625,https://www.wikidata.org/wiki/Q6348695,2026-12-02,nzciv M5 resources agent
+OHG1101,,Patea units 1-3,-39.545,174.569,Wikidata Q7144392 (Pātea Dam) P625,https://www.wikidata.org/wiki/Q7144392,2026-12-02,nzciv M5 resources agent
+TAB0331,,Te Huka 3,-38.6669,176.118,Wikidata Q7690821 (Te Huka Power Station) P625,https://www.wikidata.org/wiki/Q7690821,2026-12-02,nzciv M5 resources agent
+TAB2201,,Tauhara,-38.6681,176.151,Wikidata Q7688687 (Tauhara Power Station) P625,https://www.wikidata.org/wiki/Q7688687,2026-12-02,nzciv M5 resources agent
+JRD1101,,Junction Road,-39.0977,174.336,≈ beside McKee: Wikidata Q6801737 (McKee power station) P625,https://www.wikidata.org/wiki/Q6801737,2026-12-02,nzciv M5-fix agent
+KOE1101,Pukenui Solar Farm,Pukenui Solar Farm,-34.818333,173.110556,Wikidata Q107547911 (Pukenui Solar Farm) P625,https://www.wikidata.org/wiki/Q107547911,2026-12-02,nzciv M5-fix agent
+KOE1101,Kohirā Solar Farm,Kohirā Solar Farm,-35.081667,173.219444,Wikidata Q122495380 (Kohirā solar farm) P625,https://www.wikidata.org/wiki/Q122495380,2026-12-02,nzciv M5-fix agent
+NMA0331,White Hill,White Hill,-45.7525,168.272,Wikidata Q7994795 (White Hill Wind Farm) P625,https://www.wikidata.org/wiki/Q7994795,2026-12-02,nzciv M5-fix agent
+STK0661,Cobb,Cobb,-41.086194,172.7325,Wikidata Q5138774 (Cobb Power Station) P625,https://www.wikidata.org/wiki/Q5138774,2026-12-02,nzciv M5-fix agent
+HWB0331,Mahinerangi (Waipori B),Mahinerangi,-45.760556,169.905,Wikidata Q15243749 (Mahinerangi Wind Farm) P625,https://www.wikidata.org/wiki/Q15243749,2026-12-02,nzciv M5-fix agent
+MPE1101,Kaiwaikawe Wind Farm,Kaiwaikawe Wind Farm,-35.869056,173.730792,Wikidata Q108122994 (Kaiwaikawe Wind Farm) P625,https://www.wikidata.org/wiki/Q108122994,2026-12-02,nzciv M5-fix agent
+KPU0661,Pāmu Rā ki Whitianga Solar Farm,Pāmu Rā ki Whitianga Solar Farm,-36.850558,175.663147,Wikidata Q133855880 (Pāmu Rā ki Whitianga solar farm) P625,https://www.wikidata.org/wiki/Q133855880,2026-12-02,nzciv M5-fix agent
+ASB0661,Lauriston Solar Farm,Lauriston Solar Farm,-43.730989,171.789431,Wikidata Q125563903 (Lauriston Solar Farm) P625,https://www.wikidata.org/wiki/Q125563903,2026-12-02,nzciv M5-fix agent
+TWH0331,Te Uku,Te Uku,-37.8783,174.963,Wikidata Q7691000 (Te Uku Wind Farm) P625,https://www.wikidata.org/wiki/Q7691000,2026-12-02,nzciv M5-fix agent
+WKM2201,Mokai,Mokai,-38.5306,175.926,Wikidata Q15379053 (Mokai Power Station) P625,https://www.wikidata.org/wiki/Q15379053,2026-12-02,nzciv M5-fix agent
+BWK1101,Waipori (2A/3/4),Waipori,-45.905543,169.985485,Wikidata Q123943279 (Waipori 2A Power Station) P625,https://www.wikidata.org/wiki/Q123943279,2026-12-02,nzciv M5-fix agent
+WVY1101,Waipipi,Waipipi,-39.783333,174.55,Wikidata Q28180573 (Waipipi Wind Farm) P625,https://www.wikidata.org/wiki/Q28180573,2026-12-02,nzciv M5-fix agent
+WRK0331,Rotokawa,Rotokawa,-38.612222,176.193611,Wikidata Q7370574 (Rotokawa Power Station) P625,https://www.wikidata.org/wiki/Q7370574,2026-12-02,nzciv M5-fix agent
+NAP2202,Ngā Tamariki,Ngā Tamariki,-38.547222,176.195833,Wikidata Q7022117 (Ngatamariki Power Station) P625,https://www.wikidata.org/wiki/Q7022117,2026-12-02,nzciv M5-fix agent
+TWC2201,Tararua Wind Farm 3,Tararua,-40.3461,175.78,Wikidata Q7685516 (Tararua Wind Farm) P625,https://www.wikidata.org/wiki/Q7685516,2026-12-02,nzciv M5-fix agent
+LTN0331,Tararua stage I,Tararua,-40.3461,175.78,Wikidata Q7685516 (Tararua Wind Farm) P625,https://www.wikidata.org/wiki/Q7685516,2026-12-02,nzciv M5-fix agent
+BPE0331,Tararua stage II,Tararua,-40.3461,175.78,Wikidata Q7685516 (Tararua Wind Farm) P625,https://www.wikidata.org/wiki/Q7685516,2026-12-02,nzciv M5-fix agent
+TWC2201,Te Rere Hau,Te Rere Hau,-40.3883,175.724,Wikidata Q7690963 (Te Rere Hau Wind Farm) P625,https://www.wikidata.org/wiki/Q7690963,2026-12-02,nzciv M5-fix agent
+WIL0331,Mill Creek,Mill Creek,-41.212222,174.738889,Wikidata Q6858304 (Mill Creek Wind Farm) P625,https://www.wikidata.org/wiki/Q6858304,2026-12-02,nzciv M5-fix agent

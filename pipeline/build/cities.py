@@ -485,8 +485,20 @@ def build() -> None:
         med = ur_vals.get(ur, {}).get("values", {}) if ur and ur_share >= MEDIAN_MIN_SHARE else {}
         income = (med.get("median_household_income") or {}).get("2023")
         rent = (med.get("median_rent") or {}).get("2023")
+        core = None
         if income is None and rent is None:
             no_median.append(f"{f['name']} ({ur_name} {ur_share:.0%})")
+            # Below the rule, the urban core's own published medians are kept apart, labelled as that urban area's
+            # (D5.9: never the FUA's, never averaged), so the UI can show them as such instead of a bare blank.
+            cv = ur_vals.get(ur, {}).get("values", {}) if ur else {}
+            ci = (cv.get("median_household_income") or {}).get("2023")
+            cr = (cv.get("median_rent") or {}).get("2023")
+            if ci is not None or cr is not None:
+                core = {"area": ur_name, "share": round(ur_share, 3), "median_income": ci, "median_rent": cr,
+                        "year": 2023,
+                        "note": f"Stats NZ's published 2023 Census medians for the {ur_name} urban area, which holds "
+                                f"{ur_share:.1%} of this FUA's people (under the {MEDIAN_MIN_SHARE:.0%} rule, so they "
+                                "are not the FUA's medians)."}
         g = G.rate(t[POP_FIELD], t[POP_2018_FIELD])
         why = None
         if g is None:
@@ -522,6 +534,7 @@ def build() -> None:
             "cell": grid.cell_at(x, y),
             "_region": region_index.get(main_region, -1),
             **econ,
+            "median_core": core,
             "population_note": POPULATION_NOTE,
             "gdp_basis": GDP_BASIS,
             "growth": g,

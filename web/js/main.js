@@ -1,5 +1,5 @@
 import { Camera } from "./camera.js";
-import { prepareWorld, applyLens, regionIndex, foldName } from "./world.js";
+import { prepareWorld, applyLens, regionIndex, foldName, expandLensValues } from "./world.js";
 import * as mapRender from "./render/map.js";
 import { drawBanners } from "./render/banners.js";
 import { renderTopbar } from "./ui/topbar.js";
@@ -36,11 +36,6 @@ async function loadJSON(name, optional = false) {
 // Optional data files (docs/DATA_CONTRACTS.md). Small map-layer files are fetched right after the first frame; the
 // others only when something asks for them (app.loadData(name)). A missing file (404) loads as null.
 const EAGER_DATA = ["infrastructure", "defence", "wonders", "trade"];
-// TEMPORARY (port): optional files whose NZ builders do not exist yet (their US builders wait in
-// pipeline/build/_pending/). loadData() answers null for them without a request, so the app does not log a 404 for
-// each. Remove a name when its builder lands: citizens, districts, disasters, infrastructure, defence, wonders, trade
-// (M5). As of M4 web/data holds world, cities, regions, nation, lenses, tas, resources, sources.
-const PORT_PENDING = new Set(["citizens", "districts", "disasters", "infrastructure", "defence", "wonders", "trade"]);
 // usaciv file names that nzciv never builds (states → regions, counties → tas, military → defence): null, no request.
 const RETIRED_DATA = new Set(["states", "counties", "military"]);
 const DATA_NAME = /^[a-z0-9_-]+$/;
@@ -61,7 +56,7 @@ async function main() {
     loadJSON("world"), loadJSON("cities"), loadJSON("nation"),
     loadJSON("lenses", true), loadJSON("sources", true), loadJSON("resources", true), loadJSON("regions", true),
   ]);
-  const lensFile = lenses && Array.isArray(lenses.lenses) ? lenses : { vintage: "", groups: [], lenses: [] };
+  const lensFile = expandLensValues(lenses && Array.isArray(lenses.lenses) ? lenses : { vintage: "", groups: [], lenses: [] }, world.owner); // land-only values → per cell
   const w = prepareWorld(world, cities, { resources });
   const state = {
     cities, lens: null, band: null, hoverCell: -1, selectedCity: null, selectedRegion: null, showResources: !!w.resources,
@@ -1165,7 +1160,7 @@ async function main() {
   function loadData(name) {
     if (!DATA_NAME.test(String(name))) return Promise.reject(new Error(`loadData: bad name "${name}"`));
     if (!dataLoads.has(name)) {
-      dataLoads.set(name, (PORT_PENDING.has(name) || RETIRED_DATA.has(name) ? Promise.resolve(null) : loadJSON(name, true)).then((d) => {
+      dataLoads.set(name, (RETIRED_DATA.has(name) ? Promise.resolve(null) : loadJSON(name, true)).then((d) => {
         app.data[name] = d ?? null;
         events.emit("data", { name, data: app.data[name] });
         return app.data[name];

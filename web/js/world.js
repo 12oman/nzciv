@@ -171,6 +171,37 @@ function terrainRGB(w, i) {
 
 /** Terrain-view colour ([r, g, b]) of every cell. Recompute (and re-apply the lens) after changing the cell
  *  arrays or w.shadeK of a prepared world, e.g. in the art gallery's synthetic worlds. */
+// lenses.json stores each lens's `values` for NZ land cells only (owner >= 0, in world.json cell order; DATA_CONTRACTS
+// lenses.json). Expand them once, in place, to one entry per grid cell (null off land), so every reader can index
+// lens.values[cell]. A lens already one entry per cell is left as it is. Returns the file.
+export function expandLensValues(lensFile, owner) {
+  if (!lensFile || !Array.isArray(lensFile.lenses) || !owner) return lensFile;
+  const n = owner.length;
+  let land = 0;
+  for (let i = 0; i < n; i++) if (owner[i] >= 0) land++;
+  for (const lens of lensFile.lenses) {
+    const v = lens && lens.values;
+    if (!Array.isArray(v) || v.length === n) continue;
+    if (v.length !== land) {
+      console.warn(`lenses.json ${lens.id}: ${v.length} values, expected ${land} (land cells); lens left unexpanded`);
+      continue;
+    }
+    const full = new Array(n).fill(null);
+    for (let i = 0, k = 0; i < n; i++) if (owner[i] >= 0) full[i] = v[k++];
+    lens.values = full;
+  }
+  // lenses.json sparse_rule: on the census-area lenses, hexes under min_density people / km² are drawn faded (the
+  // rule text is published in the file); lens.sparse[cell] = 1 marks them.
+  const sr = lensFile.sparse_rule;
+  const dens = sr && lensFile.lenses.find((l) => l && l.id === (sr.density_lens || "density"));
+  if (dens && Array.isArray(dens.values) && dens.values.length === n && Number.isFinite(sr.min_density)) {
+    const mask = new Uint8Array(n);
+    for (let i = 0; i < n; i++) if (dens.values[i] != null && dens.values[i] < sr.min_density) mask[i] = 1;
+    for (const lens of lensFile.lenses) if (lens && (sr.lenses || []).includes(lens.id)) { lens.sparse = mask; lens.sparseRule = sr.text; }
+  }
+  return lensFile;
+}
+
 export function terrainColors(w) {
   const rgb = [];
   for (let i = 0; i < w.grid.size; i++) rgb.push(terrainRGB(w, i));
@@ -182,6 +213,8 @@ export function terrainColors(w) {
 export const NO_DATA_CSS = "#5d636d";
 const NO_DATA = parseHex(NO_DATA_CSS);
 const DIM_RGB = [36, 42, 52];
+// Faded (lenses.json sparse_rule): a dull olive-grey, darker than snow and rock so empty alpine land never glows.
+const SPARSE_RGB = [84, 88, 76];
 
 export function lensScale(lens) {
   const [d0, d1] = lens.domain;
@@ -220,6 +253,8 @@ export function applyLens(w, lens, band = null) {
       // lens.nulls === "outside" (an advisor lens defined only on urban areas): null is out of scope, not missing data.
       if (tv == null && lens.nulls !== "outside") (nodata ??= new Uint8Array(n))[i] = 1;
       let c = tv == null ? NO_DATA : rampColor(stops, tv);
+      // Almost empty land (lenses.json sparse_rule): faded toward a dull olive-grey so it does not dominate the view.
+      if (tv != null && lens.sparse?.[i]) c = mix(desaturate(c, 0.7), SPARSE_RGB, 0.68);
       if (band && (tv == null || tv < band[0] || tv > band[1])) {
         // Out of band: mostly grey, pushed toward a cool slate so it recedes like fog rather than turning muddy.
         c = mix(desaturate(c, 0.92), DIM_RGB, 0.66);

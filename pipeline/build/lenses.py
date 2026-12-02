@@ -470,30 +470,33 @@ def hex_counts(parts, metrics, key: str) -> list[float] | None:
 
 # Ramps (DATA_CONTRACTS lenses.json "Scales and ramps"): every first stop has CIE L* >= 20 so the low end reads on the
 # navy basemap, and no ramp passes through neutral grey (null hexes are drawn hatched grey). The two Māori data lenses
-# have their own non-skin-tone ramps, different from each other (DECISIONS D6b).
+# have their own non-skin-tone ramps, different from each other (DECISIONS D6b). No ramp's low end is blue or teal
+# (it would merge with the sea, #1b4266 / #2d6d97), and "higher is worse" lenses (deprivation, distress) run from
+# light to a dark, saturated high end so the places that need to stand out do (M5-fix review).
 R_PEOPLE = ["#44236b", "#5f2a85", "#9a3b8a", "#e0645e", "#f9b24a", "#fff3a8"]
 R_INCOME = ["#4a2810", "#7a4413", "#b8781f", "#e3b23c", "#f6e27f", "#fffbe0"]
-R_HOME = ["#173f42", "#1d6466", "#2f8f83", "#7cc29a", "#d4ecb0", "#ffffe0"]
-R_BAD = ["#43245a", "#5e2466", "#a11a5b", "#e83f3f", "#f69c73", "#faebdd"]
-R_AGE = ["#2a3a78", "#2f6597", "#2a8f9c", "#55b68a", "#b0d46a", "#fde84a"]
+R_HOME = ["#4c302e", "#6a3934", "#8f4f3e", "#bb7556", "#e0a581", "#f8dcc6"]  # brick to sand (no teal on the sea)
+R_BAD = ["#fbe9d0", "#f5bd8c", "#ec865e", "#d84a45", "#a8203f", "#6f1037"]  # higher is worse: light → dark crimson
+R_AGE = ["#40286a", "#6a3486", "#9a4686", "#c96a72", "#eca363", "#fde84a"]  # violet to yellow (no blue on the sea)
 R_WORLD = ["#3a2a5a", "#45498c", "#3a72a8", "#3497a9", "#60ceac", "#def5e5"]
-R_DESCENT = ["#45285a", "#63307a", "#8a4a9e", "#b072bb", "#d3a3d6", "#f3def2"]  # plum to lilac
+R_DESCENT = ["#f1dcf0", "#d9abda", "#b97bc0", "#9452a6", "#71338c", "#52206c"]  # pale lilac to deep plum
 R_REO = ["#18403d", "#1f6655", "#2f8c5f", "#62b265", "#a8d579", "#eef7c8"]  # dark teal to pale lime
-R_BLUE = ["#24395f", "#1f5689", "#2a7fc1", "#5fa8e0", "#a6d1f2", "#eaf5ff"]
+R_DEGREE = ["#4c2e1a", "#6c3b1e", "#945222", "#c4752e", "#eba45a", "#fde1b4"]  # rust to peach (no blue on the sea)
 R_PURPLE = ["#3b2760", "#4f2e80", "#6a3fa0", "#9a72c9", "#c9a9e6", "#f3e8ff"]
 R_PINK = ["#55223f", "#6a1f4b", "#93275f", "#c84f7c", "#ea8fa8", "#fbd9e1"]
 R_OLIVE = ["#35320f", "#55501a", "#76701d", "#a8a033", "#d4ce62", "#f8f6c4"]
-R_TEAL = ["#133838", "#18504e", "#1a6360", "#2f8f83", "#68bfa6", "#c8efdc"]
-R_WELL = ["#1f3a2a", "#2f5038", "#3b6340", "#93405f", "#cf6a4a", "#f4b860"]
+R_ACTIVE = ["#313c1c", "#405e24", "#4f8030", "#7fae45", "#bcd877", "#eef7cf"]  # moss to pale lime (no teal on the sea)
+R_WELL = ["#fdf0c8", "#f8d27a", "#efa54a", "#d9702f", "#b0461f", "#7a2a12"]  # higher is worse: pale amber → dark rust
 R_FAITH = ["#3e2b60", "#4f3278", "#6b3d8f", "#a5649c", "#d99a8f", "#f7dca0"]
 R_QUAKE = ["#33305c", "#4a3a72", "#713f7d", "#a14862", "#d6704c", "#f4b860"]
 R_FOREST = ["#173a1f", "#1d5228", "#1f6b2b", "#3a9443", "#7fc07a", "#d5efcd"]
 R_FARM = ["#2b3a10", "#3f5a14", "#557019", "#84a02a", "#b8cf55", "#eef7b8"]
 R_DEV = ["#42294a", "#62305a", "#8f4566", "#bd6670", "#e3988a", "#f8d9c4"]
 R_NATIVE = ["#173d26", "#1d4f31", "#24613a", "#2f7d4f", "#6fae7e", "#cfe9d3"]
-R_DAIRY = ["#1e3a4f", "#245c78", "#2f80a0", "#5aa8c4", "#9fd0e0", "#e6f6fa"]
+R_DAIRY = ["#3a3014", "#5c4e1c", "#857526", "#b3a23a", "#dccd6c", "#faf4c8"]  # olive-gold (no blue on the sea)
 R_SHEEP = ["#3a3020", "#55462e", "#76643f", "#9a8760", "#c8b892", "#f6efdc"]
 RAMP_MIN_LSTAR = 20.0
+SPARSE_MIN_DENSITY = 1.0  # people / km²: below it a census-area lens hex is drawn faded (sparse_rule)
 
 
 def lstar(color: str) -> float:
@@ -565,7 +568,7 @@ CENSUS = {
     "degree": ("share", {
         "group": "knowledge", "name": "Degrees", "icon": "l-degrees", "emoji": "🎓",
         "unit": "people 15+ with a bachelor's degree or higher", "format": "pct", "scale": "linear",
-        "higher_is": "good", "ramp": R_BLUE,
+        "higher_is": "good", "ramp": R_DEGREE,
         "recipe": "Share of usual residents aged 15+ who stated a qualification whose highest is a bachelor's "
                   "degree or level 7, honours or postgraduate, master's or doctorate (sum of the four published "
                   "percentages)",
@@ -588,9 +591,9 @@ CENSUS = {
         "household": True,
         "note": "Vehicles available to the household on census day. " + FRR3}),
     "active_travel": ("share", {
-        "group": "life", "name": "Active and public travel", "icon": "l-active-travel", "emoji": "🚲",
+        "group": "life", "name": "Car-free commute", "icon": "l-active-travel", "emoji": "🚲",
         "unit": "workers who walk, cycle or take public transport to work", "format": "pct", "scale": "linear",
-        "higher_is": "neutral", "ramp": R_TEAL,
+        "higher_is": "neutral", "ramp": R_ACTIVE,
         "recipe": "Employed usual residents aged 15+ whose main means of travel to work on census day was walk or "
                   "jog, bicycle, public bus, train or ferry ÷ those who stated a main means (work at home included "
                   "in the denominator); by usual residence (sum of the five published percentages)",
@@ -604,7 +607,7 @@ CENSUS = {
                   "from the published percentages",
         "note": "Residents' self-reported affiliation (people may give several). " + FRR3}),
     "largest_religion": ("category", {
-        "group": "faith", "name": "Largest non-Christian faith", "icon": "l-faith-tradition", "emoji": "🕯️",
+        "group": "faith", "name": "Top non-Christian faith", "icon": "l-faith-tradition", "emoji": "🕯️",
         "unit": "largest religious affiliation other than Christian", "format": "category",
         "scale": "linear", "higher_is": "neutral", "maori_data": True, "maori_caveat": MAORI_DATA,
         "recipe": "The religious affiliation other than Christian with the most usual residents, over Stats NZ's "
@@ -765,11 +768,50 @@ def build() -> None:
             lens["domain"] = percentile_domain(lens["values"], lens["scale"] == "log") or [0, 1]
             lens["description"] += DOMAIN_NOTE
     groups = [g for g in GROUPS if any(l["group"] == g["id"] for l in lenses)]
-    write_web("lenses.json", {"vintage": "2023 Census", "unit": unit, "unit_rule": _unit_rule(unit),
-                              "groups": groups, "lenses": lenses})
     nulls = ", ".join(f"{l['id']} {sum(1 for i in land_cells if l['values'][i] is None) / len(land_cells):.1%}"
                       for l in lenses)
+    for lens in lenses:
+        lens["values"] = land_values(lens["values"], owner)
+    sparse = [l["id"] for l in lenses if l.get("unit_level") == "unit" and l["id"] != "density"]
+    sparse_rule = {
+        "min_density": SPARSE_MIN_DENSITY, "density_lens": "density", "lenses": sparse,
+        "text": f"On the census lenses read per area ({', '.join(sparse)}), a hex with fewer than "
+                f"{SPARSE_MIN_DENSITY:g} usual resident per km² (the Population lens) is drawn faded, mixed toward a "
+                "dull olive-grey: there a few hundred people set the colour of a large, almost empty area (the Southern Alps, "
+                "Fiordland, Te Urewera). Its value is unchanged and still shown on hover.",
+    }
+    write_web("lenses.json", {"vintage": "2023 Census", "unit": unit,
+                              "unit_rule": _unit_rule(unit) + " " + sparse_rule["text"],
+                              "sparse_rule": sparse_rule,
+                              "values_rule": VALUES_RULE, "groups": groups, "lenses": lenses})
     print(f"    null share of land hexes: {nulls}")
+
+
+# lenses.json stores values for land cells only (DATA_CONTRACTS lenses.json, M5): 87% of the grid is water, whose
+# values are always null. The browser expands them once at load (web/js/world.js expandLensValues).
+VALUES_RULE = ("values hold one entry per NZ land cell (world.json owner >= 0), in world.json cell order; every other "
+               "cell has no value (null). Expand: walk the cells in order and give each land cell the next value.")
+
+
+def land_values(values: list, owner: list[int]) -> list:
+    """A per-cell value list → the land-cell list written to lenses.json (values off land are dropped; they are null)."""
+    if len(values) != len(owner):
+        raise ValueError(f"lens values have {len(values)} entries for {len(owner)} cells")
+    off = [i for i, o in enumerate(owner) if o < 0 and values[i] is not None]
+    if off:
+        raise ValueError(f"lens values on {len(off)} cells that are not NZ land (first {off[:5]})")
+    return [v for v, o in zip(values, owner) if o >= 0]
+
+
+def expand_values(values: list, owner: list[int]) -> list:
+    """The inverse of land_values: land-cell values → one entry per cell (None off land)."""
+    land = [i for i, o in enumerate(owner) if o >= 0]
+    if len(values) != len(land):
+        raise ValueError(f"lens values have {len(values)} entries for {len(land)} land cells")
+    out: list = [None] * len(owner)
+    for i, v in zip(land, values):
+        out[i] = v
+    return out
 
 
 def _optional(name: str):

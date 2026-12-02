@@ -23,11 +23,12 @@ export const SIZE = Object.freeze({
   bigUrbanMin: 100000,
 
   // City banners (render/banners.js popFloor): the smallest population that gets a banner, by zoom. At the home
-  // view (Rpx ≈ 2–4 on a laptop or a phone) Auckland, Christchurch, Wellington, Hamilton and Tauranga show (5
-  // banners; render/banners.js slides, lifts or hangs a crowded plate instead of dropping it, so all five fit at
-  // 1440 × 900 and 390 × 844); zooming in adds Dunedin and the large regional centres, then from 14 Rpx towns of
-  // 8 k (most of the 23 small regional centres), then every town. [maxRpx (exclusive), pop].
-  bannerFloor: Object.freeze([[5, 150000], [8, 80000], [14, 40000], [24, 8000], [40, 5000], [Infinity, 0]]),
+  // view (Rpx ≈ 2–4 on a laptop or a phone) the six metropolitan FUAs show: Auckland, Christchurch, Wellington,
+  // Hamilton, Tauranga and Dunedin (129.6 k, so the southern South Island has a label; Palmerston North, 98.0 k, is
+  // the next). render/banners.js slides, lifts or hangs a crowded plate instead of dropping it, so all six fit at
+  // 1440 × 900 and 390 × 844; zooming in adds the large regional centres, then from 14 Rpx towns of 8 k (most of
+  // the 23 small regional centres), then every town. [maxRpx (exclusive), pop].
+  bannerFloor: Object.freeze([[5, 100000], [8, 80000], [14, 40000], [24, 8000], [40, 5000], [Infinity, 0]]),
 
   // Map layers' own banner floor (ext/layers/layers.js; usaciv `Rpx < 40 ? 1e5 : Rpx < 70 ? 4e4 : 0`) and the
   // population above which a city's banner is assumed to cover its sites (ext/layers/model.js BANNER_POP, usaciv

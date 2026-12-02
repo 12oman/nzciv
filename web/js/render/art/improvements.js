@@ -1,4 +1,5 @@
-// Tile improvements: roads, railroads, ports, airports and freight "trade routes", drawn in code as strategy-map art.
+// Tile improvements: roads, railroads, the Cook Strait ferry, state highway shields, ports, airports and freight
+// "trade routes", drawn in code as strategy-map art.
 //
 // Everything here is drawn into the CACHED static map (see ext/layers/, which registers the layers), never per frame:
 //   * Roads and rail come from infrastructure.json as links between neighbouring hex centres. prepareNetwork() turns
@@ -6,14 +7,20 @@
 //     a road with exactly two links of its class is a smooth quadratic curve through the centre, so a run of links
 //     reads as one winding road rather than a zigzag; junctions and dead ends are straight spokes. Rail sharing a link
 //     with a road is shifted to one side so the two read as parallel lines.
+//   * The Cook Strait ferry (road class 2 and rail tier 2, the same chain of water hexes) is a dashed sea lane with a
+//     pale wake, shown from FERRY_MIN_RPX, well before roads, so the two islands read as joined.
+//   * State highway shields (red shields, white numbers, as on NZ road signs) stand on road links, spaced along each
+//     route; which links carry one depends only on the zoom (shieldsAt), so hit tests agree with what was drawn.
 //   * Ports and airports are small painted glyphs (sprites, sized in css px by zoom and by rank / hub class).
 //   * Trade routes are dashed caravan arcs between the two anchor cities (the ends of trade.json `path`), weighted by
-//     value and coloured by the dominant mode, with a cart / boat / barrel marker at the middle. Static: no animation.
+//     tonnes and coloured by the dominant mode, with a cart / train / boat marker along them. Static: no animation.
 //
 // Exports
 //   prepareNetwork(w, infra) → net                     once per data load
 //   drawRoads(ctx, net, vp, o) / drawRail(ctx, net, vp, o)   world transform (km), o = the static-layer options
-//   ROAD_MIN_RPX, MAJOR_MIN_RPX, RAIL2_MIN_RPX           zoom thresholds (hex radius in css px)
+//   drawFerry(ctx, net, vp, o)                          the dashed ferry lane (drawn by the roads and rail layers)
+//   shieldsAt(net, grid, Rpx) / drawShields(ctx, list, vp, o) / hitShield(list, x, y, Rpx, grid) / hitFerry(net, cell)
+//   ROAD_MIN_RPX, MAJOR_MIN_RPX, RAIL2_MIN_RPX, FERRY_MIN_RPX, SHIELD_MIN_RPX   zoom thresholds (hex radius in css px)
 //   portTier(port), drawPort(ctx, x, y, sizeKm, opts), drawAirport(ctx, x, y, sizeKm, opts)   (any transform)
 //   prepareRoutes(w, trade) → routes; drawTradeRoutes(ctx, routes, vp, o); hitRoute(routes, x, y, Rpx, s)
 //   MODE_STYLE                                          per trade.json top_mode: colour, dash, marker kind, label
@@ -27,8 +34,12 @@ const DIR_COS = [0, 1, 2, 3, 4, 5].map((d) => Math.cos((d * Math.PI) / 3));
 const DIR_SIN = [0, 1, 2, 3, 4, 5].map((d) => Math.sin((d * Math.PI) / 3));
 
 export const ROAD_MIN_RPX = 10; // motorways and main-line rail from the region view ("mid") in
-export const MAJOR_MIN_RPX = 18; // major highways and secondary rail once hexes are big enough to read them
-export const RAIL2_MIN_RPX = 18;
+// State highways and secondary rail a step later (usaciv: 18). NZ has only 17 motorway links, so at 18 the Roads switch
+// showed almost nothing between the region view and the close-up; at 12 a hex is ~24 css px wide, enough to read them.
+export const MAJOR_MIN_RPX = 12;
+export const RAIL2_MIN_RPX = 12;
+export const FERRY_MIN_RPX = 3; // the Cook Strait crossing shows from just above the home view (NZ home ≈ Rpx 2–3)
+export const SHIELD_MIN_RPX = 18; // state highway numbers once state highways themselves are drawn
 const DETAIL_RPX = 30; // cobbles, centre dashes, sleepers
 
 // --- network geometry ----------------------------------------------------------------------------------------------
@@ -55,9 +66,10 @@ function buildPieces(w, links, classes, offsetOf = null) {
     l.push({ d, cls, vx, vy });
   };
   for (const [a, b, cls] of links) {
+    if (!classes.includes(cls)) continue;
     const d = dirTo(grid, a, b);
     if (d < 0) continue;
-    const off = offsetOf ? offsetOf(a, b) : 0;
+    const off = offsetOf ? offsetOf(a, b, cls) : 0;
     let px = -DIR_SIN[d], py = DIR_COS[d];
     if (py + 0.3 * px < 0) { px = -px; py = -py; }
     add(a, d, cls, off * px, off * py);
@@ -93,24 +105,167 @@ function buildPieces(w, links, classes, offsetOf = null) {
 }
 
 /**
- * infrastructure.json → {roads: tiles, rail: tiles, roadLinks: Set, ports, airports, counts}.
+ * infrastructure.json → {roads, rail, ferry: tiles; roadLinks: Map; ferryCells: Set; shields: candidates; counts}.
  * Road classes (infrastructure.json v3): 0 motorway, 1 state highway, 2 ferry. Rail tiers: 0 main, 1 secondary, 2 rail
- * ferry. Ferry links (2) are not drawn yet (dashed sea crossing: PORT_PLAN M5/M6).
+ * ferry. The road and rail ferry chains are one crossing, so their links are merged into one dashed lane.
  */
 export function prepareNetwork(w, infra) {
+  const { grid } = w;
   const roads = Array.isArray(infra?.roads) ? infra.roads : [];
   const rail = Array.isArray(infra?.rail) ? infra.rail : [];
+  const key = (a, b) => (a < b ? `${a},${b}` : `${b},${a}`);
   const roadLinks = new Map(); // "a,b" → class
-  for (const [a, b, cls] of roads) roadLinks.set(a < b ? `${a},${b}` : `${b},${a}`, cls);
-  const R = w.grid.R;
-  // Rail on a road link runs alongside it (a fifth of a hex to the side); elsewhere on the centre line.
-  const railOff = (a, b) => (roadLinks.has(a < b ? `${a},${b}` : `${b},${a}`) ? 0.2 * R : 0);
+  for (const [a, b, cls] of roads) roadLinks.set(key(a, b), cls);
+  const R = grid.R;
+  // Rail on a road link runs alongside it (a fifth of a hex to the side); elsewhere on the centre line. The ferry lane
+  // is shared, so it is never shifted.
+  const railOff = (a, b, cls) => (cls !== 2 && roadLinks.has(key(a, b)) ? 0.2 * R : 0);
+  // ferry: the union of both chains, each link once
+  const ferryMap = new Map();
+  for (const l of [...roads, ...rail]) if (l[2] === 2) ferryMap.set(key(l[0], l[1]), [Math.min(l[0], l[1]), Math.max(l[0], l[1]), 2]);
+  const ferryLinks = [...ferryMap.values()];
+  const ferryCells = new Set(ferryLinks.flatMap(([a, b]) => [a, b]));
+  // State highway shield candidates: the midpoint of every named motorway / state highway link, away from city tiles
+  // (banners stand there). Ordered by route number, then along the grid, so the greedy spacing in shieldsAt is stable.
+  const shields = [];
+  for (const [a, b, cls, name] of roads) {
+    if (cls === 2 || !name || !/^SH\d+[A-Z]?$/.test(name)) continue;
+    if (w.cityByCell?.has(a) || w.cityByCell?.has(b)) continue;
+    shields.push({ name, cls, a, b, x: (grid.cx(a) + grid.cx(b)) / 2, y: (grid.cy(a) + grid.cy(b)) / 2, num: parseInt(name.slice(2), 10) });
+  }
+  shields.sort((p, q) => p.num - q.num || p.name.localeCompare(q.name) || p.a - q.a);
   return {
     roads: buildPieces(w, roads, [1, 0]),
     rail: buildPieces(w, rail, [1, 0], railOff),
-    roadLinks,
-    counts: { roads: roads.length, rail: rail.length },
+    ferry: buildPieces(w, ferryLinks, [2]),
+    ferryLinks, ferryCells, roadLinks, shields, _shieldCache: new Map(),
+    counts: { roads: roads.length, rail: rail.length, ferry: ferryLinks.length },
   };
+}
+
+/**
+ * The ferry lane (world transform): a soft pale wake under navy dashes, so it reads on the dark sea at any zoom.
+ * Drawn by both the roads and the rail layer (identical strokes, so one lane shows when both are on).
+ */
+export function drawFerry(ctx, net, vp, o) {
+  if (!net?.ferry?.length || o.Rpx < FERRY_MIN_RPX) return;
+  const s = vp.s, Rpx = o.Rpx;
+  const tiles = visibleTiles(net.ferry, vp, 2 * (Rpx / s));
+  if (!tiles.length) return;
+  const wpx = clamp(1 + Rpx * 0.05, 1.3, 3.4);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "rgba(226,238,246,.55)";
+  ctx.lineWidth = (wpx + 2.6) / s;
+  strokeAll(ctx, tiles, 2);
+  ctx.lineCap = "butt";
+  ctx.strokeStyle = "#163a5c";
+  ctx.lineWidth = wpx / s;
+  ctx.setLineDash([(wpx * 3.2) / s, (wpx * 2.2) / s]);
+  strokeAll(ctx, tiles, 2);
+  ctx.setLineDash([]);
+  ctx.lineCap = "round";
+}
+
+/** The ferry hex under the pointer's cell, or false (for the tooltip). */
+export const hitFerry = (net, cell) => !!net?.ferryCells?.has(cell);
+
+// --- state highway shields -------------------------------------------------------------------------------------------
+
+const SHIELD_FONT = "700 {px}px -apple-system, system-ui, 'Segoe UI', sans-serif";
+const SAME_ROUTE_PX = 260; // one shield per route per this much screen distance
+const ANY_PX = 44; // no two shields closer than this
+
+/** Shield height in css px at a zoom. */
+export const shieldSize = (Rpx) => clamp(10 + Rpx * 0.12, 13, 19);
+
+/**
+ * The shields drawn at this zoom: greedy over the candidates (route number order), keeping one only when it is at least
+ * SAME_ROUTE_PX from a kept shield of its route and ANY_PX from any kept shield. Viewport-independent (cached per 1 px
+ * bucket), so a pan never moves a shield and hit tests agree with the drawing.
+ */
+export function shieldsAt(net, grid, Rpx) {
+  if (!net?.shields?.length || Rpx < SHIELD_MIN_RPX) return [];
+  const b = Math.round(Rpx);
+  let out = net._shieldCache.get(b);
+  if (out) return out;
+  const s = b / grid.R; // css px per km
+  const same = (SAME_ROUTE_PX / s) ** 2, any = (ANY_PX / s) ** 2;
+  out = [];
+  const byName = new Map();
+  for (const c of net.shields) {
+    let ok = true;
+    for (const k of out) if ((k.x - c.x) ** 2 + (k.y - c.y) ** 2 < any) { ok = false; break; }
+    if (!ok) continue;
+    const mine = byName.get(c.name) || [];
+    if (mine.some((k) => (k.x - c.x) ** 2 + (k.y - c.y) ** 2 < same)) continue;
+    mine.push(c);
+    byName.set(c.name, mine);
+    out.push(c);
+  }
+  if (net._shieldCache.size > 60) net._shieldCache.clear();
+  net._shieldCache.set(b, out);
+  return out;
+}
+
+function shieldPath(ctx, x, y, w, h) {
+  // a road-sign shield: flat top with rounded shoulders, sides tapering to a point
+  const l = x - w / 2, r = x + w / 2, t = y - h / 2, bt = y + h / 2;
+  ctx.beginPath();
+  ctx.moveTo(l + h * 0.12, t);
+  ctx.lineTo(r - h * 0.12, t);
+  ctx.quadraticCurveTo(r, t, r, t + h * 0.14);
+  ctx.lineTo(r, y + h * 0.08);
+  ctx.quadraticCurveTo(r, y + h * 0.36, x, bt);
+  ctx.quadraticCurveTo(l, y + h * 0.36, l, y + h * 0.08);
+  ctx.lineTo(l, t + h * 0.14);
+  ctx.quadraticCurveTo(l, t, l + h * 0.12, t);
+  ctx.closePath();
+}
+
+/** Width (css px) of a shield of height h for a route name ("SH1" → "1"). */
+function shieldWidth(ctx, label, h) {
+  ctx.font = SHIELD_FONT.replace("{px}", (h * 0.6).toFixed(1));
+  return Math.max(h * 0.95, ctx.measureText(label).width + h * 0.5);
+}
+
+/** Draw the shields of a list (from shieldsAt) in the viewport, in screen space (switches the transform and back). */
+export function drawShields(ctx, list, vp, o) {
+  if (!list?.length) return;
+  const h = shieldSize(o.Rpx);
+  const pad = 30 / vp.s;
+  o.screen();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const c of list) {
+    if (c.x < vp.x0 - pad || c.x > vp.x1 + pad || c.y < vp.y0 - pad || c.y > vp.y1 + pad) continue;
+    const [sx, sy] = o.toScreen(c.x, c.y);
+    const label = c.name.slice(2);
+    const w = shieldWidth(ctx, label, h);
+    shieldPath(ctx, sx, sy + 0.8, w + 2, h + 2);
+    ctx.fillStyle = "rgba(20,12,6,.45)";
+    ctx.fill();
+    shieldPath(ctx, sx, sy, w, h);
+    ctx.fillStyle = c.cls === 0 ? "#1f6a3a" : "#c3242c"; // motorway sections green, as on NZ motorway signs
+    ctx.fill();
+    ctx.lineWidth = Math.max(1, h * 0.09);
+    ctx.strokeStyle = "#f8f4ea";
+    ctx.stroke();
+    ctx.fillStyle = "#fffdf6";
+    ctx.fillText(label, sx, sy - h * 0.04);
+  }
+  o.world();
+}
+
+/** The shield under (x, y) km at this zoom, or null. */
+export function hitShield(list, x, y, Rpx, grid) {
+  const s = Rpx / grid.R;
+  const r = (shieldSize(Rpx) * 0.7) / s;
+  for (let k = list.length - 1; k >= 0; k--) {
+    const c = list[k];
+    if ((c.x - x) ** 2 + (c.y - y) ** 2 <= r * r) return c;
+  }
+  return null;
 }
 
 function visibleTiles(tiles, vp, pad) {
@@ -133,9 +288,11 @@ export function roadWidths(Rpx) {
   return { inter: clamp(Rpx * 0.095, 1.7, 9), major: clamp(Rpx * 0.06, 1.1, 5.5) };
 }
 
-/** Paved Interstates (stone kerbs, pale paving, cobble joints when close) and dirt-track major highways. */
+/** Paved motorways (stone kerbs, pale paving, cobble joints when close) and packed-earth state highways, plus the ferry. */
 export function drawRoads(ctx, net, vp, o) {
-  if (!net || o.Rpx < ROAD_MIN_RPX) return;
+  if (!net) return;
+  drawFerry(ctx, net, vp, o);
+  if (o.Rpx < ROAD_MIN_RPX) return;
   const s = vp.s, Rpx = o.Rpx;
   const tiles = visibleTiles(net.roads, vp, 2 * (o.Rpx / s));
   if (!tiles.length) return;
@@ -145,7 +302,7 @@ export function drawRoads(ctx, net, vp, o) {
   ctx.lineJoin = "round";
   const a0 = ctx.globalAlpha;
   ctx.globalAlpha = a0 * fade;
-  // Major highways: a packed-earth track with a darker rut edge.
+  // State highways: a packed-earth track with a darker rut edge.
   if (Rpx >= MAJOR_MIN_RPX) {
     ctx.strokeStyle = "rgba(74,56,34,.55)";
     ctx.lineWidth = (major + 1.4) / s;
@@ -161,7 +318,7 @@ export function drawRoads(ctx, net, vp, o) {
       ctx.setLineDash([]);
     }
   }
-  // Interstates: dark stone kerb, pale paving, then (close) a cobble rhythm and a faint crown line.
+  // Motorways: dark stone kerb, pale paving, then (close) a cobble rhythm and a faint crown line.
   ctx.strokeStyle = "rgba(52,40,26,.8)";
   ctx.lineWidth = (inter + 2.2) / s;
   strokeAll(ctx, tiles, 0);
@@ -186,9 +343,12 @@ export function drawRoads(ctx, net, vp, o) {
   ctx.globalAlpha = a0;
 }
 
-/** Railroads: a ballast bed, sleepers (near), a steel line with a bright edge. Secondary lines thinner, nearer. */
+/** Railways: a ballast bed, sleepers (near), a steel line with a bright edge. Secondary lines thinner, nearer. Plus
+ * the rail ferry (the same lane as the road ferry). */
 export function drawRail(ctx, net, vp, o) {
-  if (!net || o.Rpx < ROAD_MIN_RPX) return;
+  if (!net) return;
+  drawFerry(ctx, net, vp, o);
+  if (o.Rpx < ROAD_MIN_RPX) return;
   const s = vp.s, Rpx = o.Rpx;
   const tiles = visibleTiles(net.rail, vp, 2 * (Rpx / s));
   if (!tiles.length) return;
@@ -256,7 +416,8 @@ function inkStroke(g, upx, wPx = 1.1, col = "rgba(28,20,10,.9)") {
 
 // --- ports ----------------------------------------------------------------------------------------------------------
 
-/** 0: 15M+ tonnes of total cargo, 1: 5–15M, 2: under 5M or unknown (infrastructure.json ports `tonnes`; PORT_PLAN §8.2). */
+/** 0: 15M+ tonnes of total cargo, 1: 5–15M, 2: under 5M or unknown (infrastructure.json ports `tonnes`, null without the
+ * optional port_tonnage seed, so every port is tier 2 until it exists; PORT_PLAN §8.2). */
 export function portTier(p) {
   const t = p?.tonnes;
   return t == null ? 2 : t >= 1.5e7 ? 0 : t >= 5e6 ? 1 : 2;
@@ -264,10 +425,10 @@ export function portTier(p) {
 
 /**
  * A harbour: timber quay on the water line, a gantry crane (big ports) or a derrick (small ones), and containers
- * for coastal ports or a coal barge for Great Lakes / river ports. Painted upright; size = glyph width (user units).
+ * (every NZ port is `coastal`; a non-coastal type would get a barge). Painted upright; size = glyph width (user units).
  */
 export function drawPort(ctx, x, y, size, { tier = 1, type = "coastal" } = {}) {
-  const river = type === "inland" || type === "great_lakes";
+  const river = type !== "coastal" && type != null;
   stamp(ctx, `imp:port:${tier}:${river ? "r" : "c"}`, x, y, size, BOX, (g, upx) => paintPort(g, upx, tier, river));
 }
 
@@ -366,13 +527,21 @@ function paintPort(g, upx, tier, river) {
 
 // --- airports -------------------------------------------------------------------------------------------------------
 
-const HUB_ORDER = { L: 0, M: 1, S: 2, N: 3 };
-/** 0 large hub … 3 nonhub, 4 cargo-only (no FAA hub class). */
-export const airportTier = (a) => (a?.hub && HUB_ORDER[a.hub] != null ? HUB_ORDER[a.hub] : 4);
+/** Passengers a year from which an international airport is drawn as the big gateway (only Auckland, ≈ 4.8 m). */
+export const GATEWAY_PAX = 2e6;
+/**
+ * infrastructure.json `hub` → glyph tier: 0 the main international gateway (passengers ≥ GATEWAY_PAX), 1 the other
+ * international airports, 2 regional airports with scheduled flights, 4 anything else (no hub class).
+ */
+export function airportTier(a) {
+  if (a?.hub === "international") return a.passengers >= GATEWAY_PAX ? 0 : 1;
+  if (a?.hub === "regional") return 2;
+  return 4;
+}
 
 /**
- * An airfield: a diagonal runway with threshold bars and centre dashes, a terminal and tower for hubs, a hangar for
- * small and cargo fields, a parked plane for large and medium hubs.
+ * An airfield: a diagonal runway with threshold bars and centre dashes, a terminal and tower for international and
+ * regional airports, a hangar for other fields, a parked plane for the international airports.
  */
 export function drawAirport(ctx, x, y, size, { tier = 2 } = {}) {
   stamp(ctx, `imp:air:${tier}`, x, y, size, BOX, (g, upx) => paintAirport(g, upx, tier));
@@ -523,11 +692,40 @@ export function routeArc(grid, ca, cb, bow = 0.16) {
 }
 
 /**
- * trade.json → [{route, a, b, pts: Float64Array [x,y,…] (a sampled arc), path, ends, len, bbox, weight, top, bow, style}],
- * biggest first. Each route is drawn as a gentle arc between its two anchor cities (the ends of trade.json `path`),
- * like a caravan route on a strategy map: arcs keep the 40 routes legible where a road-following drawing would bundle
- * them along the same state highways. Routes that share an anchor fan out (alternating sides, growing bow by rank) so
- * they leave it as a spray rather than a single wedge. Neither form is data: the freight study assigns no route.
+ * A route along trade.json `path` (neighbouring cells along roads, rail and the Cook Strait ferry): the cell centres,
+ * smoothed (Chaikin, 2 passes, ends kept), so it keeps to land and the ferry link and reads as a corridor. Routes
+ * that share a corridor overlap and read as one bundle (the bigger flow is drawn on top and wider).
+ */
+export function routeAlongPath(grid, cells) {
+  let p = [];
+  for (const c of cells) p.push(grid.cx(c), grid.cy(c));
+  for (let pass = 0; pass < 2 && p.length >= 6; pass++) {
+    const q = [p[0], p[1]];
+    for (let k = 0; k + 3 < p.length; k += 2) {
+      const ax = p[k], ay = p[k + 1], bx = p[k + 2], by = p[k + 3];
+      q.push(0.75 * ax + 0.25 * bx, 0.75 * ay + 0.25 * by, 0.25 * ax + 0.75 * bx, 0.25 * ay + 0.75 * by);
+    }
+    q.push(p[p.length - 2], p[p.length - 1]);
+    p = q;
+  }
+  const pts = Float64Array.from(p);
+  let len = 0;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const path = new Path2D();
+  for (let k = 0; k < pts.length; k += 2) {
+    if (k) len += Math.hypot(pts[k] - pts[k - 2], pts[k + 1] - pts[k - 1]);
+    x0 = Math.min(x0, pts[k]); x1 = Math.max(x1, pts[k]); y0 = Math.min(y0, pts[k + 1]); y1 = Math.max(y1, pts[k + 1]);
+    if (k) path.lineTo(pts[k], pts[k + 1]); else path.moveTo(pts[k], pts[k + 1]);
+  }
+  const n = pts.length;
+  return { pts, path, ends: [pts[0], pts[1], pts[n - 2], pts[n - 1]], len, bbox: [x0, y0, x1, y1] };
+}
+
+/**
+ * trade.json → [{route, a, b, pts: Float64Array [x,y,…], path, ends, len, bbox, weight, top, bow, style}], biggest
+ * first. Each route follows trade.json `path` (routeAlongPath: along mapped roads, rail and the Cook Strait ferry,
+ * so no line crosses open sea), and routes on a shared corridor bundle into one line; a route without a path falls
+ * back to a gentle arc between its anchors. Neither form is data: the freight study assigns no route.
  */
 export function prepareRoutes(w, trade) {
   const { grid } = w;
@@ -547,7 +745,7 @@ export function prepareRoutes(w, trade) {
     seen.set(cb, ib + 1);
     const idx = Math.max(ia, ib);
     const bow = (idx % 2 ? -1 : 1) * Math.min(0.42, 0.12 + 0.08 * Math.ceil(idx / 2));
-    const arc = routeArc(grid, ca, cb, bow);
+    const arc = Array.isArray(r.path) && r.path.length >= 2 ? routeAlongPath(grid, r.path) : routeArc(grid, ca, cb, bow);
     routes.push({
       route: r, a: za || null, b: zb || null, ...arc, bow,
       weight: Math.sqrt((r.tonnes_k || 0) / vmax), top: routes.length < TOP_ROUTES,

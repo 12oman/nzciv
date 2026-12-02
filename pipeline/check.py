@@ -845,19 +845,17 @@ def check_lenses(r: Report, doc, ctx: dict | None, source_ids: set | None) -> No
             _check_categories(r, what, lens)
         elif "categories" in lens:
             r.fail(f"{what}: categories is only for format 'category'")
-        vals = lens["values"]
-        if ctx is None:
+        if ctx is None or not ctx["owner"]:
             continue
-        if not isinstance(vals, list) or len(vals) != ctx["n"]:
-            r.fail(f"{what}: values must have {ctx['n']} entries, got {len(vals) if isinstance(vals, list) else type(vals).__name__}")
+        vals = lens_cell_values(lens["values"], ctx)
+        if vals is None:
+            v = lens["values"]
+            r.fail(f"{what}: values must have one entry per NZ land cell ({ctx['n_land']}, world.json owner >= 0), "
+                   f"got {len(v) if isinstance(v, list) else type(v).__name__}")
             continue
         bad = [i for i, v in enumerate(vals) if v is not None and not is_num(v)]
         if bad:
             r.fail(f"{what}: {len(bad)} values are neither number nor null (cells {_sample(bad)})")
-        if ctx["owner"]:
-            off = [i for i, v in enumerate(vals) if v is not None and ctx["owner"][i] < 0]
-            if off:
-                r.fail(f"{what}: {len(off)} values on cells that are not NZ land (must be null)")
         water = ctx.get("water")
         if isinstance(water, list) and len(water) == len(vals):
             wet = [i for i, v in enumerate(vals) if v is not None and water[i] != 0]
@@ -878,9 +876,25 @@ def check_lenses(r: Report, doc, ctx: dict | None, source_ids: set | None) -> No
             r.fail(f"lenses.json: unit must be one of {sorted(LENS_UNITS)} (gate D6), got {doc.get('unit')!r}")
         if not isinstance(doc.get("unit_rule"), str) or not doc["unit_rule"].strip():
             r.fail("lenses.json: unit_rule (the spreading rule, in words) is required")
+        if not isinstance(doc.get("values_rule"), str) or "land" not in doc["values_rule"]:
+            r.fail("lenses.json: values_rule (values are stored for land cells only, in words) is required")
     if r.count("FAIL") == fails_before:
         r.ok(f"lenses.json: {len(doc['lenses'])} lenses in {len(groups)} groups ({doc['vintage']}"
              + (f", unit {doc.get('unit')}" if doc["lenses"] else "") + ")")
+
+
+def lens_cell_values(values, ctx: dict) -> list | None:
+    """lenses.json stores a lens's values for NZ land cells only (owner >= 0, world.json cell order; DATA_CONTRACTS
+    lenses.json). Expand them to one entry per cell (None off land), or None if the length is not the land-cell count."""
+    owner = ctx.get("owner") if ctx else None
+    if not owner or not isinstance(values, list):
+        return None
+    if "n_land" not in ctx:
+        ctx["n_land"] = sum(1 for o in owner if o >= 0)
+    if len(values) != ctx["n_land"]:
+        return None
+    it = iter(values)
+    return [next(it) if o >= 0 else None for o in owner]
 
 
 def _check_categories(r: Report, what: str, lens: dict) -> None:
@@ -947,13 +961,14 @@ def _check_resource_summary(r: Report, summary, types: dict, items: list) -> Non
     """summary.national/regions recomputed from the items: counts and value sums must match."""
     if not need_keys(r, "resources.json summary", summary, ["note", "national", "regions"]):
         return
-    expect_n: dict = defaultdict(lambda: [0, 0])
-    expect_s: dict = defaultdict(lambda: defaultdict(lambda: [0, 0]))
+    expect_n: dict = defaultdict(lambda: [0, 0, 0])  # count, value sum, items with a numeric value
+    expect_s: dict = defaultdict(lambda: defaultdict(lambda: [0, 0, 0]))
     for it in items:
         v = it.get("value") if is_num(it.get("value")) else 0
         for row in [expect_n[it.get("type")]] + ([expect_s[it["region"]][it.get("type")]] if it.get("region") else []):
             row[0] += 1
             row[1] += v
+            row[2] += is_num(it.get("value"))
 
     def same(what, got, want, t):
         if not (isinstance(got, dict) and {"count", "value", "unit"} <= got.keys()):
@@ -962,6 +977,8 @@ def _check_resource_summary(r: Report, summary, types: dict, items: list) -> Non
             return f"{what}: count/unit {got['count']}/{got['unit']!r} do not match the items ({want[0]})"
         if t in NOT_ADDITIVE:
             return None if got["value"] is None else f"{what}: value must be null (field areas are not additive)"
+        if want[2] == 0:  # every item's value is null (e.g. ironsand, withheld): the sum is unknown, not 0
+            return None if got["value"] is None else f"{what}: value must be null (no item has a value)"
         if not is_num(got["value"]) or abs(got["value"] - want[1]) > 1:
             return f"{what}: value {got['value']!r} != sum of item values {round(want[1])}"
         return None
@@ -1087,16 +1104,17 @@ def census_total(census: dict | None) -> float | None:
 def quality_density(r: Report, ctx: dict, lenses: dict, samples, total_pop: float | None) -> float | None:
     """Σ density × land area over NZ land cells vs the census usually resident total. Returns the ratio."""
     dens = next((l for l in lenses.get("lenses", []) if isinstance(l, dict) and l.get("id") == "density"), None)
-    if not dens or not isinstance(dens.get("values"), list) or len(dens["values"]) != ctx["n"] or not ctx["owner"]:
-        r.note("density conservation: no density lens yet (lenses land in M4)")
+    values = lens_cell_values(dens.get("values"), ctx) if dens else None
+    if values is None:
+        r.note("density conservation: no usable density lens (none, or values not one per land cell)")
         return None
     if not total_pop:
         r.note("density conservation: no census total (census23 interim missing)")
         return None
     hex_area = 1.5 * math.sqrt(3) * ctx["grid"]["radius"] ** 2
     total = 0.0
-    for i, v in enumerate(dens["values"]):
-        if v is None or ctx["owner"][i] < 0:
+    for i, v in enumerate(values):
+        if v is None:
             continue
         s = samples[i] if samples and i < len(samples) else None
         land = sum(1 for k in s if k >= 0) / len(s) if s else 1.0
@@ -1213,8 +1231,8 @@ def quality_lens_nulls(r: Report, ctx: dict, lenses: dict) -> None:
         return
     us = [i for i, o in enumerate(ctx["owner"]) if o >= 0]
     for lens in lenses.get("lenses", []):
-        vals = lens.get("values") if isinstance(lens, dict) else None
-        if not isinstance(vals, list) or len(vals) != ctx["n"] or not us:
+        vals = lens_cell_values(lens.get("values"), ctx) if isinstance(lens, dict) else None
+        if vals is None or not us:
             continue
         share = sum(1 for i in us if vals[i] is None) / len(us)
         (r.warn if share > LENS_NULL_WARN else r.ok)(f"lens {lens.get('id')}: {share:.1%} of {len(us)} NZ land cells are null (warn above {LENS_NULL_WARN:.0%})")

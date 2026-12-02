@@ -375,3 +375,164 @@ Supersedes the D6a bullets on quakes and largest religion. DATA_CONTRACTS was ed
   shares) are approximate; the Prosperity advisor shows whole deciles and lists TAs alphabetically, without ranks.
 - **unit_rule** now says SA3 2023 values are drawn on SA3 2026 polygons (Inlets Southland 62500 → 62501), and the
   median note says a city hex shows the median of the area with the most people in it.
+
+## D9 — M5 layers (resources, infrastructure, trade, wonders, defence, citizens, districts, disasters, lens compaction; 2026-12-02)
+
+Every builder below publishes its selection rules inside its file; the contract sections in `docs/DATA_CONTRACTS.md`
+hold the detail. Integration build: `build --force` then `check` = 64 pass, 0 warn, 0 fail; 430 tests OK; web/data
+2.6 MB on disk (≈ 393 kB gzip).
+
+**Resources** (`resources.json`, 100 kB)
+- Power sites: a site is the plant name without its unit/stage suffix, per type; letters stay separate (Ōhau A, B, C).
+  Whareroa's cogeneration rows repeat one 68 MW figure per unit, so it is counted once. MW floors per site: hydro 30;
+  geothermal, wind, solar, battery 20; gas 100; diesel 50; Huntly's coal/gas units always. 80 sites, 10,976 MW.
+- Power positions are EA grid connection points (Network Supply Points), which can be km from the station (Cobb in
+  Nelson City, Mahinerangi in Dunedin City, Ngāwhā at Kaikohe); 5 pinned from Wikidata (`seeds/ea_poc_pins.csv`);
+  Junction Road (130 MW) has none and is left out (listed in `notes`).
+- Minerals: coal mines ≥ 100,000 t/yr; gold = the mines NZP&M reports by mine (placer ≈ 1.1 t not mapped); ironsand
+  value null (withheld); oil/gas value = permit area km², not production, never summed; Tui (ceased 2019) off the map.
+  A summary value is null when the type is not additive **or every item's value is null** (`check.py` now counts
+  numeric item values; an all-null type no longer compares null with a sum of 0).
+- Offshore fields keep their true position and tie to the nearest Taranaki land hex within 120 km (the contract's
+  15 km would have dropped Māui and Maari).
+- Farm placement: the top N TAs per type each get icons on their K highest hexes (dairy, sheep, beef, plantation
+  10×3; deer 8×3; kiwifruit 5×4; vineyard 6×4); kiwifruit/vineyard spread on LCDB class 33, plantation on class 71.
+  The planned share-of-TA rule put 18 of 19 sheep icons in Dunedin City.
+- New keys `notes` and `agri_rule`; units "MW", "tonnes/yr", "kg/yr", "km² permit area", "head", "ha". No fisheries
+  type (no open landings-by-port source). regions.json `ENERGY_NOTE` takes its wording from
+  `resources.energy_threshold_text()`.
+
+**Infrastructure and trade** (`infrastructure.json` 56 kB, `trade.json` 13 kB)
+- Roads: motorway = Natural Earth `type == "Major Highway"` (11 features, Auckland and Wellington); every other NE road
+  is a state highway; the 25 unnumbered "Road" features are drawn as unnamed state highway; lowest SH number wins on a
+  shared link.
+- Ferry: Wellington–Picton only (the NE ferry route with an end within 15 km of each terminal), joined to the road and
+  rail networks by a ≤ 2-ring walk; Foveaux Strait and Hauraki Gulf not drawn.
+- Rail: KiwiRail `open`, `metro` and `unknown` sections drawn; `mothballed` and `heritage` excluded.
+- Ports: the 22 NGA World Port Index NZ ports, NZ names with macrons (`wpi_name` keeps WPI's); tonnes/rank null without
+  the optional seed. Airports: OurAirports scheduled-service airports (30); passengers only for AKL, CHC, ZQN, WLG
+  (Stats NZ international travel Table 8, year ended September 2026; visitors + returning residents by Customs port).
+- Trade: source `mot_freight` = National Freight Demand Study 2017/18 (Internet Archive snapshot 20210224185745; the
+  publisher bot-walls). Its four 14×14 OD tables are checked against printed row/column totals and the 278.7 m t grand
+  total. 14 zones, pairs ≥ 80 km apart, top 15 routes (40.6 m t; #1 Auckland–Waikato 7.8 m t). Commodity, tonne-km and
+  value are null.
+
+**Wonders** (`wonders.json`, 19 kB; 38 wonders)
+- National parks: rows with `Section = S4_NATIONAL_PARK` (DOC NaPALIS), ranked by DOC's recorded area, placed at the
+  pole of inaccessibility (snapped to land ≤ 2 rings); Fiordland's area is measured (≈). UNESCO flags keyed on NaPALIS
+  id (Tongariro; Te Wāhipounamu for Fiordland, Mount Aspiring, Aoraki/Mount Cook, Westland Tai Poutini).
+  Te Papa-Kura-o-Taranaki carries `formerly: "Egmont National Park"`. DOC's `Start_Date` is a record date and is not
+  published.
+- Great Walks: top 5 by total bednights 2023/24 (Abel Tasman, Kepler, Routeburn, Whanganui Journey, Milford; the last
+  two differ by 80). Heaphy and Milford fall back to hut positions. DOC's own walk names are used.
+- Universities: scripted source (Wikidata item JSON + Education Counts via the Internet Archive) instead of the planned
+  seed; ranked by 2025 enrolment rounded to 5; enrolment null and listed by name if the file cannot be fetched.
+- Heritage: 12 curated HNZPT Category 1 places, alphabetical, at most two per TA, each confirmed on its List page.
+  Exclusions (in the SPARQL query and again in `process()`): wāhi tapu/wāhi tūpuna designations and any class or name
+  that is a marae, meeting house, pā, kāinga, urupā, burial ground, cemetery, archaeological site, maunga or volcano;
+  deliberately broad (it drops some harmless names too). Waitangi Treaty Grounds is List 6 (List 10001 is not
+  Category 1); its extent includes Te Whare Rūnanga — open for owner review (NEEDS).
+
+**Defence** (`defence.json`, 11 kB; small by design, D5.5)
+- Tier comes from Business Demography O760 (Defence) employees, February 2026, in the site's SA2: major ≥ 1,000, base
+  ≥ 250, else site (the plan's area thresholds need boundaries that are not open). The rule says it is the SA2 count,
+  not the site's headcount.
+- Encampment: an FUA holding a major or base site's SA2; fortress when O760 ≥ 3% of the FUA's employees, else garrison;
+  naval when its Navy sites' SA2 counts outweigh the rest. The plan's 1% floor was dropped (Auckland, the Navy's only
+  base, is 0.47%).
+- 10 sites, including HQ NZDF (joint, Wikidata Q117120423). Waiouru from the Gazetteer (name_id 46476); Trentham from
+  Wikidata Q7838503. Every site cites an AR2025/AR2026 page as evidence of use; Tekapo Military Camp is left out to
+  keep the layer unpadded. No Waiouru training-area polygon (no open source).
+- Personnel from the NZDF Annual Report 2026 (archive snapshot 20261023075959): 15,252 = 9,182 Regular + 3,184 Reserve
+  + 2,886 civilian, with a `by_service` breakdown (`other` = 2,150 civilians outside the Services); `check` asserts the
+  sum. Source ids are `nzdf_sites` (OurAirports and Wikidata are verification files inside it) and `nzdf_personnel`.
+- Defence and wonders each carry a small local `Locator`; a shared `core/locate.py` is left for later.
+
+**Citizens and districts** (`citizens.json` 102 kB, `districts.json` 69 kB, lazy)
+- An SA2 split between FUAs is shared by SA1 census population (≈), as cities.json does for GDP. Row totals exclude
+  "not elsewhere included"/residual answers; a row is null only when no cell is published; suppressed SA2s are left out
+  of sums, never 0.
+- Age bands 0–14, 15–34, 35–64, 65+; median age = Stats NZ's published median of the main urban area when it holds
+  ≥ 60% of the FUA (D5.9), else null (5 cities, incl. Wellington). Commute excludes "did not go to work". Education:
+  `school` = level 1–3 certificates + overseas secondary; `post_school` = level 4 certificate + level 5–6 diplomas.
+  Birthplace: Australia is in `other_overseas`. `reliable` is false for the `small_regional` FUA class.
+- Districts: `MIN_JOBS` 150, `SPECIALTY_JOBS` 600, plus an NZ `JOB_FLOOR` of 100 jobs under the 1% share test. All
+  ANZSIC06 codes are checked against the interim (build fails if one is missing); O755 does not exist and is dropped;
+  O753 local government is out of Government plaza; "Wine country" reads C121 (C1214 unpublished; caveat says so).
+  The college-town fallback is dropped (Business Demography withholds nothing). Badge vocabulary as in the contract.
+
+**Disasters** (`disasters.json`, 123 kB, lazy)
+- NEMA declarations come from the live page (urllib is served; curl gets 403); archive fallback pinned to
+  20260930100232. Emergencies stay a newest-first array with added `end`, `days`, `type`, `hazard`, `region_text`,
+  `locality`, `whole_regions`, `tas`, `comment`, plus `emergency_summary`.
+- Area rule (`area_rule` in the file): "Region", the region's name or a Group Area = whole region; national = every
+  region (or those listed); a TA by full or short name (region-name collisions need "District"/"City"; "Queenstown" =
+  Queenstown-Lakes; a ward named after its TA maps to it); single-TA regions name the TA; other wards stay at region
+  level; the 2011 Canterbury national emergency is Canterbury only. A TA counts declarations covering any region it
+  touches (COVID-19 covers all 67).
+- Quakes reuse `lenses.QUAKE_RULE`; `largest` = top 10 since 2000 (earlier first on ties); `historic` = top 10 of
+  GeoNet's M ≥ 6 list since 1900 (≈ before the 1960s); Chathams query box used. Volcano names use the LINZ official
+  name (Whakaari / White Island, Mayor Island / Tūhua, Taupō); offshore vents snap to land ≤ 12 rings; Kermadecs null.
+- ICNZ (facts only, D5.3): "Annual total" rows go to `annual_totals` and are never added to events; compare
+  CPI-adjusted costs. The US `_pending/disasters.py` and `tests/test_county_lenses.py` were removed at integration.
+
+**Lens compaction** (`lenses.json` 3,634 kB → 478 kB raw, 116 → 80 kB gzip)
+- The D6a "M7 option" is brought forward: `values` hold one entry per NZ land cell (world.json `owner >= 0`) in cell
+  order, published as `values_rule`; the browser expands once at load (`expandLensValues`, lenient with old files).
+  `check` FAILs a file without `values_rule` or with any other length. Expanded values equal the M4 file on all 23
+  lenses; the 23 lens screenshots are byte-identical. The DATA_CONTRACTS R table still shows the M4 size.
+
+## D9a — M5 review fixes (2026-12-02, M5-fix)
+
+Calls made while fixing the M5 review; the contract sections in `docs/DATA_CONTRACTS.md` carry the detail.
+
+- **Power station positions** (supersedes D9 "Power positions are EA grid connection points"): a station more than
+  about 5 km (one hex radius) from its grid connection point is pinned to its Wikidata P625 point in
+  `pipeline/seeds/ea_poc_pins.csv` (new `plant_name` column = a station pin that overrides the connection point).
+  19 stations pinned in M5-fix (the 12 the review found, plus Waipori 9.8 km, Waipipi 7.9 km, Tararua 5.7 km, Te Rere
+  Hau 5.6 km, Mill Creek 5.5 km); the largest remaining offset is ≈ 4.8 km (Turitea), stated in the rule. Junction Road
+  is no longer dropped: it takes McKee's Wikidata point (it stands beside McKee; ≈, said in the seed and the detail).
+  The TA in a station's `detail` is now the TA holding the true point (polygons), so Coleridge reads Selwyn District.
+  EMI's "Pirirpaua" is shown as Piripaua; "N units" became "N EA dispatch units"; all-caps operators keep acronyms
+  (OMV).
+- **Heritage**: List 6 Waitangi Treaty Grounds is dropped (it contains a recognised wāhi tapu and overlaps a recognised
+  wāhi tūpuna; the open NEEDS question is closed). Replaced by List 4 Pompallier, Russell (Far North; still two per TA).
+  `wikidata_hnzpt.verify()` now rejects any List entry whose text mentions a wāhi tapu or wāhi tūpuna, whatever its
+  own class.
+- **Wonder positions**: x/y is always the true point; only `cell` snaps to land (universities and heritage rule texts
+  say so). University of Auckland and Rotorua Bath House no longer move ≈ 5 km.
+- **Trade**: `MIN_KM` 80 → 60, so Waikato–Bay of Plenty (10.0 m t) is route #1; the rule now names any flow big enough
+  for the list that is still dropped for distance (none). The app draws routes along their `path` (roads, rail, the
+  Cook Strait ferry), so no route crosses open sea and routes on a shared corridor bundle.
+- **Workplace counts by FUA** (supersedes D9 "An SA2 split between FUAs is shared by SA1 census population" for
+  districts.json only): Business Demography jobs go whole to the SA2's main FUA (`sa2_main`), as defence.json already
+  did. Palmerston North O760 is 3,000 in both files (was 3,489 in districts.json, Ōhakea shared in by residents).
+  citizens.json (residents) keeps the population share.
+- **Defence vocabulary** (D5.5 presence framing): defence.json city tiers `fortress`/`garrison` → `defence_town` /
+  `presence` (labels "Defence town" / "Defence presence", in `city_tiers`); threshold key `town_share`; the
+  districts.json `encampment` district is shown as "Defence base" (id kept for the art) and its badge id
+  `militaristic` → `defence`. The defence builder check FAILs war words (fortress, garrison, fort, encampment,
+  conquest, militaristic) in any text value. Headcounts are Stats NZ's graduated random rounding (to 10 under 1,000, to
+  50 or 100 above), which the text now says; they are real counts, not curated estimates.
+- **Medians below the 60% rule (D5.9 kept, open for revisit)**: cities.json `median_core` and citizens.json
+  `age.median_core` carry the main urban area's own published median, which the UI shows labelled as that urban
+  area's (Wellington urban area 48.2% of the FUA, Nelson 57.4%, Hastings 59.6%, Warkworth 46.1%, Kaitāia 46.0%);
+  where nothing is published the UI says "not published at this level". Owner: D5.9's 60% could be lowered (Hastings
+  is 59.6%) or replaced by this labelled display everywhere.
+- **Airports**: OurAirports' scheduled flag is corrected by `SCHEDULED_FIX` (Ōtaki dropped; Kāpiti Coast added from
+  the Sounds Air and Air Chathams timetables). Wānaka stays (flag kept; not verified against a timetable).
+- **Ports**: WPI harbour size "S" is "small" (no longer a sentinel); Whangārei is placed at Northport, Marsden Point.
+- **World**: forest cover split: id 2 "Native forest" (LCDB 54, 69), id 3 "Plantation forest" (71; was unused
+  "Mixed forest"), id 1 "Deciduous hardwoods" (68); keys unchanged. Manukau Harbour's mouth is opened like the sounds
+  (`SOUNDS` entry "Manukau Heads", 5 km, ≥ 30% sea). TA names take macrons where the official place name has them
+  (Whangārei, Taupō, Whakatāne, Kaikōura, Kāpiti, Manawatū, Rangitīkei; `stats_name` keeps Stats NZ's spelling).
+- **Lenses**: no ramp's low end is blue/teal (dairy, degrees, active travel, rent, age moved off the sea colours);
+  deprivation and distress run light → dark saturated (higher is worse); Māori descent runs pale lilac → deep plum.
+  New `sparse_rule`: census-area lens hexes under 1 resident/km² are drawn faded (rule text in the file and in
+  `unit_rule`). "Active and public travel" → "Car-free commute", "Largest non-Christian faith" → "Top non-Christian
+  faith". The largest-faith tooltip shows the Māori data caveat only on a Māori-religions hex (legend and panels keep
+  it in full) — a narrowing of the DATA_CONTRACTS "caveat wherever values are shown" rule for that one category lens.
+- **Home view**: banner floor 150 k → 100 k, so Dunedin is labelled (six metropolitan FUAs).
+- **Licences**: MoT's CC BY 4.0 confirmed from the Internet Archive copy of its copyright statement (snapshot
+  20260214061901); sources.json files fetched from the Internet Archive now also carry `original_url` and `snapshot`;
+  resources.json lists every source per type (`types[].sources`) and in a top-level `sources`.

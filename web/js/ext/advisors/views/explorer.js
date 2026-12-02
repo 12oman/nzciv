@@ -27,7 +27,7 @@ const SHORT = {
   overseas_born: "Born overseas", median_age: "Median age", deprivation: "Depri&shy;vation", no_vehicle: "No vehicle", internet: "Inter&shy;net",
   // TA columns, defence, industry districts, citizens
   largest_religion: "Largest non-Christian faith", religion: "Reli&shy;gion", te_reo: "Te reo Māori", maori_descent: "Māori descent", quakes: "Quakes M5+",
-  installations: "Defence sites", encampment: "Encamp&shy;ment", defence_emp: "Defence staff", city_type: "City type", n_districts: "Districts (n)",
+  installations: "Defence sites", encampment: "Defence presence", defence_emp: "Defence staff", city_type: "City type", n_districts: "Districts (n)",
   bd_jobs: "Employees", top_industry: "Top industry", top_lq: "Top LQ", cz_median_age: "Median age",
   cz_degree: "Degree", cz_overseas: "Born overseas", cz_specialist: "Top citizen", cz_drove: "Drive", cz_transit: "Public transport", cz_home: "Work at home",
 };
@@ -91,6 +91,9 @@ export async function mount(ctx) {
   tBody.appendChild(maoriHost);
   const tableHost = document.createElement("div");
   tBody.appendChild(tableHost);
+  // A blank cell is never a zero: it is a figure not published at that level (e.g. urban-area medians where the main
+  // urban area holds under 60% of the people: Wellington, Nelson, Hastings), confidential, or not in the source.
+  tBody.insertAdjacentHTML("beforeend", `<p class="adv-note">– = not published at this level, never zero. Median income, rent and age for an urban area are Stats NZ's figures for its main urban area, shown only when that holds at least 60% of the people (Wellington, Nelson and Hastings do not); the City View shows those urban areas' own medians, labelled.</p>`);
   let table = null, tableRanked = null;
 
   // --- chart ----------------------------------------------------------------------------------------------------

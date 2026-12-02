@@ -9,11 +9,11 @@
 //                                 banners = true, resources = true, labels = true (region names),
 //                                 city (id: City View on that urban area) = null, cityAnimMs (ms into the City View
 //                                 border animation; default: settled)}
-//   stage.data.<optional file> is null when the file is not built yet (infrastructure, defence, wonders, trade,
-//   districts, citizens: PORT_PENDING in web/js/main.js); the storyboard leaves those parts out.
+//   stage.data.<optional file> is null when the file is missing from web/data (infrastructure, defence, wonders,
+//   trade, districts, citizens); the storyboard leaves those parts out.
 //   The canvas is laid out at canvas.width / stage.dpr css px: stage.dpr sets how big labels and banners read.
 import { Camera } from "../../js/camera.js";
-import { prepareWorld, applyLens } from "../../js/world.js";
+import { prepareWorld, applyLens, expandLensValues } from "../../js/world.js";
 import { renderToCanvas } from "../../js/render/snapshot.js";
 import { OCEAN_BG } from "../../js/render/map.js";
 import { createModel } from "../../js/ext/layers/model.js";
@@ -40,6 +40,7 @@ export async function loadStage(base = "../data/") {
   const names = [...CORE, ...OPTIONAL];
   const vals = await Promise.all(names.map((n) => json(base, n, OPTIONAL.includes(n))));
   const data = Object.fromEntries(names.map((n, i) => [n, vals[i]]));
+  expandLensValues(data.lenses, data.world.owner); // lenses.json values are land cells only
   const w = prepareWorld(data.world, data.cities, { resources: data.resources });
   const cityById = new Map(data.cities.map((c) => [c.id, c]));
   const lensById = new Map(data.lenses.lenses.map((l) => [l.id, l]));

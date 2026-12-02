@@ -31,7 +31,12 @@ export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
     lines.push(`${ta ? esc(ta) + ", " : ""}${esc(raw.regions[o]?.name ?? "")}`);
     if (lens) lines.push(`${glyph(lens, 13)} ${esc(lens.name)}: <b>${formatLensValue(lens, lens.values[i])}</b>`);
     // A Māori data lens shows its caveat in full wherever its values are shown (docs/DATA_CONTRACTS.md Global rules).
-    if (lens?.maori_data) lines.push(`<span class="muted tip-caveat">${esc(lens.maori_caveat || "Māori data: aggregate counts published by Stats NZ; Māori data sovereignty applies (Te Kāhui Raraunga). A description of places, not of people or iwi.")}</span>`);
+    // A category lens (largest non-Christian faith) shows it on hover only where the value is a Māori category (the
+    // legend and panels keep it in full).
+    const catId = lens?.format === "category" && lens.values[i] != null ? lens.categories?.[lens.values[i]]?.id : null;
+    const caveatHere = lens?.maori_data && (lens.format !== "category" || /maori/i.test(String(catId || "")));
+    if (lens && lens.sparse?.[i] && lens.values[i] != null) lines.push(`<span class="muted">Fewer than 1 resident per km²: drawn faded</span>`);
+    if (caveatHere) lines.push(`<span class="muted tip-caveat">${esc(lens.maori_caveat || "Māori data: aggregate counts published by Stats NZ; Māori data sovereignty applies (Te Kāhui Raraunga). A description of places, not of people or iwi.")}</span>`);
   } else if (o === FOREIGN) {
     lines.push(`<span class="muted">Beyond the borders (not mapped)</span>`);
   }

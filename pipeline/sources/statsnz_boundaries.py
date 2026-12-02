@@ -92,6 +92,19 @@ def _num(v, ndigits=3):
     return None if v is None else round(float(v), ndigits)
 
 
+# TA names as Stats NZ publishes them (the councils' legal names) mostly lack macrons; the map shows the official
+# place name's spelling (NZ Geographic Board, as in the LINZ Gazetteer and in the urban-area names). Whole words.
+TA_MACRONS = {"Whangarei": "Whangārei", "Taupo": "Taupō", "Whakatane": "Whakatāne", "Kaikoura": "Kaikōura",
+              "Kapiti": "Kāpiti", "Manawatu": "Manawatū", "Rangitikei": "Rangitīkei"}
+
+
+def ta_display_name(name: str | None) -> str | None:
+    """'Whangarei District' → 'Whangārei District' (TA_MACRONS); other names unchanged."""
+    if not name:
+        return name
+    return " ".join(TA_MACRONS.get(w, w) for w in name.split(" "))
+
+
 def area_records(features: list[dict], code_f: str, name_f: str) -> list[dict]:
     """[{code, name, land_km2, rings}] from Esri JSON features, sorted by code."""
     recs = []
@@ -378,6 +391,10 @@ class StatsnzBoundaries(_ArcGISSource):
             self._check_count(key, feats, self._count(key))
             code = f"{prefix}{year}_V1_00"
             out[name] = area_records(feats, code, code + "_NAME")
+            if name == "tas":
+                for r in out[name]:
+                    r["stats_name"] = r["name"]
+                    r["name"] = ta_display_name(r["name"])
             files += fs
             edited[name] = self._edit_date(key)
         if len(out["regions"]) != 17 or len(out["tas"]) != 68:

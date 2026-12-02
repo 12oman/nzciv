@@ -1,0 +1,27 @@
+# Positions of the mines that NZP&M publishes production for. Read by pipeline/build/resources.py.
+# `name` is the mine as NZP&M publishes it (coal: 2024 production figures page, markers * # $ removed; gold and
+# ironsand: 2024 mining production statistics workbook, sheet "Metallic Minerals 2024").
+# Position rule: the centroid of `permit` (a Crown minerals mining permit or coal mining licence in the NZP&M
+# permits layer whose operation name and operator match the mine or its coalfield), else the LINZ NZ Gazetteer
+# settlement `place` (for mines on private minerals or with no matching permit). The `note` says why.
+# Retrieved 2026-12-02. Transcriber: nzciv M5 resources agent.
+kind,name,permit,place,note
+coal_mine,Kopuku,41821,,Permit operation Maramarua (the coalfield); operator BT Mining
+coal_mine,Awaroa,60422,,Permit operation Awaroa West; operator BT Mining
+coal_mine,Stockton,37150,,Coal mining licence operation Stockton; operator BT Mining
+coal_mine,Escarpment,51279,,Permit operation Escarpment; operator Buller Coal
+coal_mine,Reefton Operations,,Reefton,No permit named for the operation; nearest town
+coal_mine,Boatmans,41079,,Permit operation Boatmans Opencast
+coal_mine,Echo,41269,,Permit operation Echo; operator Francis Mining
+coal_mine,Giles Creek,41454,,Permit operation Giles Creek; operator Birchfield Coal Mines
+coal_mine,New Creek,41314,,Permit operation Coal Flat; operator New Creek Mining
+coal_mine,Strongman,37159,,Coal mining licence operation Strongman; operator Birchfield Coal Mines
+coal_mine,Rajah,56140,,Permit operation Rajah; operator Roa Mining
+coal_mine,Castle Hill,,Kaitangata,Private coal; coalfield's settlement
+coal_mine,Takitimu,,Ohai,Ohai coalfield; no permit named Takitimu in the snapshot
+coal_mine,New Vale,,Waimumu,Private coal; coalfield's settlement
+coal_mine,Waituna,,Ashers,Private coal; coalfield's settlement
+gold,Macraes,52738,,Permit operation Macraes Gold Mine; operator OceanaGold
+gold,Waihi,,Waihi,Martha open pit and underground mines are in Waihi town
+ironsand,Taharoa,,Taharoa,Private (non-Crown) ironsand; settlement next to the mine
+ironsand,Waikato North Head,,Port Waikato,NZ Steel's mine at the Waikato River mouth; nearest gazetteer settlement (about 2 km)

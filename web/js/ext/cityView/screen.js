@@ -1,8 +1,9 @@
 // The city screen: a docked dashboard (a bottom sheet on phones) with the header (and its city-type badge),
 // Citizens (figure rows from citizens.json), Districts (districts.json + defence.json), Economy, Workforce,
-// Resources and Compare. Plain HTML strings + inline SVG charts; render(el, model, handlers) fills `el`. The
-// citizens, districts and tas files load on demand (h.loadData / h.loadTAs) and fill their sections when they arrive;
-// each may be null (not built yet, PORT_PENDING in main.js) and every section says so instead of breaking.
+// Resources, Connections (infrastructure.json + trade.json) and Compare. Plain HTML strings + inline SVG charts;
+// render(el, model, handlers) fills `el`. The citizens, districts and tas files load on demand (h.loadData /
+// h.loadTAs), the infrastructure, defence and trade files are already loading eagerly; each fills its section when it
+// arrives, and each may be null (failed to load), which every section says instead of breaking.
 import { dollars, esc, int, pct } from "../../format.js";
 import { approx, compact, money, popShort, yieldValue } from "./fmt.js";
 import { icon, glyph } from "../../ui/icon.js";
@@ -12,6 +13,7 @@ import { sparkline, meter, bar } from "./charts.js";
 import { popSeries, rankCount, resourceValue, LAND } from "./model.js";
 import { citizensHtml, mountCitizens } from "./citizens.js";
 import { badgeHtml, cityDistricts, districtsHtml } from "./districts.js";
+import { cityHubs, connectionsHtml } from "./connections.js";
 import { roughCount } from "../../ui/infoPanel.js";
 
 const TABS = [
@@ -20,6 +22,7 @@ const TABS = [
   ["economy", "Economy", "y-gold"],
   ["workforce", "Workforce", "y-production"],
   ["resources", "Resources", "resources"],
+  ["connections", "Connections", "t-trade"],
   ["compare", "Compare", "layers"],
 ];
 
@@ -130,9 +133,16 @@ function citizens(m) {
        <b>main land use</b> (share of the hex's land)${hasRes && m.residentsSum > 0
         ? `. Together the ${m.tiles.length} hexes hold about ${compact(m.residentsSum)} people by that estimate` : ""}.`
     : `This urban area fits inside one map hex (about ${compact(m.hexArea)} km²), shown with its centre.`;
+  // Below the 60% rule (D5.9) the FUA has no median; the main urban area's own published median is shown instead,
+  // labelled as that urban area's (cities.json median_core), never as the FUA's.
+  const core = c.median_income == null && c.median_rent == null ? c.median_core || null : null;
+  const coreLbl = core ? ` (${core.area} urban area)` : "";
+  const coreSub = (nz, fmt) => (core ? `${pct(core.share)} of the people · NZ ${fmt(nz)}` : undefined);
   const medNote = c.median_basis
     ? `Medians are Stats NZ's published 2023 Census values for the ${esc(c.median_basis)} (never averaged or recomputed); rent is per ${esc(per)}.`
-    : `Stats NZ publishes medians for urban areas, not for functional urban areas, and this one's main urban area holds under 60% of its people, so income and rent are left blank (never averaged or recomputed).`;
+    : core
+      ? `Stats NZ publishes medians for urban areas, not for functional urban areas. ${esc(core.note)} Income and rent above are that urban area's, labelled as such (never averaged or recomputed).`
+      : `Stats NZ publishes medians for urban areas, not for functional urban areas, and this one's main urban area holds under 60% of its people, so income and rent are not published at this level (never averaged or recomputed).`;
   const popCard = series.length >= 2 ? `
     <div class="cv-card">
       <div class="cv-card-h"><span>Population ${series[0].year}–${series.at(-1).year}</span>${
@@ -150,8 +160,8 @@ function citizens(m) {
     <div class="cv-stats">
       ${row("pop", "👥", "Employed residents", c.employed, null, (x) => approx(true, int(x)), null, c.population, empSub, nzEmpShare != null ? nzEmpShare * c.population : null)}
       ${row("unemployment", "😐", "Unemployment", c.unemployment, n.unemployment, (x) => pct(x), "low")}
-      ${row("l-income", "💵", "Median household income", c.median_income, n.median_income, dollars, "high")}
-      ${row("l-homeownership", "🔑", per === "week" ? "Median weekly rent" : `Median rent / ${per}`, c.median_rent, n.median_rent, dollars, null)}
+      ${row("l-income", "💵", `Median household income${coreLbl}`, core ? core.median_income : c.median_income, n.median_income, dollars, "high", undefined, coreSub(n.median_income, dollars))}
+      ${row("l-homeownership", "🔑", `${per === "week" ? "Median weekly rent" : `Median rent / ${per}`}${coreLbl}`, core ? core.median_rent : c.median_rent, n.median_rent, dollars, null, undefined, coreSub(n.median_rent, dollars))}
       ${optRow(c.home_value, n.home_value, "l-home", "🏠", "Median home value", dollars, null)}
       ${optRow(c.rent_burden, n.rent_burden, null, "⚖️", "Rent burden (rent ÷ income)", (x) => pct(x), "low")}
     </div>
@@ -277,7 +287,7 @@ function workforce(m) {
     <h3 id="cv-h-workforce">${icon("y-production", "⚙️", { size: 15 })}Workforce</h3>
     <p class="cv-lead">The industries the urban area's ≈${int(m.city.employed)} employed residents work in (ANZSIC06 divisions). <span class="cv-lq hi">×N</span> compares an industry's share of workers with its NZ share.</p>
     <div class="cv-blds">${cards || `<p class="muted cv-note">No industry data.</p>`}</div>
-    <p class="cv-note">${esc(m.nation.vintage || "2023 Census")}, industry of employed people counted at their usual residence; counts are randomly rounded, so the sums are ≈. Districts, when they arrive, count jobs at the workplace instead (Stats NZ Business Demography).</p>
+    <p class="cv-note">${esc(m.nation.vintage || "2023 Census")}, industry of employed people counted at their usual residence; counts are randomly rounded, so the sums are ≈. Districts count jobs at the workplace instead (Stats NZ Business Demography).</p>
   </section>`;
 }
 
@@ -288,7 +298,7 @@ function resources(m) {
     const val = resourceValue(s.item, t, compact);
     return `<button type="button" class="cv-site" data-site="${k}" title="Fly to ${esc(s.item.name)}">
       <span class="cv-med" style="--bg:${esc(t?.color || "#3a4a5e")}">${glyph(t, 16)}</span>
-      <span class="cv-site-t"><b>${esc(s.item.name)}</b><small>${esc(t?.name || s.item.type)}${s.item.region ? ` · ${esc(s.item.region)}` : ""}</small>
+      <span class="cv-site-t"><b>${esc(s.item.name)}</b><small>${esc(t?.name || s.item.type)}${s.regionName ? ` · ${esc(s.regionName)}` : ""}</small>
         ${s.item.detail ? `<small class="cv-site-d">${esc(s.item.detail)}</small>` : ""}</span>
       <span class="cv-site-v">${esc(val)}<i aria-hidden="true">›</i></span>
     </button>`;
@@ -303,7 +313,29 @@ function resources(m) {
     <h3 id="cv-h-resources">${icon("resources", "⛏️", { size: 15 })}Resources</h3>
     ${summary}
     <div class="cv-sites">${list}</div>
-    ${m.sites.length ? `<p class="cv-note">Sites whose hex lies in the urban area's footprint. Mapped sites only, not the urban area's full capacity.</p>` : ""}
+    ${resourceRules(m)}
+    ${m.sites.length ? `<p class="cv-note">Sites whose hex lies in the urban area's footprint. Mapped sites only, not the urban area's full capacity.${
+      m.sites.some((s) => s.item.approx) ? " ≈ = an estimate (farm figures are spread from district totals)." : ""}</p>` : ""}
+  </section>`;
+}
+
+// The selection rule of every resource type the urban area has (resources.json type descriptions, which carry the
+// thresholds and the farm placement rule).
+function resourceRules(m) {
+  const types = [];
+  for (const s of m.sites) if (s.type && !types.includes(s.type)) types.push(s.type);
+  if (!types.length) return "";
+  return `<details class="cv-more cv-rule"><summary>How sites are chosen</summary>
+    ${types.map((t) => `<p><b>${esc(t.name)}</b>: ${esc(t.description || "")}</p>`).join("")}
+  </details>`;
+}
+
+// --- connections ---------------------------------------------------------------------------------------------------
+function connections(m) {
+  return `
+  <section class="cv-sec" id="cv-connections" data-sec="connections" aria-labelledby="cv-h-connections">
+    <h3 id="cv-h-connections">${icon("t-trade", "⇄", { size: 15 })}Connections</h3>
+    <div data-connections>${connectionsHtml(m, undefined, undefined, [])}</div>
   </section>`;
 }
 
@@ -355,7 +387,10 @@ function compare(m) {
 function footer(m) {
   const nat = m.nation;
   return `<div class="cv-foot">Sources: Stats NZ ${esc(nat.vintage || "2023 Census")}${nat.gdp_vintage ? `; GDP: ${esc(nat.gdp_vintage)}` : ""};
-    Stats NZ Business Demography; growth: ${esc(nat.growth_vintage || "2018 and 2023 Censuses")}. Ranks are among all ${m.cityList.length} urban areas
+    Stats NZ Business Demography; NZDF; growth: ${esc(nat.growth_vintage || "2018 and 2023 Censuses")}; Electricity Authority,
+    NZ Petroleum &amp; Minerals and the Agricultural Production Survey (resources); Natural Earth, KiwiRail, World Port
+    Index, OurAirports and Stats NZ International travel (connections); Ministry of Transport National Freight Demand
+    Study 2017/18 (freight). Ranks are among all ${m.cityList.length} urban areas
     (Stats NZ functional urban areas) on the map. ≈ = an estimate.
     <a href="#" data-pedia>Almanac ›</a></div>`;
 }
@@ -392,7 +427,7 @@ export function goToSection(el, id) {
 export function render(el, m, h) {
   el.classList.add("cv-dock");
   el.style.setProperty("--sc", css(m.regionRGB));
-  el.innerHTML = header(m) + citizens(m) + districts(m) + economy(m) + workforce(m) + resources(m) + compare(m) + footer(m);
+  el.innerHTML = header(m) + citizens(m) + districts(m) + economy(m) + workforce(m) + resources(m) + connections(m) + compare(m) + footer(m);
   el.scrollTop = 0;
 
   el.querySelector("[data-close]").onclick = () => h.onClose();
@@ -451,6 +486,22 @@ export function render(el, m, h) {
     typeSlot.innerHTML = badgeHtml(m, dd ?? null);
     h.onDistricts?.(dd ? cityDistricts(dd, def ?? null, m.city.id) : []);
   }, () => { if (dHost.isConnected) dHost.innerHTML = districtsHtml(m, null, null); });
+
+  // Connections: infrastructure.json and trade.json (eager files; the same promises the map layers wait on).
+  const cnHost = el.querySelector("[data-connections]");
+  const soft = (name) => Promise.resolve(h.loadData?.(name)).catch(() => null);
+  Promise.all([soft("infrastructure"), soft("trade")]).then(([inf, trade]) => {
+    if (!cnHost.isConnected) return;
+    const hubs = cityHubs(m, inf ?? null);
+    cnHost.innerHTML = connectionsHtml(m, inf ?? null, trade ?? null, hubs);
+    // Ports and airports fly like resource sites (same hover light on the map).
+    cnHost.querySelectorAll("[data-hub]").forEach((b) => {
+      const s = { item: hubs[+b.dataset.hub].item };
+      b.onclick = () => h.onSite(s);
+      b.onmouseenter = b.onfocus = () => h.onSiteHover(s);
+      b.onmouseleave = b.onblur = () => h.onSiteHover(null);
+    });
+  });
 
   // The TA figures arrive with tas.json (loaded once, on demand; null until it is built).
   const host = el.querySelector("[data-tas]");

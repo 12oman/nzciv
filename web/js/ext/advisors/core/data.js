@@ -356,13 +356,13 @@ function extendDefence(data, def) {
   ]);
   for (const r of regions.rows) r.v.installations = byRegion.get(r.key) || 0;
   fuas.addFields([
-    F4("encampment", "Encampment", "text", { source: "nzdf_sites", group: "Defence", description: `Fortress or garrison when the urban area passes the Encampment rule; blank otherwise. ${def.rule || ""}` }),
+    F4("encampment", "Defence presence", "text", { source: "nzdf_sites", group: "Defence", description: `Defence town or Defence presence when a major NZDF camp or base is in the urban area; blank otherwise. ${def.rule || ""}` }),
     F4("installations", "Defence sites", "int", { unit: "mapped NZDF sites", source: "nzdf_sites", group: "Defence", description: `NZDF camps and bases in the urban area's footprint (${sitesV}).` }),
     F4("defence_emp", "Defence employees ≈", "int", { unit: "employees, where they work", source: "statsnz_business_demography", group: "Defence", description: "Business Demography employee count in ANZSIC06 O760 Defence (February), at the workplace: randomly rounded, so ≈." }),
   ]);
   for (const r of fuas.rows) {
     const c = def.cities?.[r.key];
-    r.v.encampment = c ? (c.tier === "fortress" ? "Fortress" : "Garrison") + (c.naval ? " (naval)" : "") : null;
+    r.v.encampment = c ? (def.city_tiers?.[c.tier] || (c.tier === "defence_town" ? "Defence town" : "Defence presence")) + (c.naval ? " (naval)" : "") : null;
     r.v.installations = byFua.get(r.key) || 0;
     r.v.defence_emp = c?.defence_emp ?? null;
   }

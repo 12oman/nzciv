@@ -1,6 +1,7 @@
 // Culture advisor ("Keeper of Wonders"): wonders by published rule (wonders.json: national parks, Great Walks,
 // universities, heritage places), faith and wellbeing (the religion lenses and tas.json columns, with their caveats in
-// full), and hazards (disasters.json: GeoNet earthquakes and volcanoes, ICNZ insured losses where licensed).
+// full), and hazards (disasters.json: GeoNet earthquakes and volcanoes, ICNZ insured losses with attribution, NEMA
+// declared states of emergency).
 // Every file here is optional: a section whose file is not built yet says so.
 import { esc, fin, el as mk, colorScale } from "../core/util.js";
 import { int, pct, money, count3 } from "../core/fmt.js";
@@ -211,12 +212,13 @@ export async function mount(ctx) {
       ...(lensWell?.note ? [`Wellbeing: ${esc(lensWell.note)}`] : []),
       "Census religion is what residents told the census about their own affiliation, not attendance or belief.",
       "Earthquakes are GeoNet events of magnitude 5 or more: epicentres, not damage or shaking. Offshore epicentres beyond the regions' coastal waters count nationally only.",
-      ...(dis?.events ? ["Insurance Council of New Zealand costs are insured losses for the whole country, not total economic losses, and are never split by region."] : []),
+      ...(dis?.events ? ["Insurance Council of New Zealand costs are insured losses for the whole country, not total economic losses, and are never split by region. Event names are as ICNZ publishes them."] : []),
+      ...(dis?.emergencies?.length ? ["States of emergency are declarations under the Civil Defence Emergency Management Act 2002 as NEMA lists them: a count of declarations, not of damage. One event can bring several local declarations."] : []),
       "National parks are ranked by area, Great Walks by bednights (bednights are not walkers), universities by enrolment where it is published. Heritage places are an editorial choice and never include wāhi tapu.",
     ]);
   };
   drawSources(null);
-  let dRegion = null, dTa = null;
+  let dRegion = null, dTa = null, dEm = null;
   // The hazard records arrive after the rest of the dashboard is up (the view may be gone by then).
   disastersP.then((dis) => {
     if (!active()) return;
@@ -238,13 +240,25 @@ export async function mount(ctx) {
     }
     // The largest.
     const largest = q.largest || [];
+    const hist = q.historic?.largest || [];
     if (largest.length) {
       dSec.insertAdjacentHTML("beforeend", `<h4 class="adv-h4">The largest</h4>`);
-      createTable(dSec, {
+      const lNote = mk("p", "adv-note adv-rule");
+      let lTable = null;
+      if (hist.length) {
+        segmented(dSec, {
+          label: "Since", value: "recent",
+          options: [{ value: "recent", label: `Since ${String((q.window || [])[0] || "2000").slice(0, 4)}` }, { value: "historic", label: `Since ${String(q.historic.start || "1900").slice(0, 4)}` }],
+          onChange: (v) => { lTable.setRows(v === "historic" ? hist : largest); lNote.textContent = v === "historic" ? q.historic.rule || "" : q.largest_rule || ""; },
+        });
+      }
+      lNote.textContent = q.largest_rule || "";
+      dSec.appendChild(lNote);
+      lTable = createTable(dSec, {
         caption: "Largest earthquakes", maxHeight: 220, rowKey: (r) => r.id, rows: largest,
         columns: [
           { key: "date", label: "Date", align: "l", width: "78px", value: (r) => r.date, text: (r) => r.date || "–" },
-          { key: "magnitude", label: "M", width: "40px", value: (r) => r.magnitude, text: (r) => (fin(r.magnitude) ? r.magnitude.toFixed(1) : "–") },
+          { key: "magnitude", label: "M", width: "40px", value: (r) => r.magnitude, text: (r) => (fin(r.magnitude) ? r.magnitude.toFixed(1) : "–"), tip: (r) => (r.mag_type ? `Magnitude type ${r.mag_type}` : "") },
           { key: "name", label: "Where", align: "l", width: "minmax(0,1.8fr)", value: (r) => r.name, text: (r) => r.name || "–" },
           { key: "depth", label: "Depth", hideBelow: 380, value: (r) => r.depth_km, text: (r) => (fin(r.depth_km) ? `${int(r.depth_km)} km` : "–") },
         ],
@@ -304,17 +318,47 @@ export async function mount(ctx) {
         onClick: (r) => { const v = vol.find((x) => x.id === r.key); if (v && fin(v.x)) focusPoint(app, v.x, v.y, Math.min(app.cam.maxScale, rpxScale(app, 40))); },
       });
     }
-    // ICNZ insured losses (national only, where licensed).
+    // ICNZ insured losses (national only, never split by region; attribution as the licence asks).
     const ev = D.events;
     if (ev?.national) {
+      const cpi = fin(ev.national.cost_nzd_cpi);
       dSec.insertAdjacentHTML("beforeend", `<h4 class="adv-h4">Insured losses from natural disasters, ${esc((ev.years || []).join("–"))}</h4>
-        <p class="adv-note">${int(ev.national.events)} events · ${money(ev.national.cost_nzd_cpi ?? ev.national.cost_nzd)} NZ$ insured (${esc(ev.unit || "")}). Source: <a href="${esc(ev.url || "#")}" target="_blank" rel="noopener">${esc(ev.attribution || "Insurance Council of New Zealand")}</a>.</p>
-        ${(ev.national.costliest || []).length ? `<ol class="adv-olist">${ev.national.costliest.map((e) => `<li><b>${esc(e.name)}</b> <span class="sub">${esc(e.date || "")} · ${money(e.cost_nzd_cpi ?? e.cost_nzd)}</span></li>`).join("")}</ol>` : ""}`);
+        <p class="adv-note">${int(ev.national.events)} events · ${money(cpi ? ev.national.cost_nzd_cpi : ev.national.cost_nzd)} of insured losses${cpi ? " in today's dollars (adjusted for inflation by ICNZ)" : ""}. Data: <a href="${esc(ev.url || "#")}" target="_blank" rel="noopener">${esc(ev.attribution || "Insurance Council of New Zealand")}</a>${ev.as_of ? `, as of ${esc(ev.as_of)}` : ""}.</p>
+        ${(ev.national.costliest || []).length ? `<h4 class="adv-h4">The costliest <span class="sub">insured losses${cpi ? ", inflation-adjusted" : ""}</span></h4><ol class="adv-olist">${ev.national.costliest.map((e) => `<li><b>${esc(e.name)}</b> <span class="sub">${esc(e.when || e.date || "")} · ${money(e.cost_nzd_cpi ?? e.cost_nzd)}</span></li>`).join("")}</ol>` : ""}`);
+      const by = (ev.by_year || []).filter((y) => fin(y.year));
+      if (by.length > 4) {
+        dSec.insertAdjacentHTML("beforeend", `<h4 class="adv-h4">Insured losses per year${cpi ? " (inflation-adjusted)" : ""}, ${by[0].year}–${by[by.length - 1].year}</h4>`);
+        dSec.appendChild(columnChart(by, (y) => (cpi ? y.cost_nzd_cpi : y.cost_nzd) || 0, (y) => `${y.year}: ${money((cpi ? y.cost_nzd_cpi : y.cost_nzd) || 0)}, ${int(y.events || 0)} events`, { fill: "#c9a43a", maxText: (m) => `${money(m)} max` }));
+      }
     }
-    // Declared emergencies (seed only).
+    // Declared states of emergency (NEMA).
     const em = D.emergencies || [];
+    const es = D.emergency_summary || {};
     if (em.length) {
-      dSec.insertAdjacentHTML("beforeend", `<h4 class="adv-h4">Declared states of emergency</h4><ol class="adv-olist">${em.slice(0, 12).map((e) => `<li><b>${esc(e.title)}</b> <span class="sub">${esc(e.date || "")}${e.national ? " · national" : (e.regions || []).length ? ` · ${esc(e.regions.join(", "))}` : ""}</span></li>`).join("")}</ol>`);
+      const regName = (a) => rgLevel.byKey.get(a)?.name || a;
+      dSec.insertAdjacentHTML("beforeend", `<h4 class="adv-h4">Declared states of emergency${es.years ? `, ${esc(es.years.join("–"))}` : ""}</h4>${es.rule ? `<p class="adv-note adv-rule">${esc(es.rule)}</p>` : ""}`);
+      const types = es.types || [];
+      if (types.length) {
+        const palette = ["#4f9ad6", "#3f9c82", "#cf6a4a", "#e0b54c", "#e8774a", "#9a7bc9", "#c25b9a", "#8796ab", "#6e9a3c", "#9a9aa8"];
+        shareBar(dSec, { parts: types.map((t, i) => ({ key: t.id, label: t.name, value: t.count || 0, color: palette[i % palette.length], text: `${int(t.count || 0)}` })) });
+      }
+      const er = Object.entries(es.regions || {}).map(([abbr, x]) => ({ key: abbr, row: rgLevel.byKey.get(abbr), name: regName(abbr), count: x.count ?? null, last: x.last_date || null })).filter((r) => fin(r.count));
+      if (er.length) {
+        dEm = createTable(dSec, {
+          caption: "Declared emergencies by region", rank: true, maxHeight: 220, search: "Search regions", rows: er,
+          columns: [
+            { key: "name", label: "Region", align: "l", width: "minmax(0,1.4fr)", value: (r) => r.name, text: (r) => r.name },
+            { key: "count", label: "Declared", value: (r) => r.count, text: (r) => int(r.count), bar: { max: Math.max(...er.map((r) => r.count || 0), 1), color: "rgba(79,154,214,.3)" }, title: "Declarations that cover the region or a district in it" },
+            { key: "last", label: "Last", align: "l", width: "78px", value: (r) => r.last, text: (r) => r.last || "–" },
+          ],
+          sort: { key: "count", dir: "desc" },
+          onHover: (r) => link.hover(r?.row ? rowsHighlight(rgLevel, [r.row], { dim: true }) : null),
+          onClick: (r) => { if (r.row) rgLevel.focus(r.row); },
+        });
+      }
+      const recent = [...em].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 8);
+      dSec.insertAdjacentHTML("beforeend", `<h4 class="adv-h4">The latest</h4><ol class="adv-olist">${recent.map((e) => `<li><b>${esc(e.title)}</b> <span class="sub">${esc(e.date || "")}${e.national ? " · national" : (e.regions || []).length ? ` · ${esc(e.regions.map(regName).join(", "))}` : ""}</span></li>`).join("")}</ol>
+        <p class="adv-note">${fin(es.count) ? `${int(es.count)} declarations` : ""}${fin(es.national) ? `, ${int(es.national)} of them national` : ""}. Data: <a href="${esc(es.url || "#")}" target="_blank" rel="noopener">${esc(es.attribution || "National Emergency Management Agency")}</a>.</p>`);
     }
     if (!years.length && !largest.length && !regs.length && !vol.length && !ev && !em.length) dSec.insertAdjacentHTML("beforeend", `<p class="adv-empty">No hazard records yet.</p>`);
   }
@@ -326,6 +370,7 @@ export async function mount(ctx) {
       faithRegions?.setHot(rr ? rr.key : null);
       wellBars?.setHot(rr ? rr.key : null);
       dRegion?.setHot(rr ? rr.key : null, false);
+      dEm?.setHot(rr ? rr.key : null, false);
       const c = h.cell >= 0 && tas ? tas.rowAtCell(h.cell) : null;
       dTa?.setHot(c ? c.key : null, false);
       if (h.item?.kind === "wonder") for (const w of wonderBars) w.setHot(h.item.data?.id ?? null);
@@ -359,7 +404,7 @@ function metricText(w) {
 }
 
 /** A small SVG column chart (one column per item). */
-function columnChart(items, val, label) {
+function columnChart(items, val, label, { fill = "#cf6a4a", maxText = (m) => `${m} max` } = {}) {
   const W = 400, H = 110, m = { l: 4, r: 4, t: 6, b: 18 };
   const max = Math.max(1, ...items.map(val));
   const bw = (W - m.l - m.r) / items.length;
@@ -367,10 +412,10 @@ function columnChart(items, val, label) {
   div.className = "adv-hist adv-cols-chart";
   const first = items[0]?.year, last = items[items.length - 1]?.year;
   div.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="none" role="img" aria-label="Events per year">
-    ${items.map((it, i) => { const h = (val(it) / max) * (H - m.t - m.b); return `<g class="bin"><rect class="hit" x="${(m.l + i * bw).toFixed(2)}" y="${m.t}" width="${bw.toFixed(2)}" height="${H - m.t - m.b}"/><rect class="bar" x="${(m.l + i * bw + 0.4).toFixed(2)}" y="${(H - m.b - h).toFixed(2)}" width="${Math.max(0.5, bw - 0.8).toFixed(2)}" height="${h.toFixed(2)}" fill="#cf6a4a"/><title>${esc(label(it))}</title></g>`; }).join("")}
+    ${items.map((it, i) => { const h = (val(it) / max) * (H - m.t - m.b); return `<g class="bin"><rect class="hit" x="${(m.l + i * bw).toFixed(2)}" y="${m.t}" width="${bw.toFixed(2)}" height="${H - m.t - m.b}"/><rect class="bar" x="${(m.l + i * bw + 0.4).toFixed(2)}" y="${(H - m.b - h).toFixed(2)}" width="${Math.max(0.5, bw - 0.8).toFixed(2)}" height="${h.toFixed(2)}" fill="${fill}"/><title>${esc(label(it))}</title></g>`; }).join("")}
     <line x1="${m.l}" x2="${W - m.r}" y1="${H - m.b + 0.5}" y2="${H - m.b + 0.5}" class="axis"/>
     <text x="${m.l}" y="${H - 5}" class="tick">${first ?? ""}</text><text x="${W - m.r}" y="${H - 5}" text-anchor="end" class="tick">${last ?? ""}</text>
-    <text x="${m.l + 2}" y="${m.t + 9}" class="tick">${max} max</text>
+    <text x="${m.l + 2}" y="${m.t + 9}" class="tick">${esc(maxText(max))}</text>
   </svg>`;
   return div;
 }

@@ -37,9 +37,10 @@ class RealRegistryTest(unittest.TestCase):
         self.assertIn("catalog", BUILDERS)
         self.assertNotIn("yields", BUILDERS, "helpers without build() are not builders")
         self.assertNotIn("growth", BUILDERS)
-        for name in ("cities", "regions", "lenses", "tas", "resources"):  # M3, M4 (resources: placeholder until M5)
+        for name in ("cities", "regions", "lenses", "tas", "resources",  # M3, M4
+                     "citizens", "districts", "defence", "disasters", "infrastructure", "trade", "wonders"):  # M5
             self.assertIn(name, BUILDERS)
-        for name in ("states", "counties", "_pending", "citizens", "districts", "military", "wonders"):
+        for name in ("states", "counties", "_pending", "military"):
             self.assertNotIn(name, BUILDERS, "US builders wait in build/_pending, which is not discovered")
         self.assertEqual(BUILDERS["regions"].PRODUCES, ["regions.json"])
         self.assertIn("_gdp", BUILDERS["cities"].PRODUCES)
@@ -187,7 +188,8 @@ class WorldBuilderTest(unittest.TestCase):
         from pipeline.build import world as w
 
         self.assertEqual(w.dominant_cover(Counter({40: 60, 69: 40}), 100), 6)  # pasture
-        self.assertEqual(w.dominant_cover(Counter({69: 30, 71: 30, 40: 40}), 100), 2)  # evergreen forest group wins
+        self.assertEqual(w.dominant_cover(Counter({69: 30, 71: 30, 40: 40}), 100), 2)  # forest wins; tie → native
+        self.assertEqual(w.dominant_cover(Counter({69: 20, 71: 45, 40: 35}), 100), 3)  # plantation forest
         self.assertEqual(w.dominant_cover(Counter({68: 50, 69: 10, 40: 40}), 100), 1)  # deciduous hardwoods
         self.assertEqual(w.dominant_cover(Counter({1: 25, 5: 5, 40: 70}), 100), 9)  # urban at 30 %
         self.assertEqual(w.dominant_cover(Counter({1: 20, 40: 80}), 100), 6)
@@ -200,8 +202,8 @@ class WorldBuilderTest(unittest.TestCase):
         from pipeline.build import world as w
 
         lcdb = {cid: set(codes) for cid, _, _, _, codes, _ in w.COVER}
-        self.assertEqual(lcdb[2], {54, 69, 71})
-        self.assertEqual(lcdb[3], set())
+        self.assertEqual(lcdb[2], {54, 69})  # native forest
+        self.assertEqual(lcdb[3], {71})  # plantation forest (key forest_mixed kept so ids stay fixed)
         self.assertEqual(lcdb[9], {1, 5})
         every = [c for codes in lcdb.values() for c in codes]
         self.assertEqual(len(every), len(set(every)), "an LCDB class in two cover ids")

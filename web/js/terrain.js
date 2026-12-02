@@ -30,9 +30,9 @@ export const DEFAULT_TABLES = {
   ],
   cover: [
     { id: 0, key: "none", name: "Unknown" },
-    { id: 1, key: "forest_deciduous", name: "Deciduous forest", color: "#4f7a35" },
-    { id: 2, key: "forest_evergreen", name: "Evergreen forest", color: "#2f5f3a" },
-    { id: 3, key: "forest_mixed", name: "Mixed forest", color: "#436d36" },
+    { id: 1, key: "forest_deciduous", name: "Deciduous hardwoods", color: "#4f7a35" },
+    { id: 2, key: "forest_evergreen", name: "Native forest", color: "#2f5f3a" },
+    { id: 3, key: "forest_mixed", name: "Plantation forest", color: "#4d7a3c" },
     { id: 4, key: "scrub", name: "Scrub & desert", color: "#b8a26a" },
     { id: 5, key: "grassland", name: "Grassland", color: "#9fb35a" },
     { id: 6, key: "pasture", name: "Pasture & hay", color: "#a8b862" },

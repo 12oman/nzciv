@@ -61,7 +61,7 @@ function hexScreen(ctx, sx, sy, r) {
   ctx.closePath();
 }
 
-// A district without an icon in the set (the Encampment): a small tent on a disc in its colour.
+// A district without an icon in the set (the Defence base): a small tent on a disc in its colour.
 function tentMark(ctx, x, y, r) {
   const k = r * 0.5;
   ctx.beginPath();
@@ -251,12 +251,13 @@ export function createMapLayer(app, { focusRect = () => null } = {}) {
     });
 
     // 1. Tile yields: [people ≈12K | land 41%] under each footprint hex (not the city's own hex: its banner). They
-    //    give way to the plaques and to each other; on phones only the five most populous hexes get one.
+    //    give way to the plaques and to each other; only the most populous hexes get one (5 on phones, 12 on a
+    //    desktop), so a big urban area (Auckland: 52 hexes) is not buried in chips.
     if (Rpx >= 18) {
       const full = Rpx >= 30;
       const phone = cam.w <= 700;
       let tiles = m.tiles.filter((t) => !t.isCity);
-      if (phone) tiles = [...tiles].sort((a, b) => (b.residents || 0) - (a.residents || 0)).slice(0, 5);
+      tiles = [...tiles].sort((a, b) => (b.residents || 0) - (a.residents || 0)).slice(0, phone ? 5 : 12);
       const taken = [];
       for (const t of tiles) {
         const [sx, sy0] = cam.toScreen(t.x, t.y);

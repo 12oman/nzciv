@@ -27,6 +27,7 @@ from ..core.hexgrid import HexGrid
 from ..core.paths import WEB_DATA
 from ..core.store import load_interim, write_web
 from . import growth as G
+from .resources import energy_threshold_text
 from .yields import GDP_LINES, YIELDS, economy, gdp_profile, published_economy
 
 REQUIRES = ["_world", "world.json", "place_summaries", "statsnz_spe", "_gdp", "cities.json", "resources.json"]
@@ -126,9 +127,10 @@ def label_anchor(grid: HexGrid, owner: list[int], s: int, name: str) -> dict | N
 
 
 PCT_KEYS = ["forest", "crop", "pasture", "grass", "shrub", "wetland", "developed", "indigenous"]
-ENERGY_NOTE = ("Only the power stations mapped as resources, each above its type's size threshold (e.g. hydro "
-               "stations of 30 MW or more; wind, solar, battery and geothermal sites of 20 MW or more), are counted: "
-               "this is not the region's total generating capacity.")
+# The thresholds come from resources.py (the energy block reads resources.json, built first), so the note cannot drift.
+ENERGY_NOTE = ("Only the power stations mapped as resources, each above its type's size threshold ("
+               + energy_threshold_text() + "), are counted, at their grid connection points: this is not the "
+               "region's total generating capacity.")
 
 
 def land_shares(world: dict, s: int) -> dict | None:

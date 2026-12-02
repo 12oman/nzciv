@@ -333,6 +333,11 @@ export function initLensDock(opts) {
     if (!n) return "";
     return `<span class="${cls}" title="${n} land hexes have no value (suppressed, not published or not estimated): drawn hatched grey"><i class="lg-nodata-sw" style="background-color:${NO_DATA_CSS}"></i><span>no data</span></span>`;
   }
+  // A "faded" swatch when the lens fades almost empty land (lenses.json sparse_rule; world.js applyLens).
+  function sparseSwatch(l, cls) {
+    if (!l.sparse || !l.sparseRule) return "";
+    return `<span class="${cls}" title="${esc(l.sparseRule)}"><i class="lg-nodata-sw" style="background:linear-gradient(90deg,${esc(l.ramp.at(-1))} 0 50%,#5b5e52 50%)"></i><span>faded: &lt; 1 person/km²</span></span>`;
+  }
   // "by SA3" / "by TA" / "by region" / "per hex" beside the lens name (lens.unit_level).
   function levelHtml(l) {
     const lv = lensLevel(l, lensFile);
@@ -343,7 +348,7 @@ export function initLensDock(opts) {
     const counts = catCounts(l);
     const sw = l.categories.map((c, k) => `<button type="button" class="lg-cat" data-k="${k}" aria-pressed="false"
         title="${esc(c.description || c.name)} (${counts[k]} hexes)"><i style="background:${esc(c.color || l.ramp[k] || "#888")}"></i><span>${esc(c.name)}</span></button>`).join("")
-      + noDataSwatch(l, "lg-nodata lg-nodata-cat");
+      + noDataSwatch(l, "lg-nodata lg-nodata-cat") + sparseSwatch(l, "lg-nodata lg-nodata-cat");
     legend.hidden = false;
     legend.innerHTML = `
       <div class="lg-head"><span class="lg-ic">${glyph(l, 18)}</span><span class="title">${esc(l.name)}</span>${levelHtml(l)}
@@ -413,7 +418,7 @@ export function initLensDock(opts) {
       </div>
       <div class="ticks">${ticks}</div>
       ${l.unit ? `<div class="lg-unit">${esc(l.unit)}</div>` : ""}
-      <div class="lg-meta">${hib}${noDataSwatch(l, "lg-nodata")}<span class="src">${l.unit ? esc(l.unit) + " · " : ""}${sourceLine(l)}</span></div>
+      <div class="lg-meta">${hib}${noDataSwatch(l, "lg-nodata")}${sparseSwatch(l, "lg-nodata")}<span class="src">${l.unit ? esc(l.unit) + " · " : ""}${sourceLine(l)}</span></div>
       <div class="lg-hint" aria-live="polite">Hover or drag the scale to show only that range</div>`;
     legend.querySelector(".lg-close").onclick = () => opts.onPick(null);
     legend.classList.toggle("expanded", legendExpanded);

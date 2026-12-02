@@ -79,7 +79,8 @@ def fields() -> list[dict]:
     f = {
         "code": _field("code", "Code", "text", None, "neutral", "statsnz_boundaries", "Stats NZ TA 2025 code (3 digits)."),
         "name": _field("name", "Territorial authority", "text", None, "neutral", "statsnz_boundaries",
-                       "TA name as Stats NZ publishes it."),
+                       "TA name as Stats NZ publishes it, with macrons where the official place name has them (Whangārei, "
+                       "Taupō, Whakatāne, Kaikōura, Kāpiti, Manawatū, Rangitīkei)."),
         "region": _field("region", "Region", "text", None, "neutral", "statsnz_concordance",
                          "ISO abbreviation of the region holding the TA's largest land part (Stats NZ SA2 land areas)."),
         "regions": _field("regions", "Regions", "text", None, "neutral", "statsnz_concordance",

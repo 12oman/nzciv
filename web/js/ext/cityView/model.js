@@ -147,7 +147,11 @@ export function buildModel(app, city) {
   const typeById = new Map((resources?.types || []).map((t) => [t.id, t]));
   const sites = [];
   items.forEach((it, index) => {
-    if (it.fua != null && String(it.fua) === String(city.id)) sites.push({ item: it, index, type: typeById.get(it.type) || null });
+    if (it.fua != null && String(it.fua) === String(city.id)) {
+      const ri = (w.raw.regions || []).findIndex((r) => r.abbr === it.region);
+      const regionName = ri >= 0 ? (app.data.regions?.[ri]?.name || w.raw.regions[ri].name) : it.region || null;
+      sites.push({ item: it, index, type: typeById.get(it.type) || null, regionName });
+    }
   });
   const catRank = { energy: 0, mineral: 1, agri: 2 };
   sites.sort((a, b) => (catRank[a.type?.category] ?? 3) - (catRank[b.type?.category] ?? 3)
@@ -174,7 +178,7 @@ export function buildModel(app, city) {
 
   // Industries (census) and GDP by industry (apportioned regional GDP). The map's districts are the real ones from
   // districts.json (Stats NZ Business Demography), placed by placeDistricts() once that file arrives; until then
-  // (and while districts.json is not built) there are none.
+  // (or if it fails to load) there are none.
   const inds = jobIndustries(city, nation);
   const gdpInds = gdpIndustries(city, nation);
   // District plaques go on footprint hexes near the centre that have no resource site and no other city; the rest
@@ -261,6 +265,6 @@ export function resourceValue(item, type, compact) {
   const ap = item.approx ? "≈" : "";
   if (/^tonnes/.test(u)) return `${ap}${compact(v)} t/yr`;
   if (/^kg/.test(u)) return `${ap}${compact(v)} kg/yr`;
-  if (/km²/.test(u)) return `${compact(v)} km² field`;
+  if (/km²/.test(u)) return `${compact(v)} km² permit`;
   return `${ap}${compact(v)} ${u}`.trim();
 }

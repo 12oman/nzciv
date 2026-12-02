@@ -92,7 +92,7 @@ class CategoricalLensTest(unittest.TestCase):
                 "categories": [{"id": "a", "name": "A", "color": "#aa0000"}, {"id": "b", "name": "B", "color": "#00aa00"},
                                {"id": "c", "name": "C", "color": "#0000aa"}],
                 "note": "Counts congregations' adherents, not residents' beliefs.",
-                "higher_is": "neutral", "source": "census23", "description": "d", "values": [0, 1, None, 2, None, None]}
+                "higher_is": "neutral", "source": "census23", "description": "d", "values": [0, 1, 2, None]}
 
     def run_lens(self, lens):
         web, interim = dataset()
@@ -109,7 +109,7 @@ class CategoricalLensTest(unittest.TestCase):
 
     def test_categorical_violations(self):
         cases = {
-            "values": lambda l: l.update(values=[0, 1.5, None, 3, None, None]),
+            "values": lambda l: l.update(values=[0, 1.5, 3, None]),
             "ramp": lambda l: l.update(ramp=["#aa0000", "#0000aa", "#00aa00"]),
             "domain": lambda l: l.update(domain=[0, 3]),
             "categories": lambda l: l.update(categories=[{"id": "a", "name": "A"}]),

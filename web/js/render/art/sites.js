@@ -1,10 +1,11 @@
-// Sites on hexes: military installations as forts, restricted ground (the big training and test ranges), wonder
-// tiles (national parks, research universities, landmarks), protected land around big parks, and wonder plaques.
+// Sites on hexes: NZ Defence Force camps and bases as forts, restricted ground (a training area, when a boundary
+// exists), wonder tiles (national parks, Great Walks, universities, heritage landmarks), protected land (the national
+// parks' hexes), and wonder plaques.
 // All original art drawn in code; painted once per (kind, size bucket) into sprites (render/art/sprites.js) and
 // stamped into the CACHED static map by ext/layers/ (never per frame).
 //
-//   FORT_KINDS, fortKind(component) → "army" | "navy" | "air" | "marines" | "guard" | "air_guard" | "reserve" | "other"
-//   drawFort(ctx, kind, x, y, size, {tier, joint, muted, coastal})   size = glyph width in ctx user units
+//   FORT_KINDS, fortKind(component) → "army" | "navy" | "air" | "joint" | "other"   (defence.json components)
+//   drawFort(ctx, kind, x, y, size, {tier, joint, muted, coastal, airfield})   size = glyph width in ctx user units
 //   drawRestricted(ctx, hatch, vp, o)                            hatched hexes + dashed boundary (see prepareCellSet)
 //   prepareCellSet(w, cells) → {path: Path2D, edges: Path2D, bbox}   hex area and its outer boundary, world km
 //   drawProtected(ctx, set, vp, o)                               protected land: soft green wash + dotted boundary
@@ -60,49 +61,43 @@ function flag(g, upx, x, y, h, col) {
 
 // --- forts ----------------------------------------------------------------------------------------------------------
 
-/** Component palettes: walls, roof / accent, flag. */
+/** Component palettes (defence.json components): walls, roof / accent, flag. */
 export const FORT_KINDS = {
   army: { name: "Army", wall: "#a8966a", accent: "#5f6b3a", flag: "#e0b44a", pad: "rgba(96,108,58,.72)" },
   navy: { name: "Navy", wall: "#98a4b2", accent: "#22406a", flag: "#e8e2d0", pad: "rgba(34,64,106,.62)" },
-  air: { name: "Air Force & Space Force", wall: "#b2bac4", accent: "#3a6aa8", flag: "#9cc4ec", pad: "rgba(58,106,168,.55)" },
-  marines: { name: "Marine Corps", wall: "#b0946e", accent: "#8a2a2a", flag: "#e2b84a", pad: "rgba(138,42,42,.6)" },
-  guard: { name: "Army National Guard", wall: "#a8a28c", accent: "#6a6a52", flag: "#cfc3a0", pad: "rgba(110,110,84,.55)" },
-  air_guard: { name: "Air National Guard", wall: "#aeb0b2", accent: "#5a6a7a", flag: "#b9c8d8", pad: "rgba(90,106,122,.55)" },
-  reserve: { name: "Reserve", wall: "#a49e92", accent: "#6a6258", flag: "#d8cfba", pad: "rgba(106,98,88,.5)" },
-  other: { name: "Defense agency", wall: "#a2a2a2", accent: "#4a4a5a", flag: "#d0d0d0", pad: "rgba(74,74,90,.5)" },
+  air: { name: "Air Force", wall: "#b2bac4", accent: "#3a6aa8", flag: "#9cc4ec", pad: "rgba(58,106,168,.55)" },
+  joint: { name: "Joint headquarters", wall: "#c4bca8", accent: "#3e4656", flag: "#e6c46a", pad: "rgba(70,76,92,.55)" },
+  other: { name: "Defence site", wall: "#a2a2a2", accent: "#4a4a5a", flag: "#d0d0d0", pad: "rgba(74,74,90,.5)" },
 };
 
-/** military.json component id → a fort kind above. */
+/** defence.json component id (army, navy, air_force, joint) → a fort kind above. */
 export function fortKind(component) {
   switch (component) {
     case "army": return "army";
     case "navy": return "navy";
     case "air_force": return "air";
-    case "marines": return "marines";
-    case "army_guard": return "guard";
-    case "air_guard": return "air_guard";
-    case "army_reserve": case "navy_reserve": case "air_force_reserve": case "marine_reserve": return "reserve";
+    case "joint": return "joint";
     default: return "other";
   }
 }
 
 /**
- * A fort glyph by component: Army = a star fort with bastions; Navy = a sea wall and quay with an anchor; Air = a
- * hangar and airstrip with a winged roundel; Marines = a palisade with a chevron banner; Guard / Reserve = a smaller
- * muted blockhouse. tier "major" adds a keep and a flag, "site" is a small outpost. joint = a gold ring at the base.
+ * A fort glyph by component: Army = a star fort with bastions; Navy = a sea wall and quay with an anchor; Air Force =
+ * a hangar and airstrip with a winged roundel and a red kiwi (the RNZAF roundel); Joint = a headquarters block with the
+ * three Services' flags; other = a small blockhouse. tier "major" adds a keep and a flag, "site" is a small outpost.
+ * joint = a gold ring at the base. Presence and capability, never conquest.
  */
 export function drawFort(ctx, kind, x, y, size, { tier = "base", joint = false, muted = false, coastal = true, airfield = false } = {}) {
-  // a Navy or Marine Corps air station is an airfield with the service's roundel, not a quay or a palisade
-  const air = airfield && (kind === "navy" || kind === "marines") ? 1 : 0;
+  // a Navy air station would be an airfield with an anchor roundel, not a quay (none in NZ today)
+  const air = airfield && kind === "navy" ? 1 : 0;
   const sea = kind === "navy" && coastal && !air ? 1 : 0;
   const key = `site:fort:${kind}:${tier}:${joint ? 1 : 0}:${muted ? 1 : 0}:${sea}:${air}`;
   stamp(ctx, key, x, y, size, { x0: -1.25, y0: -1.35, x1: 1.25, y1: 1.15 }, (g, upx) => paintFort(g, upx, kind, tier, joint, muted, !!sea, !!air));
 }
 
-/** True when a military.json installation name is an air station or airfield (NAS, MCAS, outlying field …). */
+/** True when a defence.json installation name is an air base or airfield (RNZAF Base …, … Airfield, … Aerodrome). */
 export function isAirfieldName(name) {
-  if (/\bAnnex\b/i.test(name || "")) return false; // e.g. Oceana's Dam Neck Annex is a training site, not a field
-  return /\bAir Station\b|\bNAS\b|\bMCAS\b|\bAir Facility\b|\bALF\b|\bN?OLF\b|Outlying (Landing )?Field|Air Field\b|Airfield\b/i.test(name || "");
+  return /\bRNZAF\b|\bAir Base\b|\bAirfield\b|\bAerodrome\b/i.test(name || "");
 }
 
 function paintFort(g, upx, kind, tier, joint, muted, sea, air = false) {
@@ -128,10 +123,10 @@ function paintFort(g, upx, kind, tier, joint, muted, sea, air = false) {
   g.save();
   g.scale(k, k);
   if (air) paintAirBase(g, upx / k, pal, tier, "anchor");
-  else if (kind === "army" || kind === "other") paintStarFort(g, upx / k, pal, tier);
+  else if (kind === "army") paintStarFort(g, upx / k, pal, tier);
   else if (kind === "navy") paintNavalFort(g, upx / k, pal, tier, sea);
-  else if (kind === "air" || kind === "air_guard") paintAirBase(g, upx / k, pal, tier);
-  else if (kind === "marines") paintPalisade(g, upx / k, pal, tier, true);
+  else if (kind === "air") paintAirBase(g, upx / k, pal, tier, "kiwi");
+  else if (kind === "joint") paintHeadquarters(g, upx / k, pal, tier);
   else paintPalisade(g, upx / k, pal, tier, false);
   g.restore();
   g.globalAlpha = 1;
@@ -244,7 +239,7 @@ function paintNavalFort(g, upx, pal, tier, sea) {
   }
 }
 
-function paintAirBase(g, upx, pal, tier, emblem = "star") {
+function paintAirBase(g, upx, pal, tier, emblem = "kiwi") {
   // airstrip, an arched hangar and a winged roundel
   g.save();
   g.translate(0, 0.42);
@@ -295,6 +290,19 @@ function paintAirBase(g, upx, pal, tier, emblem = "star") {
     g.moveTo(0.3, -0.18); g.quadraticCurveTo(0.42, -0.04, 0.54, -0.18);
     g.stroke();
     g.lineCap = "butt";
+  } else if (emblem === "kiwi") {
+    // the RNZAF roundel's red kiwi: a round body, a small head and a long beak, facing left
+    g.fillStyle = "#c8202e";
+    g.beginPath(); g.ellipse(0.46, -0.22, 0.11, 0.085, 0, 0, TAU); g.fill();
+    g.beginPath(); g.arc(0.35, -0.27, 0.045, 0, TAU); g.fill();
+    g.strokeStyle = "#c8202e";
+    g.lineCap = "round";
+    g.lineWidth = Math.max(1 / upx, 0.025);
+    g.beginPath();
+    g.moveTo(0.33, -0.26); g.quadraticCurveTo(0.27, -0.2, 0.23, -0.12);
+    g.moveTo(0.43, -0.14); g.lineTo(0.42, -0.08); g.moveTo(0.5, -0.14); g.lineTo(0.51, -0.08);
+    g.stroke();
+    g.lineCap = "butt";
   } else {
     g.beginPath();
     star(g, 0.42, -0.24, 0.17, 5, 0.42);
@@ -317,8 +325,27 @@ function paintAirBase(g, upx, pal, tier, emblem = "star") {
   }
 }
 
+function paintHeadquarters(g, upx, pal, tier) {
+  // a headquarters block: a stone-faced office building with a window grid and three flagpoles (Army, Navy, Air Force)
+  const h = tier === "major" ? 1.02 : 0.8;
+  g.beginPath(); g.rect(-0.78, 0.36 - h, 0.98, h);
+  g.fillStyle = pal.wall;
+  g.fill();
+  ink(g, upx, 1);
+  g.fillStyle = "rgba(0,0,0,.14)";
+  g.fillRect(-0.06, 0.36 - h, 0.26, h);
+  g.fillStyle = "#4a5a6e";
+  for (let r = 0; r < Math.floor((h - 0.2) / 0.17); r++) for (let c = 0; c < 4; c++) g.fillRect(-0.7 + c * 0.22, 0.36 - h + 0.1 + r * 0.17, 0.12, 0.09);
+  g.fillStyle = pal.accent;
+  g.fillRect(-0.82, 0.36 - h - 0.05, 1.06, 0.06);
+  g.fillStyle = "#2e2618";
+  g.fillRect(-0.38, 0.14, 0.16, 0.22);
+  const flags = ["#5f6b3a", "#22406a", "#3a6aa8"];
+  flags.forEach((col, i) => flag(g, upx, 0.42 + i * 0.2, 0.36, 0.86 - i * 0.04, col));
+}
+
 function paintPalisade(g, upx, pal, tier, chevron) {
-  // a timber palisade ring around a blockhouse (Marines get a chevron banner, Guard / Reserve a plain pennant)
+  // a timber palisade ring around a blockhouse (an unclassified defence site; `chevron` adds a banner)
   g.save();
   g.translate(0, 0.25);
   g.scale(1, 0.5);
@@ -467,9 +494,10 @@ export function drawProtected(ctx, sets, vp, o) {
 // --- wonders --------------------------------------------------------------------------------------------------------
 
 export const WONDER_KINDS = {
-  natural: { name: "Natural wonder", ring: "#8fd07a", base: "#3f6a34", icon: "w-park" },
-  university: { name: "Great university", ring: "#8fb8ec", base: "#2c4a78", icon: "w-university" },
-  landmark: { name: "Landmark", ring: "#ecc46a", base: "#6a4a1c", icon: "w-landmark" },
+  natural: { name: "National park", ring: "#8fd07a", base: "#3f6a34", icon: "w-park" },
+  recreation: { name: "Great Walk", ring: "#f0a860", base: "#5a4424", icon: "w-walk" },
+  university: { name: "University", ring: "#8fb8ec", base: "#2c4a78", icon: "w-university" },
+  landmark: { name: "Heritage landmark", ring: "#ecc46a", base: "#6a4a1c", icon: "w-landmark" },
 };
 
 /**
@@ -477,18 +505,19 @@ export const WONDER_KINDS = {
  * maps wonder ids to motifs); `variant` only picks a fallback for an id it does not know.
  */
 export const WONDER_MOTIFS = {
-  natural: ["peak", "canyon", "forest", "desert", "geyser", "coast", "bridge", "dam", "arch", "obelisk"],
+  natural: ["peak", "fiord", "volcano", "river", "forest", "coast", "geyser", "obelisk"],
+  recreation: ["track"],
   university: ["hall", "redhall", "spire"],
-  landmark: ["statue", "mission", "gantry", "mound", "adobe", "ballpark", "brickhall", "rotunda", "carved", "quarter", "flight", "spike", "dam", "obelisk", "arch", "memorial"],
+  landmark: ["portico", "chapel", "cottage", "castle", "hull", "incline", "bridge", "brickhall", "rotunda", "memorial", "dam", "obelisk"],
 };
 export const MOTIF_LABELS = {
-  peak: "Snow peak", canyon: "Canyon", forest: "Forest", desert: "Desert", geyser: "Hot springs & geysers", coast: "Coast & lighthouse",
-  bridge: "Bridge", dam: "Dam", arch: "Steel arch", obelisk: "Obelisk", hall: "Domed hall", redhall: "Domed hall (red)",
-  spire: "Bell tower", statue: "Statue", mission: "Mission", gantry: "Launch tower", mound: "Earth mound", adobe: "Pueblo",
-  ballpark: "Ballpark", brickhall: "Brick hall", rotunda: "Rotunda", carved: "Carved mountain", quarter: "Old quarter",
-  flight: "First flight", spike: "Golden spike", memorial: "Memorial arch",
+  peak: "Snow peak", fiord: "Fiord", volcano: "Volcano", river: "River & lake", forest: "Forest", geyser: "Hot springs & geysers",
+  coast: "Coast & lighthouse", track: "Great Walk track & hut", bridge: "Suspension bridge", dam: "Dam", obelisk: "Obelisk",
+  hall: "Domed hall", redhall: "Domed hall (red)", spire: "Clock tower", brickhall: "Brick hall", rotunda: "Rotunda",
+  memorial: "Memorial arch", portico: "Neoclassical front", chapel: "Gothic church", cottage: "Colonial house",
+  castle: "Castle", hull: "Ship's hull", incline: "Coal incline",
 };
-const FALLBACK = { natural: ["peak", "forest", "canyon"], university: ["hall", "redhall", "spire"], landmark: ["obelisk", "memorial", "rotunda"] };
+const FALLBACK = { natural: ["peak", "forest", "river"], recreation: ["track", "track", "track"], university: ["hall", "redhall", "spire"], landmark: ["obelisk", "memorial", "rotunda"] };
 
 /**
  * A wonder tile: a raised round plinth with a gold rim (the wonder "seal"), and the wonder itself on top, drawn from
@@ -710,38 +739,6 @@ function water(g, upx, y0 = 0.2) {
   g.restore();
 }
 
-function paintCanyon(g, upx) {
-  // far butte, then two mesas with a gorge and a river between
-  poly(g, [-0.2, 0.1, -0.14, -0.86, 0.12, -0.92, 0.18, 0.1]);
-  fillInk(g, upx, "#c98256", 0.9);
-  const left = [-0.94, 0.36, -0.94, -0.3, -0.84, -0.44, -0.4, -0.44, -0.3, -0.3, -0.24, -0.1, -0.12, 0.36];
-  const right = [0.06, 0.36, 0.16, -0.5, 0.26, -0.66, 0.84, -0.66, 0.94, -0.5, 0.94, 0.36];
-  for (const pts of [left, right]) {
-    poly(g, pts);
-    g.fillStyle = "#b85a34";
-    g.fill();
-    g.save();
-    g.clip();
-    g.strokeStyle = "rgba(255,214,160,.6)";
-    g.lineWidth = Math.max(1 / upx, 0.05);
-    g.beginPath();
-    for (const y of [-0.42, -0.24, -0.04, 0.16]) { g.moveTo(-1, y); g.lineTo(1, y + 0.03); }
-    g.stroke();
-    g.fillStyle = "rgba(60,20,6,.22)";
-    g.fillRect(pts === left ? -0.4 : 0.6, -1, 0.4, 2);
-    g.restore();
-    poly(g, pts);
-    ink(g, upx, 1.1);
-  }
-  // gorge shadow and river
-  poly(g, [-0.12, 0.36, -0.2, -0.05, 0.12, -0.05, 0.06, 0.36]);
-  g.fillStyle = "#6a2e18";
-  g.fill();
-  poly(g, [-0.06, 0.36, -0.03, 0.02, 0.02, 0.02, 0.04, 0.36]);
-  g.fillStyle = "#5fa8d8";
-  g.fill();
-}
-
 function paintForest(g, upx) {
   // a blue-green ridge in the haze, then a valley of pines and broadleaf trees
   g.beginPath();
@@ -760,38 +757,6 @@ function paintForest(g, upx) {
   roundTree(g, upx, 0.3, 0.42, 0.3, "#5f8f3e");
   pine(g, upx, 0.64, 0.42, 0.66);
   pine(g, upx, 0.06, 0.5, 0.42, "#2a5230");
-}
-
-function joshua(g, upx, x, y, h) {
-  g.strokeStyle = "#6a4e30";
-  g.lineCap = "round";
-  g.lineWidth = Math.max(1.6 / upx, h * 0.1);
-  g.beginPath();
-  g.moveTo(x, y); g.lineTo(x, y - h * 0.55);
-  g.moveTo(x, y - h * 0.5); g.quadraticCurveTo(x - h * 0.3, y - h * 0.55, x - h * 0.32, y - h * 0.85);
-  g.moveTo(x, y - h * 0.55); g.quadraticCurveTo(x + h * 0.15, y - h * 0.7, x + h * 0.08, y - h * 0.95);
-  g.moveTo(x, y - h * 0.45); g.quadraticCurveTo(x + h * 0.35, y - h * 0.45, x + h * 0.4, y - h * 0.7);
-  g.stroke();
-  for (const [tx, ty] of [[x - h * 0.32, y - h * 0.85], [x + h * 0.08, y - h * 0.95], [x + h * 0.4, y - h * 0.7]]) {
-    star(g, tx, ty, h * 0.13, 7, 0.4);
-    fillInk(g, upx, "#6f8f3a", 0.7);
-  }
-}
-
-function paintDesert(g, upx) {
-  g.fillStyle = "#f0b04a";
-  g.beginPath(); g.arc(0.56, -0.86, 0.2, 0, TAU); g.fill();
-  g.beginPath();
-  g.moveTo(-0.95, 0.36); g.bezierCurveTo(-0.6, -0.12, -0.25, -0.1, 0.05, 0.08); g.bezierCurveTo(0.35, -0.02, 0.7, -0.08, 0.95, 0.3); g.lineTo(0.95, 0.4); g.lineTo(-0.95, 0.4);
-  g.closePath();
-  fillInk(g, upx, "#d9b37a", 0.9);
-  // granite boulders
-  for (const [bx, by, r] of [[0.48, 0.18, 0.22], [0.7, 0.24, 0.15], [-0.62, 0.22, 0.14]]) {
-    g.beginPath(); g.ellipse(bx, by, r, r * 0.8, 0, 0, TAU);
-    fillInk(g, upx, "#b8916a", 0.8);
-  }
-  joshua(g, upx, -0.18, 0.4, 1.15);
-  joshua(g, upx, 0.32, 0.34, 0.7);
 }
 
 function paintGeyser(g, upx) {
@@ -915,196 +880,6 @@ function paintDam(g, upx) {
   g.fillStyle = "#5fa8d8"; g.fill();
 }
 
-function paintSteelArch(g, upx) {
-  pine(g, upx, -0.82, 0.42, 0.34, "#4a7a3a");
-  pine(g, upx, 0.82, 0.42, 0.34, "#4a7a3a");
-  g.beginPath();
-  g.moveTo(-0.72, 0.36);
-  g.bezierCurveTo(-0.62, -0.7, -0.22, -1.32, 0, -1.32);
-  g.bezierCurveTo(0.22, -1.32, 0.62, -0.7, 0.72, 0.36);
-  g.lineTo(0.56, 0.36);
-  g.bezierCurveTo(0.48, -0.6, 0.18, -1.14, 0, -1.14);
-  g.bezierCurveTo(-0.18, -1.14, -0.48, -0.6, -0.56, 0.36);
-  g.closePath();
-  const gr = g.createLinearGradient(-0.7, 0, 0.7, 0);
-  gr.addColorStop(0, "#f4f6f8"); gr.addColorStop(0.45, "#b8c0c8"); gr.addColorStop(1, "#7a848e");
-  fillInk(g, upx, gr, 1.1);
-}
-
-function paintStatue(g, upx) {
-  // pedestal
-  poly(g, [-0.42, 0.36, -0.42, 0.06, -0.3, -0.02, 0.3, -0.02, 0.42, 0.06, 0.42, 0.36]);
-  fillInk(g, upx, "#d8ccb0", 1);
-  g.fillStyle = "rgba(0,0,0,.12)";
-  g.fillRect(0.12, 0.04, 0.28, 0.32);
-  const cu = "#6fae9a";
-  // robe
-  poly(g, [-0.26, -0.02, -0.18, -0.62, -0.04, -0.76, 0.1, -0.74, 0.2, -0.58, 0.24, -0.02]);
-  fillInk(g, upx, cu, 1);
-  g.strokeStyle = "rgba(30,70,60,.55)";
-  g.lineWidth = 0.8 / upx;
-  g.beginPath(); g.moveTo(-0.1, -0.6); g.lineTo(-0.14, -0.04); g.moveTo(0.06, -0.62); g.lineTo(0.1, -0.04); g.stroke();
-  // raised arm and torch
-  poly(g, [0.06, -0.72, 0.16, -0.76, 0.26, -1.12, 0.18, -1.14]);
-  fillInk(g, upx, cu, 0.9);
-  g.beginPath(); g.moveTo(0.22, -1.14); g.quadraticCurveTo(0.12, -1.3, 0.24, -1.42); g.quadraticCurveTo(0.36, -1.28, 0.26, -1.14); g.closePath();
-  fillInk(g, upx, "#f2b63a", 0.8);
-  // tablet
-  poly(g, [-0.3, -0.5, -0.14, -0.54, -0.1, -0.28, -0.26, -0.24]);
-  fillInk(g, upx, "#5f9e8a", 0.8);
-  // head and crown
-  g.beginPath(); g.arc(-0.02, -0.86, 0.1, 0, TAU);
-  fillInk(g, upx, cu, 0.9);
-  g.strokeStyle = cu;
-  g.lineWidth = Math.max(1 / upx, 0.04);
-  g.beginPath();
-  for (let k = 0; k < 5; k++) {
-    const a = -Math.PI * (0.18 + 0.16 * k);
-    g.moveTo(-0.02 + 0.1 * Math.cos(a), -0.88 + 0.1 * Math.sin(a)); g.lineTo(-0.02 + 0.22 * Math.cos(a), -0.88 + 0.22 * Math.sin(a));
-  }
-  g.stroke();
-}
-
-function paintMission(g, upx) {
-  const stone = "#e6d6b2";
-  g.beginPath();
-  g.moveTo(-0.8, 0.36); g.lineTo(-0.8, -0.3); g.lineTo(-0.3, -0.3);
-  g.bezierCurveTo(-0.28, -0.6, -0.14, -0.66, -0.12, -0.84); g.quadraticCurveTo(0, -0.96, 0.12, -0.84);
-  g.bezierCurveTo(0.14, -0.66, 0.28, -0.6, 0.3, -0.3); g.lineTo(0.8, -0.3); g.lineTo(0.8, 0.36); g.closePath();
-  fillInk(g, upx, stone, 1.1);
-  g.fillStyle = "rgba(120,90,50,.18)";
-  g.fillRect(0.4, -0.3, 0.4, 0.66);
-  // cornice
-  g.fillStyle = "#cdbb94";
-  g.fillRect(-0.84, -0.34, 1.68, 0.07);
-  // arched door
-  g.beginPath(); g.moveTo(-0.16, 0.36); g.lineTo(-0.16, 0.0); g.arc(0, 0.0, 0.16, Math.PI, 0); g.lineTo(0.16, 0.36); g.closePath();
-  fillInk(g, upx, "#4a3420", 0.9);
-  // niches and windows
-  g.fillStyle = "#8a7656";
-  for (const x of [-0.5, 0.5]) {
-    g.beginPath(); g.moveTo(x - 0.07, 0.12); g.lineTo(x - 0.07, -0.08); g.arc(x, -0.08, 0.07, Math.PI, 0); g.lineTo(x + 0.07, 0.12); g.closePath(); g.fill();
-  }
-  g.beginPath(); g.arc(0, -0.5, 0.07, 0, TAU); g.fill();
-  // columns either side of the door
-  g.fillStyle = "#d4c29c";
-  for (const x of [-0.3, -0.24, 0.2, 0.26]) g.fillRect(x, -0.22, 0.04, 0.58);
-}
-
-function paintGantry(g, upx) {
-  // pad
-  poly(g, [-0.8, 0.36, -0.7, 0.2, 0.7, 0.2, 0.8, 0.36]);
-  fillInk(g, upx, "#9aa0a6", 0.9);
-  // lattice tower
-  const red = "#c04a32";
-  g.strokeStyle = red;
-  g.lineWidth = Math.max(1 / upx, 0.04);
-  g.beginPath();
-  g.moveTo(-0.58, 0.2); g.lineTo(-0.58, -1.12); g.moveTo(-0.3, 0.2); g.lineTo(-0.3, -1.12);
-  for (let y = 0.2; y > -1.1; y -= 0.22) { g.moveTo(-0.58, y); g.lineTo(-0.3, y - 0.22); g.moveTo(-0.58, y - 0.22); g.lineTo(-0.3, y); g.moveTo(-0.58, y); g.lineTo(-0.3, y); }
-  g.moveTo(-0.3, -0.7); g.lineTo(0.02, -0.7); g.moveTo(-0.3, -0.36); g.lineTo(0.02, -0.36);
-  g.stroke();
-  g.beginPath(); g.rect(-0.64, -1.2, 0.4, 0.08);
-  fillInk(g, upx, red, 0.8);
-  // rocket
-  g.beginPath();
-  g.moveTo(0.1, 0.14); g.lineTo(0.1, -0.84); g.quadraticCurveTo(0.1, -1.14, 0.22, -1.3); g.quadraticCurveTo(0.34, -1.14, 0.34, -0.84); g.lineTo(0.34, 0.14); g.closePath();
-  fillInk(g, upx, "#f4f1ea", 1);
-  g.fillStyle = "#2a2e36";
-  g.fillRect(0.1, -0.5, 0.24, 0.06);
-  poly(g, [0.1, 0.14, 0.1, -0.12, 0.0, 0.18]);
-  fillInk(g, upx, "#2a2e36", 0.8);
-  poly(g, [0.34, 0.14, 0.34, -0.12, 0.44, 0.18]);
-  fillInk(g, upx, "#2a2e36", 0.8);
-  // exhaust cloud
-  g.beginPath();
-  for (const [cx, cy, r] of [[0.0, 0.3, 0.12], [0.22, 0.3, 0.16], [0.46, 0.3, 0.12]]) { g.moveTo(cx + r, cy); g.arc(cx, cy, r, 0, TAU); }
-  g.fillStyle = "rgba(240,240,236,.9)";
-  g.fill();
-}
-
-function paintMound(g, upx) {
-  // a flat-topped earthen platform mound with a stair and a thatched temple house
-  poly(g, [-0.92, 0.36, -0.52, -0.38, 0.52, -0.38, 0.92, 0.36]);
-  fillInk(g, upx, "#7f9048", 1.1);
-  g.fillStyle = "rgba(40,50,10,.18)";
-  poly(g, [0.52, -0.38, 0.92, 0.36, 0.5, 0.36]);
-  g.fill();
-  poly(g, [-0.1, 0.36, -0.06, -0.38, 0.06, -0.38, 0.1, 0.36]);
-  g.fillStyle = "#b89a62";
-  g.fill();
-  g.strokeStyle = "rgba(80,60,30,.6)";
-  g.lineWidth = 0.7 / upx;
-  g.beginPath();
-  for (let y = -0.28; y < 0.36; y += 0.12) { g.moveTo(-0.1, y); g.lineTo(0.1, y); }
-  g.stroke();
-  g.beginPath(); g.rect(-0.3, -0.66, 0.6, 0.28);
-  fillInk(g, upx, "#b0844e", 0.9);
-  poly(g, [-0.42, -0.62, 0, -1.0, 0.42, -0.62]);
-  fillInk(g, upx, "#c9a860", 0.9);
-  g.fillStyle = "#3a2a18";
-  g.fillRect(-0.06, -0.56, 0.12, 0.18);
-}
-
-function paintAdobe(g, upx) {
-  const mud = "#c89466", shade = "#a8764c";
-  const blocks = [[-0.86, -0.06, 0.7, 0.42], [-0.6, -0.42, 0.62, 0.36], [-0.34, -0.74, 0.5, 0.32], [-0.16, -0.06, 0.6, 0.42], [0.3, -0.34, 0.58, 0.7]];
-  for (const [x, y, w, h] of blocks) {
-    g.beginPath(); g.rect(x, y, w, h);
-    fillInk(g, upx, mud, 1);
-    g.fillStyle = shade;
-    g.fillRect(x + w - 0.08, y, 0.08, h);
-  }
-  // vigas (roof beams)
-  g.strokeStyle = "#4a3420";
-  g.lineWidth = Math.max(1 / upx, 0.035);
-  g.beginPath();
-  for (const [x, y, w] of blocks) for (let k = 1; k < 4; k++) { const vx = x + (w * k) / 4; g.moveTo(vx, y + 0.06); g.lineTo(vx + 0.05, y + 0.08); }
-  g.stroke();
-  // doors and windows
-  g.fillStyle = "#3a2618";
-  for (const [x, y] of [[-0.7, 0.12], [-0.4, -0.26], [0.02, 0.1], [0.5, -0.16], [-0.18, -0.6]]) g.fillRect(x, y, 0.1, 0.14);
-  // ladder
-  g.strokeStyle = "#7a5a34";
-  g.lineWidth = Math.max(1 / upx, 0.03);
-  g.beginPath();
-  g.moveTo(0.14, 0.36); g.lineTo(0.22, -0.2); g.moveTo(0.26, 0.36); g.lineTo(0.34, -0.2);
-  for (let k = 0; k < 5; k++) { const y = 0.28 - k * 0.11; g.moveTo(0.15 + k * 0.015, y); g.lineTo(0.27 + k * 0.015, y); }
-  g.stroke();
-}
-
-function paintBallpark(g, upx) {
-  // a brick grandstand bowl around a green diamond, with light towers
-  g.beginPath(); g.ellipse(0, 0.0, 0.92, 0.42, 0, 0, TAU);
-  fillInk(g, upx, "#9a3e2e", 1.1);
-  g.beginPath(); g.ellipse(0, 0.02, 0.74, 0.3, 0, 0, TAU);
-  g.fillStyle = "#3f7a3a";
-  g.fill();
-  g.strokeStyle = "#2f6a2c";
-  g.lineWidth = Math.max(1.4 / upx, 0.06);
-  g.stroke();
-  poly(g, [0, 0.26, -0.24, 0.06, 0, -0.08, 0.24, 0.06]);
-  g.fillStyle = "#c89a62";
-  g.fill();
-  poly(g, [0, 0.2, -0.16, 0.06, 0, -0.03, 0.16, 0.06]);
-  g.fillStyle = "#4f8a42";
-  g.fill();
-  // scoreboard
-  g.beginPath(); g.rect(-0.22, -0.68, 0.44, 0.26);
-  fillInk(g, upx, "#2f5a34", 0.9);
-  g.fillStyle = "#f4f1ea";
-  for (let k = 0; k < 4; k++) g.fillRect(-0.16 + k * 0.09, -0.6, 0.05, 0.08);
-  g.fillStyle = "#3a2a1c";
-  g.fillRect(-0.02, -0.42, 0.04, 0.1);
-  // light towers
-  for (const tx of [-0.8, 0.8]) {
-    g.fillStyle = "#3a3430";
-    g.fillRect(tx - 0.025, -0.9, 0.05, 0.9);
-    g.beginPath(); g.rect(tx - 0.14, -1.02, 0.28, 0.14);
-    fillInk(g, upx, "#f6e8a0", 0.8);
-  }
-}
-
 function paintBrickHall(g, upx) {
   const brick = "#a5503a";
   g.beginPath(); g.rect(-0.9, -0.24, 1.8, 0.6);
@@ -1132,138 +907,275 @@ function paintBrickHall(g, upx) {
   g.fillRect(0.18, -0.3, 0.74, 0.07);
 }
 
-function paintCarved(g, upx) {
-  // a granite ridge with four carved heads
-  g.beginPath();
-  g.moveTo(-0.95, 0.36); g.lineTo(-0.9, -0.3); g.lineTo(-0.7, -0.62); g.lineTo(-0.3, -0.86); g.lineTo(0.1, -0.9); g.lineTo(0.5, -0.76);
-  g.lineTo(0.8, -0.5); g.lineTo(0.95, -0.1); g.lineTo(0.95, 0.36); g.closePath();
-  fillInk(g, upx, "#8f959c", 1.1);
-  // talus
-  g.beginPath(); g.moveTo(-0.9, 0.36); g.quadraticCurveTo(0, -0.02, 0.9, 0.36); g.closePath();
-  g.fillStyle = "#b0aaa0"; g.fill();
-  for (const [hx, hy, r] of [[-0.54, -0.42, 0.17], [-0.2, -0.5, 0.18], [0.12, -0.48, 0.16], [0.44, -0.4, 0.16]]) {
-    g.beginPath(); g.ellipse(hx, hy, r * 0.8, r, 0, 0, TAU);
-    fillInk(g, upx, "#c6c8c8", 0.9);
-    g.fillStyle = "rgba(40,44,50,.35)";
-    g.beginPath(); g.ellipse(hx + r * 0.3, hy + r * 0.1, r * 0.35, r * 0.8, 0, 0, TAU); g.fill();
-    g.fillStyle = "rgba(40,44,50,.5)";
-    g.fillRect(hx - r * 0.4, hy - r * 0.2, r * 0.25, r * 0.12);
-    g.fillRect(hx + r * 0.1, hy - r * 0.2, r * 0.25, r * 0.12);
-  }
-  pine(g, upx, -0.72, 0.42, 0.42);
-  pine(g, upx, 0.66, 0.44, 0.46);
-  pine(g, upx, 0.84, 0.4, 0.36, "#3a6a3a");
+// --- NZ motifs (M5): fiord, volcano, river, Great Walk track, chapel, colonial house, ship hull, coal incline,
+// castle, neoclassical portico. Plain scenery and buildings only: no carved meeting houses, marae or wāhi tapu.
+
+function paintFiord(g, upx) {
+  // a fiord: sheer bush-clad walls dropping into dark water, a spire peak with snow, a waterfall and low mist
+  water(g, upx, 0.06);
+  poly(g, [0.04, 0.3, 0.26, -0.36, 0.46, -1.32, 0.6, -0.62, 0.96, -0.34, 0.96, 0.28]);
+  fillInk(g, upx, "#4f6e5c", 1.1);
+  poly(g, [0.46, -1.32, 0.56, -0.98, 0.48, -1.04, 0.4, -0.96]);
+  g.fillStyle = "#f4f6fa"; g.fill();
+  g.fillStyle = "rgba(0,0,0,.18)";
+  poly(g, [0.46, -1.32, 0.96, -0.34, 0.96, 0.28, 0.6, 0.28, 0.6, -0.62]); g.fill();
+  poly(g, [-0.96, 0.3, -0.96, -0.86, -0.72, -1.02, -0.5, -0.62, -0.34, 0.06, -0.24, 0.3]);
+  fillInk(g, upx, "#3d6449", 1.1);
+  poly(g, [-0.72, -1.02, -0.62, -0.84, -0.78, -0.88]);
+  g.fillStyle = "#f4f6fa"; g.fill();
+  // waterfall down the left wall into a splash
+  poly(g, [-0.56, -0.6, -0.48, -0.6, -0.36, 0.2, -0.46, 0.2]);
+  g.fillStyle = "#e6f3fa"; g.fill();
+  g.beginPath(); g.ellipse(-0.4, 0.22, 0.14, 0.04, 0, 0, TAU); g.fill();
+  // mist band
+  g.fillStyle = "rgba(238,244,248,.6)";
+  g.beginPath(); g.ellipse(0.0, -0.22, 0.9, 0.08, -0.05, 0, TAU); g.fill();
 }
 
-function paintQuarter(g, upx) {
-  // a cathedral front (stone towers, slate spires, crosses) behind a row of balconied townhouses
-  g.beginPath(); g.rect(-0.46, -0.62, 0.92, 0.4);
-  fillInk(g, upx, "#d9ccb2", 0.9); // nave front
-  for (const [x, w, top] of [[-0.46, 0.22, -0.86], [0.24, 0.22, -0.86], [-0.12, 0.24, -0.98]]) {
-    g.beginPath(); g.rect(x, top, w, -top - 0.22);
-    fillInk(g, upx, "#e4d8c0", 0.9); // stone tower
-    g.fillStyle = "#3e3a36";
-    g.fillRect(x + w * 0.32, top + 0.1, w * 0.36, 0.14); // belfry opening
-    const tip = top - (x === -0.12 ? 0.42 : 0.34);
-    poly(g, [x - 0.02, top, x + w / 2, tip, x + w + 0.02, top]);
-    fillInk(g, upx, "#4c5866", 0.9); // slate spire
-    g.strokeStyle = "#2a2622";
-    g.lineWidth = Math.max(1.1 / upx, 0.04);
-    g.beginPath(); // cross finial
-    g.moveTo(x + w / 2, tip); g.lineTo(x + w / 2, tip - 0.16);
-    g.moveTo(x + w / 2 - 0.05, tip - 0.1); g.lineTo(x + w / 2 + 0.05, tip - 0.1);
-    g.stroke();
-  }
-  const houses = [[-0.9, "#e8b96a"], [-0.3, "#8fb8a8"], [0.3, "#d88a7a"]];
-  for (const [x, col] of houses) {
-    g.beginPath(); g.rect(x, -0.3, 0.6, 0.66);
-    fillInk(g, upx, col, 1);
-    g.fillStyle = "#2f4a3a";
-    for (const dx of [0.08, 0.34]) { g.fillRect(x + dx, -0.22, 0.18, 0.18); g.fillRect(x + dx, 0.08, 0.18, 0.24); }
-    // iron balcony
-    g.strokeStyle = "#1c1a18";
-    g.lineWidth = Math.max(1 / upx, 0.035);
-    g.beginPath();
-    g.moveTo(x + 0.02, 0.0); g.lineTo(x + 0.58, 0.0); g.moveTo(x + 0.02, -0.08); g.lineTo(x + 0.58, -0.08);
-    for (let k = 0; k <= 8; k++) { g.moveTo(x + 0.04 + k * 0.065, -0.08); g.lineTo(x + 0.04 + k * 0.065, 0.0); }
-    g.stroke();
-    g.fillStyle = "#4a3a2e";
-    g.fillRect(x - 0.02, -0.34, 0.64, 0.06);
-  }
-}
-
-function paintFlight(g, upx) {
-  // a grassy dune with the granite pylon, and a large early biplane banking over it
-  g.beginPath(); g.moveTo(-0.95, 0.36); g.bezierCurveTo(-0.5, -0.3, 0.5, -0.3, 0.95, 0.36); g.closePath();
-  fillInk(g, upx, "#a8b46a", 1);
-  poly(g, [-0.5, -0.04, -0.46, -0.6, -0.4, -0.66, -0.34, -0.6, -0.3, -0.04]);
-  fillInk(g, upx, "#e4dccc", 1);
-  g.save();
-  g.translate(0.22, -0.86);
-  g.rotate(-0.22);
-  const W = 0.78, wingH = 0.1;
-  // struts between the wings
-  g.strokeStyle = "#3a2c1c";
-  g.lineWidth = Math.max(1.1 / upx, 0.04);
+function paintVolcano(g, upx) {
+  // a cone volcano with a snow cap, a faint steam wisp, and tussock in front
+  poly(g, [-0.96, 0.36, -0.28, -0.84, -0.12, -0.92, 0.12, -0.92, 0.28, -0.84, 0.96, 0.36]);
+  fillInk(g, upx, "#7d6c62", 1.1);
+  g.fillStyle = "rgba(0,0,0,.18)";
+  poly(g, [0.12, -0.92, 0.28, -0.84, 0.96, 0.36, 0.2, 0.36]); g.fill();
+  poly(g, [-0.28, -0.84, -0.12, -0.92, 0.12, -0.92, 0.28, -0.84, 0.42, -0.6, 0.26, -0.66, 0.14, -0.54, 0.0, -0.66, -0.14, -0.52, -0.26, -0.64, -0.42, -0.58]);
+  fillInk(g, upx, "#f4f6fa", 0.8);
+  g.beginPath(); g.ellipse(0, -0.91, 0.12, 0.03, 0, 0, TAU);
+  g.fillStyle = "#4a3e38"; g.fill();
+  g.fillStyle = "rgba(246,248,250,.85)";
   g.beginPath();
-  for (const dx of [-0.6, -0.3, 0.3, 0.6]) { g.moveTo(dx * W, -0.2); g.lineTo(dx * W, 0.04); }
+  for (const [px, py, r] of [[0.04, -1.04, 0.07], [0.12, -1.16, 0.09], [0.06, -1.3, 0.08]]) { g.moveTo(px + r, py); g.arc(px, py, r, 0, TAU); }
+  g.fill();
+  g.beginPath();
+  g.moveTo(-0.96, 0.4); g.bezierCurveTo(-0.6, 0.12, -0.2, 0.2, 0.1, 0.18); g.bezierCurveTo(0.5, 0.14, 0.8, 0.2, 0.96, 0.4); g.closePath();
+  fillInk(g, upx, "#b9a25a", 0.9);
+  g.strokeStyle = "#8a7a3a";
+  g.lineWidth = Math.max(0.8 / upx, 0.03);
+  g.beginPath();
+  for (const x of [-0.7, -0.5, -0.1, 0.3, 0.62]) { g.moveTo(x, 0.3); g.lineTo(x - 0.05, 0.16); g.moveTo(x, 0.3); g.lineTo(x + 0.05, 0.17); }
   g.stroke();
-  // lower wing, fuselage and tail, upper wing (canvas-covered, dark outline so it reads at small size)
-  g.beginPath(); g.rect(-W, 0.02, W * 2, wingH);
-  fillInk(g, upx, "#e8d9a8", 1.1);
-  poly(g, [-0.16, -0.06, 0.62, -0.02, 0.62, 0.06, -0.16, 0.1]);
-  fillInk(g, upx, "#8a5a32", 1);
-  poly(g, [0.54, -0.22, 0.68, -0.22, 0.68, 0.06, 0.58, 0.06]);
-  fillInk(g, upx, "#e8d9a8", 1); // rudder
-  g.beginPath(); g.rect(-W, -0.24, W * 2, wingH);
-  fillInk(g, upx, "#f1e6bf", 1.1);
-  // propellers
-  g.fillStyle = "#3a2c1c";
-  g.fillRect(-0.24, -0.16, 0.05, 0.3);
-  g.restore();
 }
 
-function paintSpike(g, upx) {
-  // desert ground, a rail line meeting in the middle, a small steam engine, and the gold spike standing tall
-  g.beginPath(); g.moveTo(-0.95, 0.36); g.bezierCurveTo(-0.5, -0.12, 0.5, -0.12, 0.95, 0.36); g.closePath();
-  fillInk(g, upx, "#c8b27a", 1);
-  // ties and rails, a little perspective
-  g.fillStyle = "#6a4a2c";
-  for (let k = -4; k <= 4; k++) g.fillRect(k * 0.19 - 0.03, 0.02, 0.06, 0.18);
-  g.strokeStyle = "#2e2c2a";
-  g.lineWidth = Math.max(1.2 / upx, 0.045);
-  g.beginPath(); g.moveTo(-0.86, 0.06); g.lineTo(0.86, 0.06); g.moveTo(-0.86, 0.16); g.lineTo(0.86, 0.16); g.stroke();
-  // locomotive on the left, facing the spike
-  g.beginPath(); g.rect(-0.86, -0.3, 0.34, 0.32);
-  fillInk(g, upx, "#3a2e2a", 1); // cab
-  g.beginPath(); g.rect(-0.54, -0.2, 0.36, 0.22);
-  fillInk(g, upx, "#2a2a30", 1); // boiler
-  poly(g, [-0.36, -0.2, -0.4, -0.5, -0.24, -0.5, -0.28, -0.2]);
-  fillInk(g, upx, "#2a2a30", 1); // funnel stack
-  poly(g, [-0.18, -0.04, -0.06, 0.06, -0.18, 0.06]);
-  fillInk(g, upx, "#b8433a", 0.9); // cow-catcher
-  g.fillStyle = "#c9a45c";
-  g.fillRect(-0.82, -0.26, 0.12, 0.1); // cab window glint
-  // the golden spike
-  poly(g, [0.28, -1.12, 0.44, -1.12, 0.42, -0.98, 0.39, 0.06, 0.36, 0.14, 0.33, 0.06, 0.3, -0.98]);
-  fillInk(g, upx, "#f0c848", 1.1);
-  g.fillStyle = "rgba(255,250,220,.7)";
-  g.fillRect(0.32, -0.96, 0.03, 0.9);
+function bushHill(g, upx, pts, col) {
+  poly(g, pts);
+  fillInk(g, upx, col, 1);
+}
+
+function paintRiver(g, upx) {
+  // a bush-clad river gorge (or lake) with a canoe
+  water(g, upx, -0.02);
+  bushHill(g, upx, [-0.96, 0.32, -0.96, -0.62, -0.7, -0.86, -0.42, -0.6, -0.28, -0.1, -0.14, 0.32], "#3f6a3e");
+  bushHill(g, upx, [0.96, 0.32, 0.96, -0.5, 0.7, -0.78, 0.44, -0.66, 0.24, -0.12, 0.12, 0.32], "#4a7744");
+  for (const [x, y, r] of [[-0.72, -0.5, 0.14], [-0.5, -0.32, 0.12], [0.62, -0.42, 0.13], [0.4, -0.24, 0.1]]) {
+    g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = "#2f5832"; g.fill();
+  }
+  // canoe with a paddler
+  poly(g, [-0.32, 0.2, 0.32, 0.2, 0.24, 0.27, -0.24, 0.27]);
+  fillInk(g, upx, "#c8742e", 0.8);
+  g.beginPath(); g.arc(0.02, 0.1, 0.05, 0, TAU); g.fillStyle = "#3a2a1e"; g.fill();
+  g.strokeStyle = "#3a2a1e";
+  g.lineWidth = Math.max(0.9 / upx, 0.03);
+  g.beginPath(); g.moveTo(-0.12, 0.04); g.lineTo(0.16, 0.32); g.stroke();
+}
+
+function paintTrack(g, upx) {
+  // a Great Walk: snowy range behind bush hills, a gravel track winding up to a back-country hut, an orange marker
+  poly(g, [-0.5, -0.2, -0.1, -1.06, 0.2, -0.7, 0.42, -0.94, 0.9, -0.2]);
+  fillInk(g, upx, "#8a96a4", 1);
+  poly(g, [-0.1, -1.06, 0.02, -0.82, -0.08, -0.86, -0.2, -0.8]);
+  g.fillStyle = "#f4f6fa"; g.fill();
+  poly(g, [0.42, -0.94, 0.52, -0.76, 0.4, -0.8, 0.34, -0.78]);
+  g.fill();
+  g.beginPath();
+  g.moveTo(-0.96, 0.36); g.lineTo(-0.96, -0.16); g.bezierCurveTo(-0.5, -0.5, 0.2, -0.36, 0.96, -0.2); g.lineTo(0.96, 0.36); g.closePath();
+  fillInk(g, upx, "#5d8a4a", 1);
+  for (const [x, y, r] of [[-0.78, -0.12, 0.14], [-0.56, -0.2, 0.12], [0.86, -0.02, 0.12]]) roundTree(g, upx, x, y + r * 1.2, r, "#3e6e3a");
+  // the track
+  g.strokeStyle = "#ead7a0";
+  g.lineCap = "round";
+  g.lineWidth = Math.max(1.6 / upx, 0.07);
+  g.beginPath();
+  g.moveTo(-0.6, 0.36); g.bezierCurveTo(-0.1, 0.24, -0.5, 0.02, 0.0, -0.06); g.quadraticCurveTo(0.2, -0.1, 0.3, -0.08);
+  g.stroke();
+  // hut: pale walls, red roof, a chimney
+  g.beginPath(); g.rect(0.28, -0.22, 0.5, 0.3);
+  fillInk(g, upx, "#e4dcc6", 1);
+  poly(g, [0.2, -0.2, 0.53, -0.5, 0.86, -0.2]);
+  fillInk(g, upx, "#b8402e", 1);
+  g.beginPath(); g.rect(0.66, -0.5, 0.07, 0.16);
+  fillInk(g, upx, "#6a6260", 0.8);
+  g.fillStyle = "#3a2c1e";
+  g.fillRect(0.47, -0.12, 0.1, 0.2);
+  // orange track marker on its post
+  g.fillStyle = "#4a3a2a";
+  g.fillRect(-0.36, -0.1, 0.035, 0.46);
+  poly(g, [-0.42, -0.1, -0.22, -0.1, -0.32, -0.28]);
+  fillInk(g, upx, "#f07a1e", 0.8);
+}
+
+function paintChapel(g, upx) {
+  // a small Gothic church: steep roof, lancet windows, a tower with a spire
+  g.beginPath(); g.rect(-0.84, -0.22, 1.06, 0.58);
+  fillInk(g, upx, "#ece4d0", 1);
+  poly(g, [-0.92, -0.2, -0.31, -0.72, 0.3, -0.2]);
+  fillInk(g, upx, "#4c5460", 1);
+  g.fillStyle = "#3a3440";
+  for (const x of [-0.66, -0.38, -0.1]) {
+    g.beginPath(); g.moveTo(x - 0.06, 0.2); g.lineTo(x - 0.06, -0.04); g.lineTo(x, -0.14); g.lineTo(x + 0.06, -0.04); g.lineTo(x + 0.06, 0.2); g.closePath(); g.fill();
+  }
+  g.beginPath(); g.rect(0.22, -0.66, 0.4, 1.02);
+  fillInk(g, upx, "#e2d8c0", 1);
+  poly(g, [0.18, -0.66, 0.42, -1.36, 0.66, -0.66]);
+  fillInk(g, upx, "#4c5460", 1);
+  g.strokeStyle = "#2a2622";
+  g.lineWidth = Math.max(1.1 / upx, 0.04);
+  g.beginPath(); g.moveTo(0.42, -1.36); g.lineTo(0.42, -1.46); g.moveTo(0.37, -1.41); g.lineTo(0.47, -1.41); g.stroke();
+  g.fillStyle = "#3a3440";
+  g.beginPath(); g.moveTo(0.34, 0.36); g.lineTo(0.34, 0.08); g.lineTo(0.42, -0.04); g.lineTo(0.5, 0.08); g.lineTo(0.5, 0.36); g.closePath(); g.fill();
+  g.beginPath(); g.arc(0.42, -0.4, 0.07, 0, TAU); g.fill();
+  roundTree(g, upx, 0.82, 0.36, 0.2, "#4f7a3a");
+}
+
+function paintCottage(g, upx) {
+  // a Georgian colonial house: weatherboards, a hipped roof, a verandah across the front
+  g.beginPath(); g.rect(-0.74, -0.56, 1.48, 0.92);
+  fillInk(g, upx, "#f2ede0", 1);
+  g.strokeStyle = "rgba(120,110,90,.35)";
+  g.lineWidth = 0.7 / upx;
+  g.beginPath();
+  for (let y = -0.46; y < 0.36; y += 0.1) { g.moveTo(-0.72, y); g.lineTo(0.72, y); }
+  g.stroke();
+  poly(g, [-0.84, -0.54, -0.5, -0.88, 0.5, -0.88, 0.84, -0.54]);
+  fillInk(g, upx, "#5a6470", 1);
+  for (const x of [-0.42, 0.42]) { g.beginPath(); g.rect(x - 0.04, -1.04, 0.08, 0.18); fillInk(g, upx, "#a8503a", 0.8); }
+  g.fillStyle = "#3e5266";
+  for (const x of [-0.56, -0.24, 0.12, 0.44]) g.fillRect(x, -0.46, 0.14, 0.18);
+  // verandah roof, posts, door and ground-floor windows
+  poly(g, [-0.86, -0.08, 0.86, -0.08, 0.78, 0.02, -0.78, 0.02]);
+  fillInk(g, upx, "#6a7480", 0.9);
+  g.fillStyle = "#f2ede0";
+  for (const x of [-0.74, -0.37, 0.33, 0.7]) g.fillRect(x, 0.02, 0.04, 0.34);
+  g.fillStyle = "#3e5266";
+  for (const x of [-0.56, 0.42]) g.fillRect(x, 0.08, 0.14, 0.18);
+  g.fillStyle = "#4a3420";
+  g.fillRect(-0.08, 0.06, 0.16, 0.3);
+}
+
+function paintHull(g, upx) {
+  // an old sailing ship's hull, dismasted, in its dry dock on timber props
+  poly(g, [-0.92, 0.36, -0.84, 0.24, 0.84, 0.24, 0.92, 0.36]);
+  fillInk(g, upx, "#9a9690", 0.9);
+  g.beginPath();
+  g.moveTo(-0.9, -0.42); g.lineTo(0.92, -0.5); g.quadraticCurveTo(0.84, -0.02, 0.48, 0.12); g.lineTo(-0.56, 0.12);
+  g.quadraticCurveTo(-0.86, 0.02, -0.9, -0.42); g.closePath();
+  fillInk(g, upx, "#6a4a2e", 1.1);
+  g.save(); g.clip();
+  g.strokeStyle = "rgba(30,18,8,.5)";
+  g.lineWidth = 0.8 / upx;
+  g.beginPath();
+  for (const y of [-0.32, -0.2, -0.08, 0.04]) { g.moveTo(-1, y); g.lineTo(1, y - 0.04); }
+  g.stroke();
+  g.fillStyle = "rgba(0,0,0,.16)";
+  g.fillRect(-1, -0.02, 2, 0.2);
+  g.restore();
+  // props and keel blocks
+  g.fillStyle = "#4a3a2a";
+  for (const x of [-0.5, 0.0, 0.5]) g.fillRect(x - 0.05, 0.12, 0.1, 0.12);
+  g.strokeStyle = "#5a4430";
+  g.lineWidth = Math.max(1.2 / upx, 0.04);
+  g.beginPath();
+  g.moveTo(-0.7, 0.24); g.lineTo(-0.5, -0.06); g.moveTo(0.72, 0.24); g.lineTo(0.56, -0.08);
+  g.stroke();
+  // windlass on the bow
+  g.beginPath(); g.rect(0.6, -0.64, 0.18, 0.12);
+  fillInk(g, upx, "#4a4a4e", 0.8);
+}
+
+function paintIncline(g, upx) {
+  // a coal incline: a steep plateau edge, rails straight down it, a loaded wagon, a winding house at the top
+  poly(g, [-0.96, 0.36, -0.96, 0.14, -0.4, -0.06, 0.3, -0.84, 0.96, -0.96, 0.96, 0.36]);
+  fillInk(g, upx, "#6f7a5a", 1.1);
+  g.fillStyle = "rgba(0,0,0,.16)";
+  poly(g, [0.3, -0.84, 0.96, -0.96, 0.96, 0.36, 0.5, 0.36]); g.fill();
+  g.strokeStyle = "#2e2a26";
+  g.lineWidth = Math.max(1.1 / upx, 0.035);
+  g.beginPath();
+  g.moveTo(-0.62, 0.3); g.lineTo(0.36, -0.82); g.moveTo(-0.5, 0.34); g.lineTo(0.46, -0.78);
+  g.stroke();
+  g.save();
+  g.translate(-0.06, -0.24);
+  g.rotate(-0.85);
+  g.beginPath(); g.rect(-0.16, -0.16, 0.32, 0.18);
+  fillInk(g, upx, "#5a4632", 0.9);
+  g.fillStyle = "#1c1a18";
+  g.beginPath(); g.ellipse(0, -0.16, 0.15, 0.07, 0, Math.PI, 0); g.fill();
+  g.restore();
+  g.beginPath(); g.rect(0.36, -1.12, 0.32, 0.24);
+  fillInk(g, upx, "#b8b0a0", 0.9);
+  poly(g, [0.32, -1.1, 0.52, -1.24, 0.72, -1.1]);
+  fillInk(g, upx, "#6a4a3a", 0.9);
+  g.beginPath(); g.ellipse(-0.7, 0.3, 0.22, 0.1, 0, Math.PI, 0);
+  g.fillStyle = "#24211f"; g.fill();
+}
+
+function paintCastle(g, upx) {
+  // a stone castle-house: a crenellated tower, a battlemented wing, arched windows
+  const stone = "#c2baa8";
+  const crenels = (x0, x1, y) => {
+    g.fillStyle = stone;
+    for (let x = x0; x < x1 - 0.02; x += 0.14) { g.beginPath(); g.rect(x, y - 0.1, 0.08, 0.1); fillInk(g, upx, stone, 0.7); }
+  };
+  g.beginPath(); g.rect(-0.4, -0.46, 1.2, 0.82);
+  fillInk(g, upx, stone, 1);
+  crenels(-0.4, 0.8, -0.46);
+  g.beginPath(); g.rect(-0.8, -0.96, 0.44, 1.32);
+  fillInk(g, upx, "#b4ac98", 1);
+  crenels(-0.8, -0.36, -0.96);
+  g.fillStyle = "#3a3440";
+  const arch = (x, y, w, h) => { g.beginPath(); g.moveTo(x - w, y + h); g.lineTo(x - w, y); g.arc(x, y, w, Math.PI, 0); g.lineTo(x + w, y + h); g.closePath(); g.fill(); };
+  for (const x of [-0.14, 0.18, 0.5]) { arch(x, -0.22, 0.06, 0.16); arch(x, 0.08, 0.06, 0.16); }
+  arch(-0.58, -0.66, 0.06, 0.16); arch(-0.58, -0.3, 0.06, 0.16);
+  g.fillStyle = "#4a3420";
+  arch(-0.58, 0.14, 0.09, 0.22);
+  g.fillStyle = "#4f7a3a";
+  g.beginPath(); g.ellipse(0.3, 0.36, 0.56, 0.06, 0, Math.PI, 0); g.fill();
+}
+
+function paintPortico(g, upx) {
+  // a neoclassical front: wide steps, a row of columns under an entablature, wings either side
+  const stone = "#e6e2d8", shade = "#c9c2b2";
+  g.beginPath(); g.rect(-0.94, -0.36, 1.88, 0.62);
+  fillInk(g, upx, shade, 1);
+  g.fillStyle = "#4a5260";
+  for (const x of [-0.84, -0.66, 0.54, 0.72]) { g.fillRect(x, -0.24, 0.1, 0.16); g.fillRect(x, 0.02, 0.1, 0.16); }
+  g.beginPath(); g.rect(-0.44, -0.62, 0.88, 0.14);
+  fillInk(g, upx, stone, 1);
+  poly(g, [-0.48, -0.62, 0, -0.9, 0.48, -0.62]);
+  fillInk(g, upx, stone, 1);
+  g.fillStyle = stone;
+  for (let c = 0; c < 6; c++) g.fillRect(-0.4 + c * 0.152, -0.48, 0.07, 0.66);
+  g.strokeStyle = "rgba(60,50,40,.55)";
+  g.lineWidth = 0.8 / upx;
+  g.beginPath();
+  for (let c = 0; c < 6; c++) { const x = -0.4 + c * 0.152; g.moveTo(x, -0.48); g.lineTo(x, 0.18); g.moveTo(x + 0.07, -0.48); g.lineTo(x + 0.07, 0.18); }
+  g.stroke();
+  g.fillStyle = "#d8d2c4";
+  g.fillRect(-0.56, 0.18, 1.12, 0.06);
+  g.fillRect(-0.66, 0.24, 1.32, 0.06);
+  g.fillRect(-0.76, 0.3, 1.52, 0.06);
 }
 
 const MOTIF_PAINT = {
-  peak: paintPeak,
-  canyon: paintCanyon, forest: paintForest, desert: paintDesert, geyser: paintGeyser, coast: paintCoast, bridge: paintBridge,
-  dam: paintDam, arch: paintSteelArch,
+  peak: paintPeak, fiord: paintFiord, volcano: paintVolcano, river: paintRiver, forest: paintForest, geyser: paintGeyser,
+  coast: paintCoast, bridge: paintBridge, dam: paintDam, track: paintTrack,
   obelisk: (g, upx) => paintLandmark(g, upx, 0),
   memorial: (g, upx) => paintLandmark(g, upx, 1),
   rotunda: (g, upx) => paintLandmark(g, upx, 2),
   hall: (g, upx) => paintUniversity(g, upx, 0),
   redhall: (g, upx) => paintUniversity(g, upx, 1),
   spire: (g, upx) => paintUniversity(g, upx, 2),
-  statue: paintStatue, mission: paintMission, gantry: paintGantry, mound: paintMound, adobe: paintAdobe,
-  ballpark: paintBallpark, brickhall: paintBrickHall, carved: paintCarved, quarter: paintQuarter, flight: paintFlight,
-  spike: paintSpike,
+  brickhall: paintBrickHall, chapel: paintChapel, cottage: paintCottage, hull: paintHull, incline: paintIncline,
+  castle: paintCastle, portico: paintPortico,
 };
 
 // --- plaques --------------------------------------------------------------------------------------------------------

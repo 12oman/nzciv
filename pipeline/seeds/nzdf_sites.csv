@@ -1,0 +1,27 @@
+# NZDF camps and bases for the Defence layer (defence.json). Read by pipeline/sources/nzdf.py (source nzdf_sites).
+# Curated, not padded: the main camps and bases of the New Zealand Army, Royal New Zealand Navy and Royal New Zealand
+# Air Force, plus Headquarters NZDF. Smaller sites (e.g. Tekapo Military Camp, Army reserve halls, Defence Area
+# offices) are left out on purpose.
+# Positions: `position_source` says where `lat`/`lon` come from and `position_ref` is the record there:
+#   linz_gazetteer = NZ Gazetteer name_id (bulk CSV https://gazetteer.linz.govt.nz/gaz.csv, CC BY 4.0, LINZ/NZGB);
+#   ourairports    = OurAirports ident (https://davidmegginson.github.io/ourairports-data/airports.csv, public domain);
+#   wikidata       = Wikidata item, coordinate location P625 (https://www.wikidata.org/wiki/Special:EntityData/<QID>.json, CC0).
+#   Copied to 6 decimals; nzdf.py (OurAirports, Wikidata) and defence.py (Gazetteer) re-check each one is within 0.5 km.
+# Still active: `active_ref` cites a mention in the latest NZDF Annual Reports (pdf page numbers), read from the
+#   Internet Archive copies because www.nzdf.mil.nz answered 502 to every request on 2026-12-02:
+#   AR2026 = https://www.nzdf.mil.nz/assets/Uploads/DocumentLibrary/26-0450-2026-Annual-Report-FA-WEB.pdf
+#            (snapshot https://web.archive.org/web/20261023075959/<that URL>)
+#   AR2025 = https://www.nzdf.mil.nz/assets/Uploads/DocumentLibrary/NZDF-Annual-Report-2025.pdf
+#            (snapshot https://web.archive.org/web/20251231142355/<that URL>)
+# Retrieved 2026-12-02. Transcriber: nzciv M5 defence agent.
+id,name,component,lat,lon,position_source,position_ref,position_url,active_ref,note
+linton,Linton Military Camp,army,-40.400698,175.582631,linz_gazetteer,26565,https://gazetteer.linz.govt.nz/place/26565,"AR2026 pdf p.90 (eight homes for Linton Military Camp; infrastructure replacements)",Near Palmerston North
+burnham,Burnham Military Camp,army,-43.610829,172.30809,linz_gazetteer,59456,https://gazetteer.linz.govt.nz/place/59456,"AR2026 pdf p.90 (ten homes for Burnham Military Camp; Burnham Maintenance Support Facility)",Selwyn District
+waiouru,Waiouru Military Camp,army,-39.470661,175.683756,linz_gazetteer,46476,https://gazetteer.linz.govt.nz/place/46476,"AR2026 pdf p.90 (infrastructure replacements at Waiouru Military Camp); pdf p.98 (Waiouru Military Training Area)",Camp beside the Waiouru Military Training Area; the training area is not drawn (no open boundary found)
+papakura,Papakura Military Camp,army,-37.048518,174.947544,linz_gazetteer,35254,https://gazetteer.linz.govt.nz/place/35254,"AR2025 pdf p.92 (junior ranks' accommodation at Papakura)",South Auckland
+trentham,Trentham Military Camp,army,-41.1435,175.036,wikidata,Q7838503,https://www.wikidata.org/wiki/Q7838503,"AR2026 pdf p.36 (Trentham Military Camp in Wellington)",Upper Hutt
+devonport,Devonport Naval Base,navy,-36.830241,174.786236,wikidata,Q5267834,https://www.wikidata.org/wiki/Q5267834,"AR2026 pdf p.98 and p.111 (Devonport Naval Base; its dockyard)",The Navy's base (HMNZS Philomel) on the North Shore
+ohakea,RNZAF Base Ōhakea,air_force,-40.206001,175.388,ourairports,NZOH,https://ourairports.com/airports/NZOH/,"AR2026 pdf p.90 (five homes and a fuels precinct for RNZAF Base Ohakea)",Manawatū
+whenuapai,RNZAF Base Auckland (Whenuapai),air_force,-36.7878,174.630005,ourairports,NZWP,https://ourairports.com/airports/NZWP/,"AR2026 pdf p.36 (RNZAF bases in Auckland and Ohakea); AR2025 pdf p.92 (airfield upgrades at Whenuapai)",West Auckland
+woodbourne,RNZAF Base Woodbourne,air_force,-41.518299,173.869999,ourairports,NZWB,https://ourairports.com/airports/NZWB/,"AR2026 pdf p.90 (infrastructure replacements at RNZAF Base Woodbourne)",Shares its airfield with Blenheim's Woodbourne Airport
+hq-nzdf,Headquarters NZDF (Defence House),joint,-41.2782,174.7748,wikidata,Q117120423,https://www.wikidata.org/wiki/Q117120423,"AR2026 pdf p.3 (Headquarters New Zealand Defence Force, 34 Bowen Street, Wellington)",Central Wellington office; Wikidata 'Defence House (Bowen State Building)'

@@ -1,4 +1,5 @@
-// Knowledge advisor: degrees, internet access and the Science yield.
+// Knowledge advisor: degrees, internet access, the Science yield and the universities (wonders.json, optional and
+// loaded on demand: the section says so until it is built).
 import { esc, fin, ratio, colorScale, robustDomain, RAMPS } from "../core/util.js";
 import { money, pct, int, count3, fmtShort } from "../core/fmt.js";
 import { barList, histogram, rampLegend } from "../core/charts.js";
@@ -8,6 +9,9 @@ import { section, tiles, segmented, mapPicker, frameBtn, sourcesHtml, topBy } fr
 import { rowsHighlight } from "../core/data.js";
 import { scienceLens } from "../core/lenses.js";
 import { URBAN_MIN, sizeLabel } from "../core/size.js";
+import { focusPoint, rpxScale } from "../core/frame.js";
+
+const UNI_COLOR = "#4a86d6";
 
 export function mount(ctx) {
   const { app, data, el, link } = ctx;
@@ -72,14 +76,55 @@ export function mount(ctx) {
   }
   drawSci();
 
+  // --- universities (wonders.json, lazy) -------------------------------------------------------------------------
+  const uBody = section(el, { title: "Universities", kicker: "Wonders of learning" });
+  uBody.innerHTML = `<p class="adv-loading">Reading the enrolment tables…</p>`;
+  let uniBars = null, uniSources = [];
+  const uniBubbles = ctx.bubbles("universities", {
+    rMax: 16, minR: 3, alpha: 0.55,
+    tip: (b) => `<b>${esc(b.it.name)}</b><br>${fin(b.it.metrics?.enrolment) ? `<b>${count3(b.it.metrics.enrolment)}</b> students enrolled${b.it.metrics.enrolment_year ? ` in ${b.it.metrics.enrolment_year}` : ""}` : "enrolment not published"}`,
+    onHover: (b) => uniBars?.setHot(b ? b.key : null),
+    onClick: (b) => uniFly(b.it),
+  });
+  const uniFly = (u) => { if (u && fin(u.x)) focusPoint(app, u.x, u.y, Math.min(app.cam.maxScale, rpxScale(app, 75), Math.max(app.cam.scale, (app.cam.fitScale || 1) * 3))); };
+  const uniReady = app.loadData("wonders").catch(() => null).then((won) => {
+    if (!el.isConnected) return;
+    const unis = (won?.wonders || []).filter((w) => w.rule === "university").map((w) => ({ ...w, key: w.id }));
+    if (!unis.length) { uBody.innerHTML = `<p class="adv-empty">The universities come to the map in a later update.</p>`; return; }
+    uniSources = won.sources?.includes("universities") ? ["universities"] : [];
+    const rule = (won.rules || []).find((r) => r.id === "university");
+    unis.sort((a, b) => (b.metrics?.enrolment ?? -1) - (a.metrics?.enrolment ?? -1));
+    const tot = unis.reduce((a, u) => a + (fin(u.metrics?.enrolment) ? u.metrics.enrolment : 0), 0);
+    const yr = unis.find((u) => u.metrics?.enrolment_year)?.metrics.enrolment_year;
+    uBody.innerHTML = `${rule ? `<p class="adv-note adv-rule">${esc(rule.text)}</p>` : ""}`;
+    uniBars = barList(uBody, {
+      rank: true, ariaLabel: "Universities by enrolment",
+      rows: unis.map((u) => {
+        const city = u.fua ? fuas.byKey.get(u.fua)?.name : null;
+        return { key: u.key, label: u.short || u.name, full: u.name, sub: city || u.region || "", value: u.metrics?.enrolment ?? null, text: fin(u.metrics?.enrolment) ? count3(u.metrics.enrolment) : "–", color: UNI_COLOR };
+      }),
+      onHover: (r) => {
+        const u = r ? unis.find((x) => x.key === r.key) : null;
+        link.hover(u && u.cell != null ? { cells: new Set([u.cell]), label: u.short || u.name } : null);
+        uniBubbles.setHot(u ? u.key : null);
+      },
+      onClick: (r) => uniFly(unis.find((x) => x.key === r.key)),
+    });
+    uBody.insertAdjacentHTML("beforeend", `<p class="adv-note">${int(unis.length)} universities${tot ? ` · ${count3(tot)} students enrolled${yr ? ` during ${yr}` : ""}, all campuses and distance students` : ""}. Circles on the map: enrolment, at the main campus.</p>`);
+    const vMax = Math.max(1, ...unis.map((u) => u.metrics?.enrolment || 0));
+    uniBubbles.set(unis.filter((u) => fin(u.x) && fin(u.y)).map((u) => ({ key: u.key, x: u.x, y: u.y, value: fin(u.metrics?.enrolment) ? u.metrics.enrolment : vMax * 0.02, color: UNI_COLOR, it: u })), { vMax });
+  });
+
   const baseCaveats = [
     "Science workers are counted where they live (2023 Census), not where they work, and cover whole industries (a law firm's receptionist counts; a hospital's researcher does not).",
     "The Science jobs map colours functional urban areas only (grey hexes are outside them).",
     "Census counts are randomly rounded to base 3; urban-area sums are ≈.",
   ];
+  const uniCaveat = "Universities are ranked by students enrolled during the year at all campuses (Education Counts, rounded to the nearest 5): a student is counted once whatever their load. There is no open research-spending series by university.";
   if (!tas) {
     el.insertAdjacentHTML("beforeend", `<p class="adv-empty pad">The degree and internet charts need territorial-authority data, which comes in a later update.</p>`);
-    el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["census23"], baseCaveats));
+    const srcEl = el.appendChild(document.createElement("div"));
+    uniReady.then(() => { srcEl.innerHTML = sourcesHtml(data, ["census23", ...uniSources], [...baseCaveats, ...(uniSources.length ? [uniCaveat] : [])]); });
     return {};
   }
 
@@ -137,12 +182,15 @@ export function mount(ctx) {
     onClick: (r) => tas.focus(r),
   });
 
-  el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["census23", "place_summaries"], [
+  const srcEl = el.appendChild(document.createElement("div"));
+  const caveats = [
     ...baseCaveats,
     `Degrees and internet access are the shares Stats NZ publishes for each territorial authority (${esc(data.taVintage)}); the national tiles are population-weighted means of them (≈).`,
     "Degrees are a share of people 15+ who stated a qualification; internet access is a share of households that answered, and measures access, not speed.",
     ...(data.tasOffMap ? [`${int(data.tasOffMap)} territorial authorities are smaller than one hex, so selecting them outlines nothing on the map.`] : []),
-  ]));
+  ];
+  srcEl.innerHTML = sourcesHtml(data, ["census23", "place_summaries"], caveats);
+  uniReady.then(() => { if (uniSources.length && el.isConnected) srcEl.innerHTML = sourcesHtml(data, ["census23", "place_summaries", ...uniSources], [...caveats, uniCaveat]); });
 
   return {
     onMapHover(h) {

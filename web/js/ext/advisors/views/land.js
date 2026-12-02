@@ -1,4 +1,5 @@
-// Land advisor: national land cover (LCDB), where each cover dominates, the regions' make-up and who works the land.
+// Land advisor: national land cover (LCDB), where each cover dominates, the regions' make-up, who works the land, and
+// the farm and forest resources on the map (resources.json agri types: APS totals of the leading districts).
 import { esc, fin, ratio } from "../core/util.js";
 import { pct, int, count3 } from "../core/fmt.js";
 import { shareBar, barList, donut, smallMultiples } from "../core/charts.js";
@@ -163,11 +164,60 @@ export function mount(ctx) {
   }
   drawFood();
 
-  el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["lcdb", "census23", "place_summaries"], [
+  // --- farms and forests on the map (resources.json, agri) -------------------------------------------------------
+  const res = app.data.resources;
+  const agriTypes = (res?.types || []).filter((t) => t.category === "agri");
+  const agriSources = [...new Set(agriTypes.map((t) => t.source).filter(Boolean))];
+  if (agriTypes.length) {
+    const tasLv = data.levels.tas;
+    const aBody = section(el, { title: "Farms and forests on the map", kicker: "Agricultural Production Statistics", note: "The districts and cities that lead for each farm or forest type, with their published totals. The map draws icons on each one's hexes holding the most (≈: a district's total spread over its pasture, orchards or plantations), not on real farms. Click a district to show only that type on the map." });
+    // A TA's published total is quoted in each icon's detail line ("… total of 319,870 head …"); null when absent.
+    const totalOf = (it) => {
+      const m = /total of ([\d,.]+)/.exec(it.detail || "");
+      const v = m ? Number(m[1].replace(/,/g, "")) : NaN;
+      return Number.isFinite(v) ? v : null;
+    };
+    const rowsFor = (t) => {
+      const m = new Map();
+      for (const it of res.items || []) {
+        if (it.type !== t.id || !it.ta) continue;
+        const r = m.get(it.ta) || { key: it.ta, total: totalOf(it), hexes: 0 };
+        r.hexes++;
+        m.set(it.ta, r);
+      }
+      return [...m.values()].sort((a, b) => (b.total ?? -1) - (a.total ?? -1));
+    };
+    let cur = agriTypes[0].id;
+    segmented(aBody, { label: "Type", value: cur, options: agriTypes.map((t) => ({ value: t.id, label: t.name })), onChange: (v) => { cur = v; drawAgri(); } });
+    const aHost = document.createElement("div");
+    aBody.appendChild(aHost);
+    const agriFilterOn = () => { ctx.setShowResources(true); ctx.setResourceFilter({ types: new Set([cur]) }); };
+    function drawAgri() {
+      aHost.innerHTML = "";
+      const t = agriTypes.find((x) => x.id === cur);
+      const rows = rowsFor(t);
+      const unit = t.unit || "";
+      barList(aHost, {
+        rank: true, compact: true, ariaLabel: `${t.name}: leading districts and cities`,
+        rows: rows.map((r) => {
+          const row = tasLv?.byKey.get(r.key);
+          return { key: r.key, label: row?.name || r.key, sub: row?.sub || "", value: r.total, text: fin(r.total) ? `≈${count3(r.total)} ${unit}` : "–", color: t.color, row };
+        }),
+        onHover: (r) => link.hover(r?.row ? rowsHighlight(tasLv, [r.row], { dim: true }) : null),
+        onClick: (r) => { agriFilterOn(); if (r.row) tasLv.focus(r.row); },
+      });
+      aHost.insertAdjacentHTML("beforeend", `<p class="adv-note">${esc(t.description || "")}</p><button type="button" class="adv-mini" data-agri-map>Show only ${esc(t.name.toLowerCase())} on the map</button>`);
+      aHost.querySelector("[data-agri-map]").addEventListener("click", agriFilterOn);
+    }
+    drawAgri();
+  }
+
+  el.insertAdjacentHTML("beforeend", sourcesHtml(data, ["lcdb", "census23", "place_summaries", ...agriSources], [
     "Land cover is the Land Cover Database (LCDB v6.0, Manaaki Whenua) sampled on a fine lattice inside each hex, so features smaller than a hex (a river flat's farms, a small town) blend into their surroundings.",
     "Forest includes exotic plantation forest as well as native bush; native forest (LCDB indigenous forest and broadleaved hardwoods) is shown separately in the tiles and the region table. Harvested plantation land counts as scrub until it regrows.",
     "Tussock & grassland includes alpine grassland and urban parks and open space; built-up counts built-up areas and transport infrastructure.",
     "Farm workers are counted where they live (2023 Census) and include forestry and fishing.",
+    ...(agriTypes.length ? ["Farm and forest totals are Stats NZ Agricultural Production Statistics by territorial authority (perturbed for confidentiality, ≈); only the leading districts for each type are mapped, so they are not national totals."] : []),
     "The Chatham Islands are not ranked among the regions.",
   ]));
 

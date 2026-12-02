@@ -18,11 +18,11 @@ export const ADVISORS = [
   { id: "economy", name: "Economy", role: "Treasurer", color: "#c9a43a", dark: "#3a2c08", blurb: "Who makes what: GDP by industry and the urban areas that lead it.", load: () => import("./views/economy.js") },
   { id: "people", name: "People", role: "Keeper of the Census", color: "#c46a4f", dark: "#3a140c", blurb: "Where people live, where they are moving, how old they are and where they were born.", load: () => import("./views/people.js") },
   { id: "prosperity", name: "Prosperity & Housing", role: "Steward of the Hearth", color: "#3f9c82", dark: "#082a22", blurb: "Incomes, rents, deprivation and who is out of work.", load: () => import("./views/prosperity.js") },
-  { id: "knowledge", name: "Knowledge", role: "Royal Scholar", color: "#4a86d6", dark: "#0a1c3a", blurb: "Degrees, internet access and the science workforce.", load: () => import("./views/knowledge.js") },
-  { id: "land", name: "Land", role: "Surveyor-General", color: "#6e9a3c", dark: "#18280a", blurb: "Native bush, plantations, pasture, tussock and town: what covers the country.", load: () => import("./views/land.js") },
+  { id: "knowledge", name: "Knowledge", role: "Royal Scholar", color: "#4a86d6", dark: "#0a1c3a", blurb: "Degrees, internet access, the science workforce and the universities.", load: () => import("./views/knowledge.js") },
+  { id: "land", name: "Land", role: "Surveyor-General", color: "#6e9a3c", dark: "#18280a", blurb: "Native bush, plantations, pasture, tussock and town: what covers the country, and where the herds and orchards are.", load: () => import("./views/land.js") },
   { id: "defence", name: "Defence", role: "Chief of Defence", color: "#8796ab", dark: "#141b26", blurb: "Where the Defence Force is based: army camps, the naval base and air bases, and the towns around them.", load: () => import("./views/defence.js") },
-  { id: "commerce", name: "Commerce", role: "Master of Trade", color: "#2fa4b8", dark: "#062630", blurb: "Freight between the regions, and the busiest ports and airports.", load: () => import("./views/commerce.js") },
-  { id: "culture", name: "Culture", role: "Keeper of Wonders", color: "#c25b9a", dark: "#2e0c22", blurb: "Wonders of the land, faith and wellbeing, and the earthquakes places live with.", load: () => import("./views/culture.js") },
+  { id: "commerce", name: "Commerce", role: "Master of Trade", color: "#2fa4b8", dark: "#062630", blurb: "Freight between the regions, the ports and airports, and the roads and rail that join them.", load: () => import("./views/commerce.js") },
+  { id: "culture", name: "Culture", role: "Keeper of Wonders", color: "#c25b9a", dark: "#2e0c22", blurb: "Wonders of the land, faith and wellbeing, earthquakes on the map, and the storms and floods on record.", load: () => import("./views/culture.js") },
   { id: "explorer", name: "Explorer", role: "Cartographer", color: "#9a7bc9", dark: "#1e1236", blurb: "Slice and dice every number: any level, any columns, any chart.", load: () => import("./views/explorer.js") },
 ];
 // Old advisor ids that links may still carry.
@@ -253,7 +253,7 @@ export function install(app) {
       <p>Each advisor opens a dashboard on one part of the real economy. Hover anything to see it on the map; hover the map to find it in the charts; click to drill in.</p></div></div>
       ${COUNCIL.map((g) => `<h4 class="adv-council-h">${esc(g.label)}</h4><div class="adv-council">${g.ids.map((id) => byId.get(id)).filter(Boolean).map((a) => `<button type="button" class="adv-card" data-adv="${a.id}" style="--adv:${a.color}">
         ${emblem(a, 48)}<span class="t"><span class="r">${esc(a.role)}</span><b>${esc(a.name)}</b><span class="d">${esc(a.blurb)}</span></span></button>`).join("")}</div>`).join("")}
-      <p class="adv-note pad">All figures are public data: Stats NZ (the 2023 Census, regional GDP, Business Demography and population estimates), LINZ, Manaaki Whenua (land cover), the Electricity Authority, New Zealand Petroleum &amp; Minerals, DOC, Heritage New Zealand, GeoNet, the Ministry of Transport and the New Zealand Defence Force. Money is in New Zealand dollars. Estimates are marked ≈. Each dashboard lists its sources and caveats at the bottom; a dashboard whose data is still to come says so.</p>`;
+      <p class="adv-note pad">All figures are public data: Stats NZ (the 2023 Census, regional GDP, Business Demography and population estimates), LINZ, Manaaki Whenua (land cover), the Electricity Authority, New Zealand Petroleum &amp; Minerals, DOC, Heritage New Zealand, GeoNet, NEMA, the Insurance Council of New Zealand, the Ministry of Transport, KiwiRail and the New Zealand Defence Force. Money is in New Zealand dollars. Estimates are marked ≈. Each dashboard lists its sources and caveats at the bottom; a dashboard whose data is still to come says so.</p>`;
   }
 
   // --- map → dashboard --------------------------------------------------------------------------------------------

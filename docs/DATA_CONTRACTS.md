@@ -318,7 +318,7 @@ lake hexes, Nelson 6, and world.json is 1,181 kB raw / 126 kB gzip.
     "water":  [{"id": 0, "name": "Land", "rule": "…"}, {"id": 1, "name": "Ocean", "color": "#1b4266", "rule": "..."}, ...],
     "relief": [{"id": 0, "name": "Flat", "rule": "..."}, ...],
     "cover":  [{"id": 0, "key": "none", "name": "None", "rule": "..."},
-               {"id": 2, "key": "forest_evergreen", "name": "Evergreen forest", "color": "#…", "lcdb": [54, 69, 71], "rule": "..."}, ...],
+               {"id": 2, "key": "forest_evergreen", "name": "Native forest", "color": "#…", "lcdb": [54, 69], "rule": "..."}, ...],
     "notes":  {"water": "…", "relief": "…", "cover": "…"}   // prose for the Almanac: how each table was derived
   },                 // id 0 of water (Land) and of cover (none) has no "color"; cover id 0 has no "lcdb" list either
   "regions": [{"code": "01", "abbr": "NTL", "name": "Northland", "full": "Northland Region", "ranked": true}, …,
@@ -373,9 +373,9 @@ Source: LCDB v6.0, `Class_2023`, sampled on a 0.5 km NZTM lattice. Mapping (each
 
 | cover id | LCDB classes | note |
 |---|---|---|
-| 1 forest_deciduous | 68 | rare in NZ (deciduous hardwoods); that is honest |
-| 2 forest_evergreen | 54, 69, 71 | 71 is exotic plantation |
-| 3 forest_mixed | (none) | unused; kept in the table with a note |
+| 1 forest_deciduous | 68 | "Deciduous hardwoods": rare in NZ (willow, poplar); that is honest |
+| 2 forest_evergreen | 54, 69 | "Native forest" (M5-fix: the key keeps its old name so ids stay fixed) |
+| 3 forest_mixed | 71 | "Plantation forest" (exotic, mostly radiata pine; M5-fix, was unused) |
 | 4 scrub | 50, 51, 52, 55, 56, 58, 64, 81 | 64 (harvested forest) carries a caveat |
 | 5 grassland | 2, 15, 43, 44 | 2 (urban parkland/open space) counts as grassland, mirroring the old NLCD 21 rule |
 | 6 pasture | 40, 41 | |
@@ -387,8 +387,8 @@ Source: LCDB v6.0, `Class_2023`, sampled on a 0.5 km NZTM lattice. Mapping (each
 | (water) | 20, 21, 22 | water, not land |
 
 Dominant cover per cell = the largest group among its land samples (groups: forest 54, 68, 69, 71; scrub 50, 51, 52,
-55, 56, 58, 64, 81; grassland; pasture; cropland; wetland; barren; ice). A forest cell is `forest_deciduous` when 68
-outnumbers 54 + 69 + 71, else `forest_evergreen`. Harvested forest (64) counts as scrub for the dominant cover but as
+55, 56, 58, 64, 81; grassland; pasture; cropland; wetland; barren; ice). A forest cell takes the largest of native (54 + 69,
+id 2), plantation (71, id 3) and deciduous hardwoods (68, id 1); ties go native, then plantation. Harvested forest (64) counts as scrub for the dominant cover but as
 forest in `pct.forest`. A cell is **urban** if LCDB 1 + 5 ≥ `URBAN_MIN_PCT` = **30%** of land samples (rounded, as
 `pct.developed`). Chosen at R 5 (DECISIONS D2a): Auckland, Christchurch, Wellington/Lower Hutt, Hamilton, Tauranga,
 Dunedin, Palmerston North, Rotorua (exactly 30%) and one Richmond hex in Tasman District (32%, Nelson's suburbs and
@@ -479,7 +479,10 @@ A list sorted by population, descending: one city per FUA 2026 (55).
   its urban core), with `median_basis: "urban core <UR name> (<share> of the FUA's people)"`, but only when that urban
   area holds at least 60% of the FUA's 2023 census population (`MEDIAN_MIN_SHARE`); otherwise both are null with
   `median_basis: null` (Wellington, Nelson, Hastings, Kaitāia and Warkworth at M3). Never averaged or recomputed
-  (DECISIONS D5.9, D8a).
+  (DECISIONS D5.9, D8a). Below the rule, `median_core` (else null) keeps the principal urban area's own published
+  values apart, for the UI to show labelled as that urban area's: `{"area": "Wellington", "share": 0.482,
+  "median_income": 134500, "median_rent": 560, "year": 2023, "note": "…"}` (M5-fix). citizens.json does the same for
+  median age: `age.median_core = {"area", "share", "value"}` when `age.median` is null by the rule.
 * **Gold (GDP, DECISIONS D7)**: Stats NZ regional GDP by industry is apportioned to FUAs by Business Demography
   employee counts (EC). For region r and industry i, the FUA's part is `GDP(r,i) × EC(FUA ∩ r, i) / EC(r, i)`; what is left
   is the region's `rest` (regions.json `gdp_parts`). Rounding is exact-sum (largest remainder to 0.1 NZD m). An FUA in two
@@ -613,6 +616,9 @@ Produced by `pipeline/build/lenses.py`.
   "vintage": "2023 Census",
   "unit": "SA3",                  // the lens unit (gate D6, DECISIONS D6a): "SA3"; "TA" | "SA2" only in trial builds
   "unit_rule": "…",               // how unit values are spread to hexes, quotable in the Almanac
+  "values_rule": "…",             // (M5) in words: values hold one entry per NZ land cell, world.json order
+  "sparse_rule": {"min_density": 1.0, "density_lens": "density", "lenses": ["age", "overseas_born", …],
+                  "text": "…"},   // (M5-fix) census-area lens hexes under 1 resident/km² are drawn faded (also in unit_rule)
   "groups": [{"id": "people", "name": "People"}, {"id": "prosperity", "name": "Prosperity"}, {"id": "knowledge", "name": "Knowledge"},
              {"id": "life", "name": "Daily life"}, {"id": "faith", "name": "Faith"}, {"id": "hazards", "name": "Hazards"},
              {"id": "land", "name": "Land"}],
@@ -626,12 +632,19 @@ Produced by `pipeline/build/lenses.py`.
     "maori_data": true,               // only on Māori data lenses (see Global rules)
     "maori_caveat": "Māori data: …",  // only on Māori data lenses: the caveat text, also contained in `note`
     "description": "...",             // states the recipe and the spreading rule
-    "values": [number|null],          // per cell; null on cells outside NZ land
+    "values": [number|null],          // (M5) per NZ LAND cell only (owner >= 0), in world.json cell order
     "note": "..."                     // required on every lens: the caveat the legend always shows
   }]
 }
 ```
 
+* **Land cells only** (M5, `values_rule`). `values` has exactly one entry per NZ land cell (world.json `owner[i] >= 0`),
+  in world.json cell order, so `values.length` = the number of land cells (4,054 at R 5); a null is a land cell with
+  no value. Cells off land have no entry (they are null). The browser expands every lens once at load
+  (`web/js/world.js` `expandLensValues`, called by `main.js` and the trailer stage) to one entry per grid cell, null off
+  land, so in memory `lens.values[cell]` is unchanged for every reader (map, tooltip, legend, advisors). Builders use
+  `lenses.land_values()` / `lenses.expand_values()`. `pipeline.check` FAILs any other length (including the pre-M5
+  one entry per cell) and a missing `values_rule`.
 * **Spreading** (`unit_rule`; gate D6 chose **SA3**, DECISIONS D6a). Census lenses read Stats NZ's published values
   per lens unit (2023 Census place summaries, source `place_summaries`). Each NZ land hex is sampled at 7 points
   (`_world.unit_samples`; `ta_samples`/`sa2_samples` for the trial units). A unit's usual residents are spread over the
@@ -709,63 +722,107 @@ of this.
   `land`. New lenses are appended so existing lenses keep their array positions.
 * `lenses.py` defines `check(web_dir)` (presence, the NZ lens ids and their sources, a `note` on every lens, the Māori
   data caveat, `unit`/`unit_rule`, deprivation deciles, religion categories, quake integers, a short coverage summary).
-  `pipeline.check` also FAILs a lens value on a water cell (`water != 0`) and checks the density lens's conservation
+  `pipeline.check` also FAILs a values length other than the land-cell count, a lens value on a water cell
+  (`water != 0`, on an owned cell) and checks the density lens's conservation
   with the samples of the file's `unit`.
-* **Size**: 3.6 MB raw / 116 kB gzip at R 5 (23 lenses × 31,500 cells; 87% of the bytes are the `null`s of water
-  cells). Under the 5 MB per-file limit, over the 2.5 MB wish; a land-cells-only encoding would cut it to ≈ 0.5 MB raw
-  but changes the shape for the browser (M7 option, DECISIONS D6a).
+* **Size**: 478 kB raw / 80 kB gzip at R 5 (M5: 23 lenses × 4,054 land cells). It was 3.6 MB raw / 116 kB gzip
+  in M4 with one entry per cell (87% of the bytes were the `null`s of water cells); the land-cells-only encoding
+  (the M7 option of DECISIONS D6a, brought forward) cut it by 87%, with identical values after expansion.
 
 ## resources.json
+
+Built by `pipeline/build/resources.py` (M5). Eager, ≈ 100 kB raw / 13 kB gzip.
 
 ```jsonc
 {
   "types": [{"id": "hydro", "name": "Hydro station", "category": "energy|mineral|agri",
              "emoji": "💧", "icon": "r-hydro", "color": "#…",
-             "unit": "MW", "description": "...(states the threshold)...", "source": "ea_generation"}],
+             "unit": "MW", "description": "...(states the threshold or placement rule)...", "source": "ea_generation"}],
   "items": [{"type": "hydro", "name": "Manapōuri", "x": …, "y": …, "cell": 4321,
-             "value": …, "detail": "Meridian Energy, Southland District",
-             "region": "STL", "fua": null}]
+             "value": 802.0, "detail": "Meridian Energy, Southland District; 1 unit, commissioned 1972; grid connection MAN2201",
+             "region": "STL", "fua": null},
+            {"type": "dairy", "name": "Dairy country, Matamata-Piako District", "x": …, "y": …, "cell": 9057,
+             "value": 14600, "detail": "≈ 14,600 head in this hex (spread from …'s APS 2022 total of 319,870 head …)",
+             "region": "WKO", "fua": null, "ta": "015", "approx": true}],
+  "summary": {…},                                     // below
+  "notes": ["1 current unit(s) without a position … left out: Junction Road (130 MW, JRD1101)", "…"],
+  "agri_rule": {"dairy": {"top_tas": 10, "hexes_per_ta": 3, "cover": "pasture (LCDB classes 40 and 41)"}, "...": {}}
 }
 ```
 
-Types (PORT_PLAN §4, §5.11):
+`types` lists only the types with items, in rank order (the frontend's one-icon-per-cell priority). `notes` lists every
+site the rules dropped and why (no position, not producing); `agri_rule` repeats the agri parameters as data.
 
-| category | types (unit) | source |
+Types (PORT_PLAN §4, §5.11), with the exact `unit` strings:
+
+| category | types (`unit`) | source |
 |---|---|---|
-| energy | `hydro`, `geothermal`, `wind`, `solar`, `battery`, `gas_plant`, `coal_plant` (the Huntly Rankines, coal/gas), `diesel` (MW) | `ea_generation` (EMI DispatchedGenerationPlant, current units) joined to `ea_nsp` (Network Supply Points, NZTM coordinates) |
-| mineral | `coal_mine` (tonnes per year), `gold` (kg per year), `ironsand` (tonnes per year), `oil`, `gas` (km² field area) | `nzpam_coal`, `nzpam_gold`, `nzpam_permits`, seed `petroleum_fields.csv` |
-| agri | `dairy`, `sheep`, `beef`, `deer` (head), `kiwifruit`, `vineyard`, `plantation` (ha) | `statsnz_aps` (Agricultural Production Statistics 2022, by TA) |
+| energy | `hydro`, `geothermal`, `coal_plant` (Huntly's Rankine units, EMI fuel coal/gas), `gas_plant`, `diesel`, `wind`, `solar`, `battery` (`"MW"`) | `ea_generation`: EMI DispatchedGenerationPlant, current units, positioned at their Network Supply Point (NZTM → lon/lat) |
+| mineral | `gas`, `oil` (`"km² permit area"`), `gold` (`"kg/yr"`), `coal_mine` (`"tonnes/yr"`), `ironsand` (`"tonnes/yr"`, value always null: withheld) | `nzpam_permits` + seed `pipeline/seeds/petroleum_fields.csv`; `nzpam_gold`; `nzpam_coal`; positions from seed `pipeline/seeds/nzpam_sites.csv` |
+| agri | `dairy`, `sheep`, `beef`, `deer` (`"head"`), `kiwifruit`, `vineyard`, `plantation` (`"ha"`) | `statsnz_aps` (Agricultural Production Statistics 2022 final, by TA) + LCDB (`lcdb`, `_world` pct) |
 
-There is no `nuclear`, `pumped_storage` or shale play. Thresholds (starting values, TBD (M5) re-tune): hydro ≥ 30 MW,
-gas ≥ 100 MW, coal/gas any, diesel ≥ 50 MW, and **per site** wind, solar, battery and geothermal ≥ 20 MW (EMI rows are
-units: a site is the `PlantName` without its unit suffix); coal mines ≥ 100,000 tonnes; gold and ironsand mines with
-reported production. Each type's `description` states its threshold.
+There is no `nuclear`, `pumped_storage` or shale play, and no fisheries type (no open landings-by-port source;
+PORT_PLAN §4). Thresholds (M5, decided; each type's `description` states its own):
 
+* **Energy, per site.** EMI rows are units; a site is the `PlantName` without its unit suffix ("Huntly Rankine 1/2/4",
+  "Patea unit 1–3", "Kaiwera Downs (Stage 2)", "Tararua stage I/II" + "Tararua Wind Farm 3"; letters such as Ōhau A/B/C
+  stay separate stations), per type, and its value is the sum of its units' nameplate MW. Mapped when hydro ≥ 30 MW,
+  geothermal, wind, solar and battery ≥ 20 MW, gas ≥ 100 MW, diesel ≥ 50 MW, coal/gas any. Cogeneration units of one
+  plant that all repeat one nameplate are counted once (EMI repeats Whareroa's 68 MW on each unit row). Result
+  (Dec 2026): 30 hydro, 15 geothermal, 1 coal/gas, 4 gas, 1 diesel, 13 wind, 13 solar, 3 battery; 10,976 MW of the
+  fleet's 11,827 MW.
+* **Coal mines** ≥ 100,000 tonnes in the year (2024: 7 of 15 listed mines). Private mines publish no production
+  (null) and are not mapped. **Gold**: the mines NZP&M reports by mine (Macraes, Waihi; kg in the year); placer gold
+  is reported by district only and is not mapped. **Ironsand**: the mines NZP&M lists (Taharoa, Waikato North Head),
+  value null (production withheld since 2017). **Oil and gas**: the producing fields named in the seed (field = the
+  permit's own operation name; several permits may form one field), value = permit area in km² (not production, not
+  additive). The seed also lists Tui, which stopped producing in 2019 and is left off (a `notes` entry says so).
 * Item `region` = ISO abbr of the region owning the item's `cell`; `fua` = the cities.json id of the FUA whose
-  footprint holds the cell, or `null`. Agri items also carry `ta` (the TA whose total was spread) and `approx: true`.
-* Positions: NSP NZTM → lon/lat with `TransverseMercator.inverse`. Units whose connection point has no coordinates
-  are positioned from the pinned `ea_poc_pins.csv` or dropped with a NOTE. Offshore fields and platforms snap to the
-  nearest land cell within `ceil(15 km / (√3 R))` rings; `x`/`y` stay true.
-* **Agri placement rule** (quoted in each agri type's `description`): (1) take each TA's APS value (null if suppressed);
-  (2) spread it over the TA's hexes in proportion to the hex's matching LCDB share (pasture for dairy, sheep, beef and
-  deer; cropland class 33 for kiwifruit and vineyard; class 71 for plantation); (3) place one icon on a hex when its
-  share of the TA total is ≥ X and the TA ranks in the national top N for the type (X and N: TBD (M5), tuned so each type
-  draws 10–40 icons); (4) the icon's value reads "≈ <n> head in this hex (spread from the TA total)". Plantation is APS
-  farm-survey hectares and undercounts corporate forests (≈, said in the description).
+  footprint holds the cell (or whose banner cell it is), else `null`. Agri items also carry `ta` (the TA whose total
+  was spread) and `approx: true`; a hex holding several TAs' parts takes the TA giving it the largest value.
+* **Positions.** `x`/`y` are the true map position (rounded to 0.1 km); `cell` is the land hex holding it, else the
+  nearest land hex whose centre is within 15 km (coastal connection points, mines). Power sites sit at their grid
+  connection point (MW-weighted mean of their units' points), except that `pipeline/seeds/ea_poc_pins.csv` pins (a)
+  every station more than about 5 km (one hex radius) from its connection point, checked against Wikidata P625 on
+  2026-12-02 (M5-fix: Pukenui, Kohirā, White Hill, Cobb, Mahinerangi, Kaiwaikawe, Pāmu Rā ki Whitianga, Lauriston,
+  Te Uku, Mokai, Waipori, Waipipi, Rotokawa, Ngā Tamariki, Tararua, Te Rere Hau, Mill Creek; the largest remaining
+  offset is ≈ 4.8 km, Turitea) and (b) connection points without coordinates (Harapaki, Kaiwera Downs 2, Patea,
+  Te Huka 3, Tauhara, and Junction Road beside McKee, ≈). The `detail` TA is the TA holding the true point (TA
+  polygons), not the cell's. `detail` counts "EA dispatch units" (EMI rows), not machines. Each type also lists every
+  source behind it in `sources` (agri: statsnz_aps + lcdb; mines: their production source + nzpam_permits +
+  linz_gazetteer), and the file has a top-level `sources` list. Mines sit at the
+  centroid of the matching NZP&M permit or at a gazetteer settlement, as `nzpam_sites.csv` says per mine (the item's
+  `detail` names which). Oil and gas fields sit at the area-weighted centroid of their permits; an offshore field keeps
+  its true position at sea and its `cell` is the nearest land hex of its basin's region (Taranaki Basin → TKI) within
+  120 km (Māui ≈ 40 km, Maari ≈ 100 km offshore).
+* **Agri placement rule** (quoted in each agri type's `description`): (1) take each TA's APS 2022 value (null if
+  suppressed); (2) spread it over the TA's hexes in proportion to each hex's area of the matching land cover (pasture,
+  LCDB 40 + 41, from `_world` pct, for dairy, sheep, beef and deer; LCDB class 33 for kiwifruit and vineyard and class
+  71 for plantation, counted from the 500 m LCDB raster's pixels); a hex split between TAs contributes by its share of
+  sample points; (3) the national top N TAs for the type each get an icon on their K hexes holding the most (ties: lower
+  cell index); (4) the value is "≈ <n> <unit> in this hex (spread from the TA total)". N × K: dairy 10 × 3, sheep 10 × 3,
+  beef 10 × 3, deer 8 × 3, kiwifruit 5 × 4, vineyard 6 × 4, plantation 10 × 3 (20–30 icons each). A share-of-TA
+  threshold (the M5 starting rule) was dropped: it put 18 of 19 sheep icons in Dunedin City, because compact TAs have
+  large per-hex shares. Plantation is APS farm-survey hectares and undercounts corporate forests (≈, said in the
+  description).
 * Items are the meaningful sites only. The frontend draws at most one icon per cell at low zoom (the highest-ranked type
   wins) and may show more when zoomed in.
 
 ```jsonc
 "summary": {
   "note": "Totals of the mapped sites only (each type's threshold applies) ...",
-  "national": {"hydro": {"count": 40, "value": …, "unit": "MW"}, "oil": {"count": 6, "value": null, "unit": "km² field area"}},
-  "regions":  {"STL": {"hydro": {"count": 3, "value": …, "unit": "MW"}, "...": {}}}   // only types present
+  "national": {"hydro": {"count": 30, "value": 5217.0, "unit": "MW"}, "oil": {"count": 3, "value": null, "unit": "km² permit area"},
+               "ironsand": {"count": 2, "value": null, "unit": "tonnes/yr"}},
+  "regions":  {"STL": {"hydro": {"count": 1, "value": 802.0, "unit": "MW"}, "...": {}}}   // only types present
 }
 ```
 
 `summary.national` has every type in `types`; `summary.regions` has, per region abbr with at least one item, the types
 present there. `value` is the sum of the items' `value` (nulls skipped), or `null` for a type whose values are not
-additive (oil and gas field areas). Agri sums are sums of spread values, so they are ≈.
+additive (oil and gas permit areas) **or whose items' values are all null** (ironsand: never 0 for "unknown"). Agri
+sums are sums of spread values, so they are ≈. Builder check (`resources.check`): v3 type list and units, agri items
+carry `ta` and `approx`, no item value 0 written for a missing value, agri icon counts in 10–40, the largest power site
+(Manapōuri ≈ 800 MW).
 
 ## tas.json
 
@@ -837,170 +894,208 @@ a `check(web_dir)` (see Pipeline conventions). Shared rules:
 ### citizens.json (lazy)
 
 Per FUA, the citizen mix for the City View's person icons, from the 2023 Census (`census23`), built by
-`pipeline/build/citizens.py`. Counts are sums of SA1/SA2 counts (randomly rounded, so ≈; `rounded: true`). Figures are
-computed in the pipeline with **largest-remainder rounding** (each row's figures sum exactly to its `figures` count), so
-the frontend only draws icons.
+`pipeline/build/citizens.py`. FUA counts are sums over the FUA's SA2s (SA2 → FUA from the 2026 concordance). census23
+keeps these topics by SA2 only, so an SA2 split between FUAs (or partly outside every FUA) is shared out by the census
+population of its SA1s in each part (≈; the same shares as the cities.json GDP apportionment). Counts are randomly
+rounded to base 3 by Stats NZ and cells under 6 are suppressed: a suppressed cell is left out of a sum (never 0)
+(`rounded: true`). Figures are computed in the pipeline with **largest-remainder rounding** (each row's figures sum
+exactly to its `figures` count), so the frontend only draws icons.
 
 ```jsonc
 {
-  "version": 1, "vintage": "2023 Census", "year": 2023, "sources": ["census23"], "rounded": true,
+  "version": 1, "vintage": "2023 Census", "year": 2023,
+  "sources": ["census23", "place_summaries", "statsnz_concordance"], "rounded": true,
   "figures": {"workforce": 20, "age": 10, "commute": 10},   // icons per row (education/nativity have no figures)
-  "rows": {"workforce": "Employed people 15+ by occupation (ANZSCO major group)", "age": "…", "commute": "…",
-           "education": "…", "nativity": "…"},
+  "rows": {"workforce": "Employed people 15+ by occupation (ANZSCO major group), where they live", "age": "…",
+           "commute": "…", "education": "…", "nativity": "…"},
   "groups": {   // the categories of each row, in display order
-    "workforce": [{"key": "executive", "label": "Managers", "icon": "c-executive", "lines": "VAR_2_…"},
+    "workforce": [{"key": "executive", "label": "Managers", "icon": "c-executive", "lines": "VAR_2_701"},
                   {"key": "professional"}, {"key": "technician"}, {"key": "healer"}, {"key": "clerk"},
                   {"key": "service"}, {"key": "maker"}, {"key": "labourer"}],
     "age": [{"key": "child"}, {"key": "young"}, {"key": "midlife"}, {"key": "elder"}],
     "commute": [{"key": "drove"}, {"key": "passenger"}, {"key": "transit"}, {"key": "walk_cycle"}, {"key": "home"}, {"key": "other"}],
     "education": [{"key": "none"}, {"key": "school"}, {"key": "post_school"}, {"key": "bachelors"}, {"key": "postgraduate"}],
     "nativity": [{"key": "nz_born"}, {"key": "pacific"}, {"key": "asia"}, {"key": "uk_ireland"}, {"key": "other_overseas"}]
-  },   // every entry has "label", "lines" (the VAR_* fields summed) and a suggested "icon" id (c-*; fall back to a person)
-  "rule": {"specialist_high": 1.5, "specialist_low": 0.67, "min_share": 0.01, "max_high": 4, "max_low": 2, "text": "…"},
-  "national": { /* a row for NZ; "specialists": [] and no "reliable" */ },
-  "cities": {"1004": { /* a row */ }}   // every cities.json id; a city absent from all five tables → null
+  },   // every entry has "label", "lines" (the VAR_* fields summed, "VAR_a + VAR_b") and a suggested "icon" id
+       // (existing c-* art ids; fall back to a person)
+  "rule": {"specialist_high": 1.5, "specialist_low": 0.67, "min_share": 0.01, "max_high": 4, "max_low": 2,
+           "median_min_share": 0.6, "unreliable": ["small_regional"], "text": "…(quote this in the UI)…"},
+  "national": { /* a row for NZ (sum over every SA2); "specialists": [] and no "reliable" */ },
+  "cities": {"1004": { /* a row */ }}   // every cities.json id; a city with no published cell in any row → null
 }
 // a row:
 {
   "workforce": {"total": …, "counts": {"executive": …, …}, "shares": {"executive": 0.2, …},
                 "figures": {"executive": 4, …}} | null,
-  "age": {"total": …, "counts": {…}, "shares": {…}, "figures": {…}, "median": 38.4 /* published only, else null */} | null,
-  "commute": {"total": …, "counts": {…}, "shares": {…}, "figures": {…}} | null,   // people who stated a main means of travel to work
-  "education": {"total": …, "counts": {…}, "shares": {…}, "degree_plus": 0.31} | null,  // people 15+ who stated a qualification
-  "nativity": {"total": …, "counts": {…}, "shares": {…}, "overseas_born": 0.42} | null,  // people who stated a birthplace
-  "specialists": [{"row": "workforce", "key": "professional", "share": 0.30, "national": 0.24, "ratio": 1.25}],
-  "reliable": true   // false for small regional centres (fua_class small_regional): rounding noise is large there
+  "age": {"total": …, "counts": {…}, "shares": {…}, "figures": {…}, "median": 38.1 /* published only, else null */} | null,
+  "commute": {"total": …, "counts": {…}, "shares": {…}, "figures": {…}} | null,
+  "education": {"total": …, "counts": {…}, "shares": {…}, "degree_plus": 0.27} | null,
+  "nativity": {"total": …, "counts": {…}, "shares": {…}, "overseas_born": 0.29} | null,
+  "specialists": [{"row": "workforce", "key": "professional", "share": 0.40, "national": 0.27, "ratio": 1.5}],
+  "reliable": true   // false for small regional centres (cities.json fua_class small_regional)
 }
 ```
 
-* Workforce = the 8 ANZSCO major groups: `executive` Managers, `professional` Professionals, `technician` Technicians and
-  Trades Workers, `healer` Community and Personal Service Workers, `clerk` Clerical and Administrative Workers,
-  `service` Sales Workers, `maker` Machinery Operators and Drivers, `labourer` Labourers (census occupation,
-  `VAR_2_701..711`). Age bands from 5-year groups: TBD (M5), proposed `child` 0–14, `young` 15–34, `midlife` 35–64,
-  `elder` 65+. Commute (main means of travel to work, `VAR_2_773..786`): `drove` (private + company vehicle),
-  `passenger`, `transit` (bus + train + ferry), `walk_cycle` (walk or jog + bicycle), `home` (worked at home), `other`;
-  whether "did not go to work today" is in `total`: TBD (M5). Education (highest qualification, `VAR_2_238..252`):
-  `none`, `school` (secondary school qualifications), `post_school` (level 1–6 certificates and diplomas), `bachelors`
-  (bachelor's and level 7), `postgraduate` (postgraduate, honours, master's, doctorate). Nativity (birthplace,
-  `VAR_1_95/96` + broad areas): `nz_born` and the overseas areas `pacific`, `asia`, `uk_ireland`, `other_overseas`
-  (the area list is checked against the published broad-area fields at M5); the four overseas keys sum to
-  `overseas_born`. There is no "born in this state" equivalent.
-* `counts` are whole people (sums of rounded counts); `shares` = count ÷ `total`, 3 decimals; every category of a row
-  is present (a category can be 0). A row is null when its counts are null (suppressed) — never zeros. `check`
-  verifies on the national row that each row's categories sum to its total field.
+* Workforce = the 8 ANZSCO major groups (census occupation by usual residence, `VAR_2_701..708`): `executive`
+  Managers, `professional` Professionals, `technician` Technicians and trades workers, `healer` Community and personal
+  service workers, `clerk` Clerical and administrative workers, `service` Sales workers, `maker` Machinery operators
+  and drivers, `labourer` Labourers. The residual category (`VAR_2_709`) is left out.
+* Age (5-year groups `VAR_1_49..67`): `child` 0–14, `young` 15–34, `midlife` 35–64, `elder` 65+. `median` is Stats NZ's
+  published median age (place_summaries): for NZ the national value; for a city its principal urban area's value
+  (largest Urban Rural area of the urban core) when that area holds ≥ `median_min_share` (60%) of the FUA's people,
+  else null (DECISIONS D5.9, the cities.json rule). Never computed from bands.
+* Commute (main means of travel to work on census day, by usual residence, `VAR_2_773..783`): `drove` (private +
+  company car, truck or van), `passenger`, `transit` (public bus + train + ferry), `walk_cycle` (walk or jog +
+  bicycle), `home` (worked at home), `other`. "Did not go to work today" (`VAR_2_774`) and "not elsewhere included"
+  are **not** in `total`, so commute shares are of people who travelled to work or worked at home that day.
+* Education (highest qualification, people 15+, `VAR_2_238..249`): `none`; `school` = level 1–3 certificates +
+  overseas secondary school (Stats NZ's level 1–3 certificates combine NCEA and post-school level 1–3 certificates, so
+  they cannot be split); `post_school` = level 4 certificate + level 5–6 diplomas; `bachelors` = bachelor's degree and
+  level 7; `postgraduate` = postgraduate and honours, master's, doctorate. `degree_plus` = (bachelors + postgraduate)
+  ÷ total.
+* Nativity (birthplace broad geographic areas, `VAR_1_124..132`): `nz_born`, `pacific` (Pacific Islands), `asia`,
+  `uk_ireland`, `other_overseas` (Australia, rest of Europe, North America, Middle East and Africa, other). The four
+  overseas keys sum to `overseas_born` (= 1 − the NZ-born share). There is no "born in this region" equivalent.
+* A row's `total` is the sum of its category counts (people who gave an answer in those categories; "not elsewhere
+  included" left out), so `counts` always add up to `total` exactly. `counts` are whole people (sums of rounded counts,
+  then rounded); `shares` = count ÷ `total`, 3 decimals; every category of a row is present (a category can be 0). A row
+  is null when a category has no published cell at all (suppressed), never zeros. `check` verifies every row's
+  categories sum to its total and figures to the row's icon count.
 * `specialists`: categories of any row whose share is ≥ 1.5× (up to 4, strongest first) or ≤ 0.67× (up to 2,
   strongest first) the national share; categories under 1% both in the city and nationally are skipped as noise.
   Ratios are computed from unrounded shares. Use them for the up/down chevrons and the "great person" call-out.
   Labels are plain words (the census's own names; no game's unit names).
+* `reliable` is false for small regional centres (23 FUAs in 2023): with a few thousand people per row, base-3 rounding
+  and suppression move shares by more than a point.
 
 ### districts.json (lazy)
 
 Real industry specialisation from Stats NZ Business Demography (`statsnz_business_demography`, employee counts (EC) at
 February, by ANZSIC06 division, subdivision and group), as strategy-game districts, built by
-`pipeline/build/districts.py`. FUA values are **sums of member SA2s** (SA2 → FUA via `statsnz_concordance`); TA values are
-published directly. LQ = (FUA EC in the district's codes ÷ FUA total EC) ÷ (the same NZ ratio). The total is the
-`Total` industry row. EC is randomly rounded (`rounded: true`), so small cells are fuzzy and sums are ≈.
+`pipeline/build/districts.py`. FUA values are **sums of member SA2s** (SA2 → FUA via `statsnz_concordance`; an SA2 split
+between FUAs is shared out by the census population of its SA1s, the cities.json GDP apportionment shares, ≈); TA
+values are published directly. LQ = (FUA EC in the district's codes ÷ FUA total EC) ÷ (the same ratio for NZ, the
+published `RTotal`). The total is the `Total` industry row. EC is randomly rounded and nothing is suppressed
+(`rounded: true`), so small cells are fuzzy and sums are ≈; the UI prefixes LQs and job counts with ≈.
 
 ```jsonc
 {
-  "version": 1, "vintage": "Stats NZ Business Demography, February 2026", "year": 2026,
-  "sources": ["statsnz_business_demography", "universities"], "rounded": true,
-  "rule": {"min_lq": 1.25, "min_jobs": 150, "min_share": 0.01, "specialty_lq": 3.0, "specialty_jobs": 600,
-           "specialty_share": 0.005, "max_per_city": 5, "harbor_needs_water": true, "badge_lq": 6.0, "badge_share": 0.03,
-           "college_share": 0.15, "text": "…(quote this in the UI)…", "ta_note": "…"},
+  "version": 1, "vintage": "Stats NZ Business Demography, February 2026", "year": 2026, "prev_year": 2025,
+  "sources": ["statsnz_business_demography", "statsnz_concordance"], "rounded": true,
+  "rule": {"min_lq": 1.25, "min_jobs": 150, "min_share": 0.01, "job_floor": 100, "specialty_lq": 3.0,
+           "specialty_jobs": 600, "specialty_share": 0.005, "max_per_city": 5, "harbor_needs_water": true,
+           "river_step_r": 0.8, "badge_lq": 6.0, "badge_share": 0.03, "text": "…(quote this in the UI)…",
+           "ta_note": "…", "rounding": "Stats NZ: \"…randomly rounded…\"",
+           "council_seats": [{"council": "Northland Regional Council", "region": "01", "town": "Whangārei"}, …]},
   "catalog": [{
     "id": "campus", "name": "Campus", "icon": "d-campus", "color": "#4a7bd0",
-    "anzsic": ["M691", "P810", "M700", "J542", "J592"],   // ANZSIC06 codes summed for the district's score
+    "anzsic": ["M691", "P810", "M700", "J542", "J592"],   // ANZSIC06 codes summed for the district's score (disjoint)
     "sub": {"P810": "Universities and polytechnics", "M700": "Computer systems design", …},   // the listed specialities
     "badge": {"id": "scientific", "label": "Knowledge city", "labels": {"P810": "University town", "M700": "Tech city", …}},
-    "description": "…", "caveat": null
+    "description": "…", "caveat": null | "…"
   }],
-  "industries": {"C113": {"title": "Dairy Product Manufacturing", "nz_emp": …}},
-  "national": {"emp": …},
+  "industries": {"C113": {"title": "Dairy Product Manufacturing", "nz_emp": 15500}},   // every catalogue code and
+                                                    // every code in a city's top list; Stats NZ's titles
+  "national": {"emp": 2446100},
   "cities": {"1004": {
-    "emp": …, "tas": ["047", "…"],                  // member TAs (links only; sums are over SA2s)
-    "top": [{"anzsic": "O751", "emp": …, "lq": 4.2, "oty_pct": 0.021}],   // up to 8 groups by LQ (≥ min_jobs)
-    "districts": [{"id": "government_plaza", "lq": 4.0, "emp": …, "share": 0.13,
-                   "sub": "O751", "sub_lq": 5.1, "sub_emp": …,   // strongest speciality (null if none ≥ min_jobs, LQ > 1)
+    "emp": …, "tas": ["047", "…"],                  // member TAs (cities.json tas; links only, sums are over SA2s)
+    "top": [{"anzsic": "O751", "emp": …, "lq": 4.9, "oty_pct": 0.021}],   // up to 8 groups by LQ (≥ min_jobs);
+                                                    // oty_pct = change in EC from the previous February
+    "districts": [{"id": "government_plaza", "lq": 3.59, "emp": …, "share": 0.174,
+                   "sub": "O751", "sub_lq": 4.88, "sub_emp": …,   // strongest speciality (null if none ≥ min_jobs, LQ > 1)
                    "via": "broad",            // "broad" (the district passes) | "specialty" (only a speciality does)
                    "strength": …}],           // jobs above the national norm, emp − emp/LQ: the ranking key
-    "badge": {"id": "governmental", "label": "Capital city", "district": "government_plaza", "basis": "business_demography",
-              "text": "Central government administration: 5.1× the national share of jobs"}
-           | {"id": "scientific", "label": "University town", "district": "campus", "basis": "universities", "text": "…"}
-           | null
-  } | null},                                         // null: no member SA2 has EC data
+    "badge": {"id": "governmental", "label": "Capital city", "district": "government_plaza",
+              "basis": "business_demography",
+              "text": "Central government administration: ≈4.9× the national share of jobs"} | null,
+    "council_seat": ["Greater Wellington Regional Council"]   // only on FUAs holding a regional council head office
+  } | null},                                       // null: no member SA2 has EC data (none in 2026)
   "tas": {"047": {"emp": …, "districts": [["government_plaza", 4.4, …]]}}   // [id, lq, emp], same rule
 }                                                    // (no Harbour water test), every TA with a total
 ```
 
-Districts (fixed ids, in this order; ANZSIC06; the ids stay as in v2 because the art and City View key on them, the
-names are NZ English). The code lists are the starting mapping from the NAICS-based v2 districts; final lists TBD (M5)
-after checking each code exists at the published level in the Business Demography file:
+Districts (fixed ids, in this order; the ids stay as in v2 because the art and City View key on them, the names are NZ
+English). Every code was checked against the Business Demography February 2026 industries table (the builder fails if
+one is missing). ANZSIC06 classes (4 digits) are not published, so the finest level is the group:
 
 | id | name | summed ANZSIC06 | specialities (`sub`) | badge id |
 |---|---|---|---|---|
-| campus | Campus | M691, P810, M700, J542, J592 | scientific research, tertiary education, computer systems design, software publishing, data processing and hosting | scientific |
-| commercial_hub | Commercial hub | K | K62 finance, K63 insurance and superannuation, K64 auxiliary finance | commercial |
-| industrial_zone | Industrial zone | C, B06, B07, B08, A030 | C113 dairy products, C111 meat, C121 beverages (wine), C141 sawmilling, C151 pulp and paper, C211/C213 basic metals, C170 petroleum refining, B070 oil and gas, B060 coal, A030 forestry and logging | industrial |
-| harbor | Harbour | I48, I521 | water freight and passenger transport, water transport support (ports) | maritime |
-| theater_square | Theatre square | R90, J55, J56 | creative and performing arts, film (J551), broadcasting | cultural |
-| entertainment_complex | Entertainment complex | H440, R913, R920 | accommodation, amusement, gambling | entertainment |
-| aerodrome | Aerodrome | I490, I522 | air transport, airport operations | aviation |
-| government_plaza | Government plaza | O751, O754, O755, O771, O772 | central government administration, justice, Parliament and government representation, public order and safety, regulatory services (local government, O753, is left out: TBD (M5)) | governmental |
-| encampment | Encampment | O760 | defence | militaristic |
-| aqueduct | Aqueduct & dam | D26, D27, D28 | D261 electricity generation, D28 water supply and drainage | utility |
+| campus | Campus | M691, P810, M700, J542, J592 | P810 tertiary education, M691 scientific research, M700 computer systems design, J542 software publishing, J592 data processing and hosting | scientific |
+| commercial_hub | Commercial hub | K | K62 finance, K63 insurance and superannuation, K64 auxiliary finance and insurance | commercial |
+| industrial_zone | Industrial zone | C, B06, B07, B08, A030 | C113 dairy products, C111 meat, C121 beverages, C14 wood products, A030 forestry and logging, C151 pulp and paper, C211 basic ferrous metal, C213 basic non-ferrous metal, B060 coal, B080 metal ore, B070 oil and gas | industrial |
+| harbor | Harbour | I48, I521 | I48 water transport, I521 water transport support (ports) | maritime |
+| theater_square | Theatre square | R90, J55, J56 | R900 creative and performing arts, J551 film and video, J56 broadcasting | cultural |
+| entertainment_complex | Entertainment complex | H440, R913, R920 | H440 accommodation, R913 amusement and recreation, R920 gambling | entertainment |
+| aerodrome | Aerodrome | I490, I522 | I490 air transport, I522 airport operations | aviation |
+| government_plaza | Government plaza | O751, O754, O771, O772 | O751 central government administration, O754 justice, O771 public order and safety, O772 regulatory services | governmental |
+| encampment | Defence base | O760 | O760 defence | defence |
+| aqueduct | Aqueduct & dam | D26, D27, D28 | D261 electricity generation, D263 electricity distribution, D28 water supply and drainage | utility |
 
-* **Rule** (also in `rule.text`): a district appears when its summed LQ ≥ 1.25 and it has ≥ `min_jobs` jobs or ≥ 1% of
-  the FUA's jobs (`via: "broad"`), or when one of its specialities has LQ ≥ 3 with ≥ `specialty_jobs` jobs
+Local government administration (O753) is left out of Government plaza: every district has a council. There is no
+published "Parliament" group (the v2-era O755 does not exist in the file).
+
+* **Rule** (also in `rule.text`): a district appears when its summed LQ ≥ 1.25 and it has ≥ `min_jobs` (150) jobs or
+  ≥ 1% of the FUA's jobs, and never fewer than `job_floor` (100) (`via: "broad"`), or when one of its specialities has
+  LQ ≥ 3 with ≥ `specialty_jobs` (600) jobs or ≥ 0.5% of the FUA's jobs, and never under `min_jobs`
   (`via: "specialty"`). Districts are ranked by `strength` (the larger of the district's and its qualifying
   speciality's), up to 5. Harbour needs a footprint hex that is water or next to water, or that a world.json river
-  crosses (rivers sampled every 0.8 R). The job floors (150, 600) are starting values scaled from the US ones, TBD (M5):
-  tune so Auckland gets ≤ 5 districts and Gisborne ≥ 1.
+  crosses (rivers sampled every 0.8 R). The floors were scaled from the US ones (1,000 and 5,000 → 150 and 600, PORT_PLAN
+  §8.1) plus the NZ `job_floor`, and checked on the 2026 build: Auckland gets 4 districts, Gisborne 2.
 * **Badge** = the strongest district's `badge`, unless a listed district has LQ ≥ `badge_lq` (6) and ≥ `badge_share`
   (3%) of the FUA's jobs, in which case the strongest such district. The label is the speciality's nickname
-  (`labels[sub]`) when that speciality has LQ ≥ 3, else the district's generic nickname. **Proposed NZ vocabulary**
-  (TBD (M5), keep it short and plain):
+  (`labels[sub]`) when that speciality has LQ ≥ 3, else the district's generic nickname. `text` quotes the LQ with ≈.
+  NZ vocabulary:
 
   | badge id | generic | speciality nicknames |
   |---|---|---|
-  | scientific | Knowledge city | P810 University town · M700, J542 Tech city · M691 Research town |
-  | commercial | Finance city | |
-  | industrial | Factory town | C113 Dairy town · C111 Meat-works town · C121 Wine country · A030, C141, C151 Forestry town · C211, C213 Smelter town · B060 Mining town · B070, C170 Energy town |
-  | maritime | Port city | |
-  | cultural | Arts city | J551 Film town |
-  | entertainment | Tourist town | (H440 accommodation drives it) |
+  | scientific | Knowledge city | P810 University town · M691 Research town · M700, J542, J592 Tech city |
+  | commercial | Finance city | K62, K64 Finance city · K63 Insurance city |
+  | industrial | Factory town | C113 Dairy town · C111 Meat-works town · C121 Wine country · A030, C14, C151 Timber town · C211, C213 Smelter town · B060, B080 Mining town · B070 Energy town |
+  | maritime | Port town | |
+  | cultural | Arts city | R900 Arts city · J551 Film town · J56 Media city |
+  | entertainment | Tourism town | (H440 accommodation, R913, R920) |
   | aviation | Air hub | |
-  | governmental | Government town | Wellington (cities.json `capital`): "Capital city"; a regional council seat: "Council seat" |
-  | militaristic | Defence town | |
-  | utility | Power town | |
+  | governmental | Government town | Wellington (cities.json `capital`): "Capital city"; a regional council head-office FUA whose O751 speciality qualifies: "Council seat" |
+  | defence | Defence town | |
+  | utility | Power town | D28 Waterworks town |
 
-  Council seats (`COUNCIL_SEATS`, the regional council head-office towns) are verified from the councils' own websites
-  before shipping: TBD (M5).
-* `basis: "universities"` (the college-town fallback): when no Campus district passes and the FUA holds the main campus
-  of one of the 8 universities (seed `universities.csv`), the badge is "University town" (`district: "campus"`; the
-  campus is *not* in `districts`). The enrolment test (enrolment ≥ `college_share` of the FUA's population) applies only
-  if the enrolment seed exists; whether the fallback applies without it: TBD (M5).
+  "Wine country" is read from C121 Beverage Manufacturing (the wine class C1214 is not published; C121 also counts
+  breweries and soft-drink makers; the Industrial zone `caveat` says so).
+* Council seats (`COUNCIL_SEATS`, `rule.council_seats`): the regional council head-office towns, verified on the
+  councils' own websites on 2026-12-02 (Internet Archive copies of the official pages where the site refused a normal
+  client; the URLs are in the builder): Whangārei, Auckland, Hamilton, Whakatāne, Gisborne, Napier, Stratford,
+  Palmerston North, Wellington, Greymouth (Paroa), Christchurch, Dunedin, Invercargill, Richmond (Tasman), Nelson,
+  Blenheim. Each town is matched to the FUA holding most SA1s of its Urban Rural area (by name, in its region); the
+  Chatham Islands Council (Waitangi) has no FUA.
+* No college-town fallback: v2 needed one because BLS withheld Campus jobs; Business Demography withholds nothing, so
+  Campus (with its P810 "University town" nickname) is always measured and `basis` is always `business_demography`.
 * Business Demography counts salary and wage earners (from tax data) at the business location in February. It leaves
   out the self-employed without employees, and counts jobs where the business unit is, not where workers live. Stats NZ
-  warns that fine area-by-industry figures are less reliable. It has no pay data, so v2's `avg_pay` is gone.
-  `oty_pct` is the change in EC from the previous February.
-* Encampment here is O760 Defence employees (NZDF staff on payroll at the unit's location). defence.json `cities` adds
-  the curated sites: the City View shows an Encampment when either file has one.
+  warns that fine area-by-industry figures are less reliable. It has no pay data, so v2's `avg_pay` is gone, and with no
+  suppression v2's `suppressed`/`lower_bound` fields are gone too.
+* The `encampment` district (id kept for the art; shown as "Defence base", badge id `defence`, M5-fix: no war
+  vocabulary) is O760 Defence employees (NZDF staff on payroll where the business register places the unit).
+  defence.json `cities` adds the curated sites: the City View shows a Defence base when either file has one.
+* **FUA job counts** (M5-fix): Business Demography counts jobs at the workplace, so a SA2 split between FUAs goes
+  whole to its main FUA (`statsnz_concordance` `sa2_main`), not shared out by residents; defence.json uses the same
+  rule, so Palmerston North's O760 is 3,000 in both files (it was 3,489 here when Ōhakea's SA2 was shared by
+  residents).
 
 ### infrastructure.json (eager)
 
 Tile improvements: roads, rail and the Cook Strait ferry rasterised onto hex links (no polylines), plus ports and
 airports as sites. Built by `pipeline/build/infrastructure.py` from `natural_earth_roads` (NE 1:10m roads, NZ subset,
-public domain; an NZTA State Highway switch exists for when its licence is confirmed: DECISIONS D5.2), `kiwirail_rail`
-(KiwiRail NZ Rail Network, CC BY 4.0), `nga_ports` (+ seed `port_tonnage.csv`) and `ourairports`
-(+ `statsnz_intl_travel`, seed `airport_pax.csv`). Under ~300 kB.
+public domain; DECISIONS D5.2), `kiwirail` (KiwiRail line sections with freight status, CC BY 4.0), `nga_ports`
+(World Port Index NZ, public domain; optional seed `pipeline/seeds/port_tonnage.csv`), `ourairports` (public domain;
+optional seed `pipeline/seeds/airport_pax.csv`) and `statsnz_intl_travel` (CC BY 4.0). Under ~300 kB (M5 build: 56 kB).
 
 ```jsonc
 {
   "version": 1,
-  "vintage": {"roads": "Natural Earth v5.1.2 (1:10m)", "rail": "KiwiRail NZ Rail Network (…)",
-              "ports": "NGA World Port Index; tonnage …", "airports": "OurAirports; Stats NZ international travel …"},
-  "sources": ["natural_earth_roads", "kiwirail_rail", "nga_ports", "ourairports", "statsnz_intl_travel"],
+  "vintage": {"roads": "Natural Earth v5.1.2 (1:10m)", "rail": "KiwiRail ArcGIS layers, retrieved 2026-12-02",
+              "ports": "World Port Index (NGA Pub 150), NZ mirror; no tonnage",
+              "airports": "OurAirports airports.csv, retrieved …; Stats NZ International travel: September 2026 (…)"},
+  "sources": ["natural_earth_roads", "kiwirail", "nga_ports", "ourairports", "statsnz_intl_travel"],
   "rules": {"roads": "…", "rail": "…", "ferry": "…", "ports": "…", "airports": "…"},   // selection rules, quotable in the UI
   "road_classes": [{"id": "motorway", "name": "Motorway"}, {"id": "state_highway", "name": "State highway"},
                    {"id": "ferry", "name": "Ferry"}],
@@ -1008,202 +1103,364 @@ public domain; an NZTA State Highway switch exists for when its licence is confi
                  {"id": "ferry", "name": "Rail ferry"}],
   "hubs": {"international": "International airport", "regional": "Regional airport"},
   "roads": [[3721, 3722, 1, "SH1"]],   // [cell a, cell b, class index, route name or null]; a < b, neighbours, unique pair
-  "rail": [[3721, 3845, 0, "NIMT"]],   // [a, b, tier index, line name or null]; a < b, neighbours, unique pair
-  "ports": [{"id": "…", "name": "Port of Tauranga", "type": "coastal", "rank": 1 | null,
+  "rail": [[3721, 3845, 0, "North Island Main Trunk"]],   // [a, b, tier index, KiwiRail line name or null]; same rules
+  "ports": [{"id": "wpi-55080", "name": "Tauranga", "wpi_name": "Tauranga", "type": "coastal", "rank": 1 | null,
              "tonnes": … | null, "year": … | null, "basis": "…" | null,     // seed; null without it
-             "x": …, "y": …, "cell": …, "ta": "…", "fua": "1003", "region": "BOP"}],   // sorted by tonnes, then name
-  "airports": [{"id": "AKL", "icao": "NZAA", "name": "Auckland Airport", "city": "Auckland",
-                "hub": "international|regional|null",
-                "passengers": … | null, "passengers_basis": "…", "approx": true, "year": …,
-                "x": …, "y": …, "cell": …, "ta": …, "fua": …, "region": "AUK"}]   // sorted by passengers, desc
+             "harbour_size": "large|medium|small|very small" | null,       // WPI harbour size
+             "x": …, "y": …, "cell": …, "ta": "023", "fua": "1003" | null, "region": "BOP"}],  // sorted by tonnes, then name
+  "airports": [{"id": "AKL", "icao": "NZAA", "name": "Auckland International Airport", "city": "Auckland" | null,
+                "hub": "international|regional",
+                "passengers": … | null, "passengers_prev": … | null,   // prev = the year before (international only)
+                "passengers_basis": "…" | null, "approx": false, "year": 2026 | null,
+                "x": …, "y": …, "cell": …, "ta": …, "fua": … | null, "region": "AUK"}]   // passengers desc, nulls last
 }
 ```
 
 * **Links** join **neighbouring** cells, at least one end on NZ land (`owner >= 0`), except ferry links, which may join
   water cells. Each line is sampled every 0.4 R, gaps are filled by a hex line walk, and a cell the line only clips at a
-  corner is dropped. A pair appears once, with its best class. No link crosses the Chathams inset frame.
-* **Road classes**: 0 `motorway`, 1 `state_highway`, 2 `ferry`. With Natural Earth: motorway = NE features flagged as
-  expressways, state highway = the other NE roads in NZ; route names "SH1", "SH2" … from the NE route number where it
-  has one, else null; where several routes share a link the lowest number wins. The exact NE field test: TBD (M5), after
-  inspecting the NZ subset. With the NZTA switch: motorway = ONRC "National High Volume" or a named
-  motorway/expressway, state highway = the rest. **Rail tiers**: 0 `main` (North Island Main Trunk, Main North Line,
-  Main South Line, East Coast Main Trunk, Midland Line), 1 `secondary` (other lines), 2 `ferry`; mothballed lines are
-  excluded or tagged by the published rule in `rules.rail` (TBD (M5)). **Ferry**: the Wellington–Picton Cook Strait
-  crossing, a chain of neighbouring water cells drawn dashed, in both `roads` (class 2) and `rail` (tier 2).
+  corner is dropped. A pair appears once, with its best (lowest) class. No link crosses the Chathams inset frame.
+* **Road classes**: 0 `motorway` = NE `type == "Major Highway"` (11 NZ features: the Auckland and Wellington
+  motorways); 1 `state_highway` = every other NE road in the NZ frame (`type` "Secondary Highway", 285 features with an
+  SH number, and `type` "Road", 25 unnumbered features that mostly follow state highways; drawn without a name);
+  2 `ferry`. Route names "SH1", "SH25A" … are NE's numbers; where several share a link the lowest number wins (then
+  the suffix). An NZTA State Highway switch is possible if its licence is confirmed (DECISIONS D5.2); not built.
+* **Rail tiers**: 0 `main` (North Island Main Trunk, Main North Line, Main South Line, East Coast Main Trunk, Midland
+  Line), 1 `secondary` (other drawn lines), 2 `ferry`. Drawn: KiwiRail status `open` (freight Live), `metro`
+  (Johnsonville, Melling, Onehunga, Manukau: metro passenger trains only) and `unknown` (short network sections outside
+  the freight layer: East Link, Southdown, Oamaru Port). **Excluded**: `mothballed` (freight Non-Operational, no metro
+  service, e.g. Stratford–Okahukura, Napier–Gisborne beyond Wairoa, Dargaville) and `heritage` (Taieri Gorge, Weka
+  Pass, Kingston). The link's name is the KiwiRail line name with the most samples on it (main lines first).
+* **Ferry**: the Wellington–Picton Cook Strait crossing only (the NE "Ferry Route" feature with one end within 15 km
+  of each terminal), a chain of neighbouring cells drawn dashed, in both `roads` (class 2) and `rail` (tier 2). Where a
+  chain end misses the road or rail network, a short hex walk (≤ 2 rings) joins it to the nearest network cell, so the
+  crossing joins what it carries. Other ferries (Foveaux Strait, Hauraki Gulf) are not drawn.
   Natural Earth road work is map art, not statistics.
-* **Ports**: the 22 NZ ports of the NGA World Port Index (`type` always `coastal`). `tonnes` (total cargo) comes from the
-  seed (Ministry of Transport FIGS or port company annual reports) with its `basis` and `year`; without the seed it is
-  null and `rank` is null. **Airports**: OurAirports NZ airports with `scheduled_service = yes`; `hub` `international`
-  for AKL, CHC, WLG and ZQN, `regional` for the others with scheduled service. `passengers` = international arrivals
-  (Stats NZ) + domestic passengers from airport annual reports (seed, ≈), with `passengers_basis` saying which; null
-  when neither exists. There is no cargo series.
-* A site's `cell` is the NZ land cell at its point, else the nearest within `ceil(10 km / (√3 R))` rings; `x`/`y` stay the
-  true position (a port's may be on water). `ta`/`fua`/`region` come from that cell.
+* **Ports**: the 22 NZ ports of the NGA World Port Index (`type` always `coastal`), named in their usual NZ form with
+  macrons (`wpi_name` keeps the WPI spelling, e.g. "Wanganui", "Manukau Habour"). `harbour_size` maps the WPI code
+  directly (L/M/S/V; M5-fix: "S" was read as a suppression sentinel and became null). Whangārei is placed at Northport,
+  Marsden Point (LINZ Gazetteer), not the WPI town-wharf point 6.7 km away. `tonnes` (total cargo) comes only
+  from the seed (Ministry of Transport or port company annual reports) with its `basis` and `year`; there is no keyless
+  official series by port (MoT FIGS port tables stop at March 2016 and transport.govt.nz blocks scripts), so without the
+  seed `tonnes`, `year`, `basis` and `rank` are null and ports sort by name. `rank` is set only on ports with tonnes.
+* **Airports**: OurAirports NZ airports (no heliports, seaplane bases or closed fields) with `scheduled_service = yes`,
+  corrected by a hand-checked list in `sources/nz_airports.py` `SCHEDULED_FIX` (M5-fix: Ōtaki dropped, a private
+  airfield; Kāpiti Coast/Paraparaumu added, Sounds Air and Air Chathams timetables) (30 in M5, including Chatham Islands Tuuta and Pitt Island in the inset). `id` = IATA, else ICAO, else the
+  OurAirports ident. `hub` `international` for AKL, CHC, WLG and ZQN, `regional` for the others. `passengers` =
+  Stats NZ short-term international arrivals (overseas visitors + returning NZ-resident travellers, by the airport where
+  they cleared Customs, year ended the latest release month; Table 8 lists only AKL, CHC, ZQN, WLG), not ≈; plus
+  domestic passengers from the seed when present (then `approx: true` and the basis says so). Null when neither
+  exists. `passengers_prev` is the year before, for the international-only figure. `city` = OurAirports municipality,
+  else the name of the city whose footprint holds the cell, else null. There is no cargo series.
+* A site's `cell` is the NZ land cell at its point, else the nearest within `ceil(10 km / (√3 R))` rings (2 at R 5);
+  `x`/`y` stay the true position (a port's may be on water). `ta` (from world.json `tas`), `fua` (the cities.json
+  footprint holding the cell, or null) and `region` (ISO suffix) come from that cell.
+* `check` (in `infrastructure.py`): keys, class lists, link shape/order/neighbours/uniqueness, land rule (ferry
+  excepted), inset frame, ferry touching each network at both ends (WARN), site cells on land, ta/fua/region ids,
+  non-negative numbers with no 0 placeholders, rank only with tonnes, passengers only with a basis, size.
 
 ### trade.json (eager, conditional)
 
-Freight "trade routes" between regions, from the National Freight Demand Study 2017/18 (`mot_freight`, a manual seed:
-transport.govt.nz blocks scripted clients). **Built only when the seed exists**; otherwise the builder skips with a
-NOTE, the file is absent and the app hides the layer. Built by `pipeline/build/trade.py` (after infrastructure, whose
-links the drawn paths follow). The seed's exact columns (modes, commodity groups) are TBD (when the seed lands); the
-shape below is the target.
+Freight "trade routes" between regions, from the National Freight Demand Study 2017/18 (`mot_freight`; Ministry of
+Transport, report by Richard Paling Consulting et al., October 2019). transport.govt.nz blocks scripts, so the report
+PDF is fetched from the pinned Internet Archive snapshot `20210224185745` of the Ministry's own file (DECISIONS D5.5;
+the manifest records both URLs), and its four origin-destination tables are read with a small stdlib PDF text
+extractor. **Built only when the `mot_freight` interim exists**; otherwise the builder prints a NOTE and writes nothing,
+the file is absent and the app hides the layer. Built by `pipeline/build/trade.py` (after infrastructure, whose links the drawn paths follow).
+
+`mot_freight` interim (`pipeline/sources/mot_freight.py`):
+
+```jsonc
+{"title": "National Freight Demand Study 2017/18", "year": "2017/18",
+ "unit": "million tonnes, as printed (one decimal; 0.0 = under 0.05)", "archived": true,
+ "urls": {"original": "https://www.transport.govt.nz/…/NFDS3-Final-Report-Oct2019-Rev1.pdf", "snapshot": "20210224185745",
+          "downloaded": "https://web.archive.org/web/20210224185745id_/…"},
+ "zones": [{"id": "NTL", "name": "Northland", "regions": ["NTL"]}, "…",
+           {"id": "TNM", "name": "Tasman, Nelson and Marlborough", "regions": ["TAS", "NSN", "MBH"]}, "…"],  // 14, table order
+ "modes": [{"id": "road", "name": "Road"}, {"id": "rail", "name": "Rail"}, {"id": "coastal", "name": "Coastal shipping"}],
+ "tables": {"all": [[11.9, 1.7, …]], "road": […], "rail": […], "coastal": […]},   // [origin][destination], 14 × 14
+ "table_titles": {"all": "Total movements by all modes in 2017/18 (m tonnes)", "…": "…"},
+ "summary": {"total_m": 278.3, "within_m": 216.2, "inter_regional_m": 62.1,    // sums of the printed cells
+             "by_mode_m": {…}, "worst_mode_sum_gap_m": 0.1,
+             "printed_total_m": {"all": 278.7, "road": 258.5, "rail": 15.6, "coastal": 4.6}}}   // printed grand totals
+```
+
+The parser checks every row and column against its printed total (± rounding), that the executive summary's copy of
+the all-modes table equals the main report's, and that the printed all-modes total is 278.7.
 
 ```jsonc
 {
-  "version": 1, "vintage": "National Freight Demand Study 2017/18", "year": 2018, "sources": ["mot_freight"],
-  "rule": "The 15 largest freight flows by tonnes between different regions …",   // quote in the UI
+  "version": 1, "vintage": "National Freight Demand Study 2017/18 (final report, October 2019) (Internet Archive copy)",
+  "year": 2018, "period": "year to June 2018 (2017/18)", "sources": ["mot_freight"], "approx": true,
+  "rule": "The 15 largest freight flows by tonnes between different zones …",   // quote in the UI
   "path_note": "The study gives a flow's origin and destination regions, not its route: …",   // quote in the UI
   "units": {"tonnes_k": "thousand tonnes", "tkm_m": "million tonne-km"},
   "modes": [{"id": "road", "name": "Road"}, {"id": "rail", "name": "Rail"}, {"id": "coastal", "name": "Coastal shipping"}],
-  "commodities": {"…": "…"},                        // the study's commodity groups used below
-  "national_tonnes_k": {"total": …, "inter_regional": …},
-  "zones": [{"id": "WKO", "kind": "region", "name": "Waikato", "regions": ["WKO"],
-             "cities": ["1002", "…"],              // FUAs whose main region this is, population order
-             "tas": 10,                             // TAs whose largest part is in the region
+  "commodities": {},                               // empty: the commodity tables are not read (top_commodity is null)
+  "national_tonnes_k": {"total": 278700, "inter_regional": 62500,     // printed total less the within-zone cells
+                        "by_mode": {"road": 258500, "rail": 15600, "coastal": 4600}},
+  "zones": [{"id": "WKO", "kind": "region", "name": "Waikato", "short": "Waikato", "regions": ["WKO"],
+             "cities": ["1002", "…"],              // FUAs whose main region (cities.json regions[0]) is in the zone
+             "tas": 10,                             // TAs whose largest part (in cells) is in the zone
              "anchor": {"cell": …, "x": …, "y": …, "city": "1002" | null} | null,
-             "partners": [["AUK", 12345.6, "road"]],   // top 5 partner zones: [zone, tonnes_k, top mode]
+             "partners": [["BOP", 10000.0, "road"]],   // top 5 partner zones: [zone, tonnes_k both ways, top mode]
              "totals_tonnes_k": {"within": …, "other_zones": …}}],   // sorted by id; the Chathams are not a zone
-  "routes": [{"a": "AUK", "b": "WKO", "rank": 1, "tonnes_k": …, "tkm_m": … | null, "value_mnzd": null,
-              "modes": {"road": 0.82, "rail": 0.15, "coastal": 0.03}, "top_mode": "road", "top_commodity": "…",
-              "dist_km": 110, "path": [3845, 3846, "…"]}]   // rank order (tonnes, desc)
+  "routes": [{"a": "AUK", "b": "WKO", "rank": 1, "tonnes_k": 7800.0, "tkm_m": null, "value_mnzd": null,
+              "approx": true, "modes": {"road": 0.9359, "rail": 0.0641, "coastal": 0.0} | null, "top_mode": "road",
+              "top_commodity": null, "dist_km": 113, "path": [7648, 7788, "…"]}]   // rank order (tonnes, desc)
 }
 ```
 
-* **Zones** are the 16 regions (`kind: "region"`); the Chathams are off-network. `anchor` = the biggest city's banner
-  cell, or (no city) the land cell nearest the middle of the region's cells.
-* **Routes**: inter-regional flows only, both directions summed; anchors ≥ 80 km apart; the 15 largest by tonnes are
-  kept. `modes` are tonnage shares (sum to 1). `value_mnzd` is null (the study has no value). `path` is a chain of
-  neighbouring cells from `a`'s anchor to `b`'s along the cheapest links (motorway < state highway < rail < ferry <
-  cross-country < water steps; the Cook Strait ferry joins the islands): a drawing aid, not data.
-* Values are as published, in **thousand tonnes** and **million tonne-km**; say so in the UI.
+* **Zones** are the study's 14: 13 regions (`kind: "region"`) and Tasman + Nelson + Marlborough as one zone
+  (`id: "TNM"`, `kind: "region_group"`, `short` "Tasman–Nelson–Marlborough"), because the study publishes them
+  together. The Chathams are off-network. `anchor` = the biggest city's banner cell, or (no city) the land cell nearest
+  the middle of the zone's cells.
+* **Routes**: inter-zone flows only, both directions summed from the all-modes table; anchors ≥ `MIN_KM` 60 km apart;
+  the `TOP_N` 15 largest by tonnes are kept (ties by zone ids). `tonnes_k` = printed million tonnes × 1000, so values
+  are multiples of 100 kt (±50 kt). `modes` are shares of road + rail + coastal from the three mode tables (sum to 1;
+  null if all three print 0.0). `tkm_m` and `value_mnzd` are null (the study has neither by region pair);
+  `top_commodity` is null. M5-fix lowered MIN_KM from 80 to 60 so the largest flow, Waikato–Bay of Plenty (10.0 m t;
+  Hamilton and Tauranga are 79 km apart on the map), is route #1; `rule` names any flow big enough for the list that
+  is still left out for distance (none in the 2026 build). The app draws each route along its `path`. `path` is a chain of neighbouring cells from `a`'s
+  anchor to `b`'s along the cheapest links (step costs motorway 1.0 < state highway 1.2 < rail 1.6 < ferry 2.0 <
+  cross-country 4 < water 10; the Cook Strait ferry joins the islands): a drawing aid, not data.
+* Values are the study's modelled estimates (≈), in **thousand tonnes**; say so in the UI.
+* `check` (in `trade.py`): keys, zone kinds/regions (no CIT)/anchors on land/known cities, route zones, positive
+  tonnes, `value_mnzd` null, mode shares sum to 1, paths join the anchors through neighbours, rank order, no duplicate
+  pairs, size.
 
 ### defence.json (eager; was military.json)
 
-Built by `pipeline/build/defence.py` from the curated seed `nzdf_sites.csv` (≈ 10 camps and bases, each position cited
-from `linz_gazetteer`, `ourairports` or Wikidata) and the optional seed `nzdf_personnel.csv` (national totals by service
-from the NZDF annual report). Small (a few kB). The advisor and copy are titled **"Defence"** and describe presence and
-capability, never conquest. No spending, no regional personnel, no ranges list.
+Built by `pipeline/build/defence.py` from the curated seed `pipeline/seeds/nzdf_sites.csv` (source `nzdf_sites`,
+`pipeline/sources/nzdf.py`: 10 camps and bases, each position copied from a cited LINZ Gazetteer name_id, OurAirports
+ident or Wikidata item and re-checked to be within 0.5 km of it, each shown to be in use by a cited NZDF Annual Report
+page), national personnel from the NZDF Annual Report 2026 (source `nzdf_personnel`, read from the PDF; an Internet
+Archive copy, because nzdf.mil.nz answers 502), and Business Demography O760 Defence employees by SA2. About 11 kB. The
+advisor and copy are titled **"Defence"** and describe presence and capability, never conquest. No spending, no
+regional personnel, no ranges list, no per-base headcount.
 
 ```jsonc
 {
   "version": 1,
-  "vintage": {"sites": "nzdf_sites.csv (curated, …)", "personnel": "NZDF Annual Report …" | null},
-  "sources": ["nzdf_sites", "linz_gazetteer", "ourairports", "nzdf_personnel"],
-  "rule": "An FUA gets an Encampment when …",          // the Encampment rule, quotable as is
-  "rules": {"tier": "…", "installations": "…", "positions": "…"},   // every selection rule as text
+  "vintage": {"sites": "nzciv curated NZDF sites (seed retrieved 2026-12-02)",
+              "personnel": "NZDF Annual Report 2026, personnel as at 30 June 2026 (Internet Archive copy)" | null,
+              "defence_emp": "…Business Demography February 2026…"},
+  "sources": ["nzdf_sites", "linz_gazetteer", "nzdf_personnel", "statsnz_business_demography", "statsnz_boundaries",
+              "statsnz_concordance"],                   // nzdf_personnel only when processed
+  "curated": true,
+  "rule": "An urban area (FUA) shows a defence presence when …",   // the presence rule, quotable as is (= rules.encampment; key kept)
+  "rules": {"tier": "…", "installations": "…", "positions": "…", "encampment": "…"},   // every selection rule as text
+  "city_tiers": {"defence_town": "Defence town", "presence": "Defence presence"},   // tier id → label shown to users
+  "thresholds": {"major_emp": 1000, "base_emp": 250, "town_share": 0.03, "industry": "O760", "year": 2026},
   "caveats": "…",                                       // show where site or personnel numbers appear
-  "components": [{"id": "army", "name": "Army"}, {"id": "navy", "name": "Navy"}, {"id": "air_force", "name": "Air Force"},
-                 {"id": "joint", "name": "Joint"}],     // a "reserve" component only if a seeded site needs it
-  "installations": [{"id": "linton", "name": "Linton Military Camp", "component": "army", "joint": false,
+  "components": [{"id": "army", "name": "Army", "full": "New Zealand Army – Ngāti Tūmatauenga"},
+                 {"id": "navy", "name": "Navy", "full": "…"}, {"id": "air_force", "name": "Air Force", "full": "…"},
+                 {"id": "joint", "name": "Joint", "full": "Headquarters New Zealand Defence Force (all three Services)"}],
+  "installations": [{"id": "linton", "name": "Linton Military Camp", "component": "army",
+                     "joint": false,                    // true only for component "joint" (Headquarters NZDF)
                      "tier": "major|base|site", "curated": true,
-                     "area_km2": … | null,              // null: no boundary polygon
-                     "cells": [..] | null,              // restricted ground (e.g. the Waiouru training area) when a polygon exists
-                     "position_source": "linz_gazetteer",
-                     "x": …, "y": …, "cell": …, "ta": …, "fua": … | null, "region": "MWT"}],
-                                                        // sorted major → base → site, then by area, then name
-  "regions": {"MWT": {"installations": ["linton", "waiouru"]}},   // regions with at least one site
-  "national": {"personnel": {"army": …, "navy": …, "air_force": …, "civilian": …, "total": …} | null,
-               "personnel_year": … | null},
-  "cities": {"2008": {"tier": "garrison|fortress", "naval": false,
+                     "area_km2": null, "cells": null,   // no open boundary found (camps, Waiouru Military Training Area)
+                     "position_source": "linz_gazetteer|ourairports|wikidata", "position_ref": "26565",
+                     "position_url": "https://gazetteer.linz.govt.nz/place/26565",
+                     "active_ref": "AR2026 pdf p.90 (…)",   // evidence the site is in use
+                     "note": "…" | null,
+                     "x": …, "y": …, "cell": …,         // cell: NZ land hex holding the point (else nearest within 2 rings)
+                     "ta": "040" | null, "fua": "2008" | null, "region": "MWT",   // from the SA2 (2026 concordance)
+                     "sa2": "232101" | null, "sa2_name": "Linton Camp" | null,
+                     "defence_emp": 3000 | null}],      // O760 employees in that SA2 (≈, rounded; the SA2's, not the site's)
+                                                        // sorted major → base → site, then by defence_emp, then name
+  "regions": {"MWT": {"installations": ["linton", "ohakea", "waiouru"]}},   // regions with at least one site
+  "national": {"personnel": {"army": 6889, "navy": 3028, "air_force": 3185,   // each Service: regular + reserve + civilian
+                             "civilian": 2886,                                 // all civilian staff (incl. NZDF-wide)
+                             "total": 15252, "regular": 9182, "reserve": 3184,  // regular + reserve + civilian = total
+                             "by_service": {"navy": {"regular": …, "reserve": …, "civilian": …, "total": …},
+                                            "army": {…}, "air_force": {…},
+                                            "other": {"regular": null, "reserve": null, "civilian": 2150, "total": 2150}}}
+                            | null,
+               "personnel_year": "2026-06-30" | null, "personnel_note": "…" | null},
+  "cities": {"2008": {"tier": "presence|defence_town", "naval": false,
                       "installations": ["linton"], "installation_count": 1,
-                      "defence_emp": … | null, "share": … | null}}   // only FUAs that pass the Encampment rule
+                      "defence_emp": 3000 | null,      // O760 employees summed over the SA2s whose main FUA it is
+                      "share": 0.0546 | null}}         // of the FUA's employees; only FUAs with a major/base site
 }
 ```
 
-* Sites (curated: true): Army: Linton, Burnham, Waiouru, Papakura, Trentham; Navy: Devonport; Air Force: Ōhakea,
-  Whenuapai, Woodbourne. Positions: LINZ Gazetteer (Linton, Burnham, Papakura), OurAirports (Ōhakea NZOH, Whenuapai
-  NZWP, Woodbourne NZWB), Wikidata (Waiouru, Devonport), Trentham pinned (source TBD (M5)).
-* Tiers: `major` = boundary ≥ 5 km² or one of the curated flagship bases; `base` from 1 km²; else `site` (thresholds
-  TBD (M5) against the real areas). The Waiouru training area is Waiouru's `cells` (DOC/LINZ polygon if available, else a
-  point).
-* **Encampment** (cities): rule TBD (M5). Proposal: a `major` or `base` installation inside the FUA's footprint, plus
-  Business Demography O760 Defence employees (`defence_emp`, by workplace, ≈) ≥ 1% of the FUA's EC for `garrison`,
-  ≥ 3% for `fortress`; `naval` when the qualifying sites are Navy. Installation-level headcounts are not published;
-  never invent them.
+* Sites (`curated: true`, 10, not padded): Army: Linton, Burnham, Waiouru, Papakura, Trentham; Navy: Devonport; Air
+  Force: Ōhakea, Whenuapai (RNZAF Base Auckland), Woodbourne; joint: Headquarters NZDF (Defence House, Wellington).
+  Positions: LINZ Gazetteer (Linton 26565, Burnham 59456, Waiouru 46476, Papakura 35254; re-checked by the builder
+  against the `linz_gazetteer` interim), OurAirports (NZOH, NZWP, NZWB), Wikidata (Trentham Q7838503, Devonport
+  Q5267834, Defence House Q117120423). Each cites an NZDF Annual Report 2025/2026 page showing it in use. Smaller sites
+  (Tekapo Military Camp, reserve halls) are left out on purpose; `check` WARNs above 12 sites.
+* Tiers (no per-base headcount or open boundary exists): from O760 Defence employees (Business Demography, February,
+  by workplace) in the site's SA2: `major` ≥ 1,000, `base` ≥ 250, else `site` (or null). The 2026 build: major Linton,
+  Devonport, Trentham, HQ NZDF, Whenuapai, Burnham; base Ōhakea, Waiouru, Woodbourne, Papakura. The count is the
+  SA2's (it can include other employers classed as Defence) and is never shown as the site's headcount.
+* Waiouru Military Training Area: not drawn. No open boundary was found (LINZ/DOC publish none keylessly; OpenStreetMap
+  is not used), so Waiouru is a point and `cells` is null everywhere. If a CC BY polygon appears, it becomes Waiouru's
+  `cells` (hexes whose centre it covers) and `area_km2`.
+* **Defence presence** (cities; M5-fix renamed the tiers, which were `fortress`/`garrison`: presence framing, no war
+  vocabulary in ids or text, enforced by the builder check): an FUA with a `major` or `base` site (the site's SA2 is
+  in the FUA). `defence_town` when the FUA's O760 employees are ≥ 3% of its employees, else `presence`; `naval` when its Navy sites' SA2 O760 counts exceed
+  those of its other sites. 2026 build: Palmerston North defence_town; Blenheim, Wellington, Auckland (naval), Christchurch
+  presence. Ōhakea and Waiouru lie outside any FUA. The districts.json `encampment` district ("Defence base", O760 LQ) is separate; the
+  City View shows a Defence base when either file has one. The O760 counts use the same main-FUA rule as districts.json.
 
 ### wonders.json (eager)
 
-Built by `pipeline/build/wonders.py` from `doc_conservation_land` (DOC NaPALIS national parks), `doc_great_walks` (Great
-Walks bookings and bednights) and `doc_walks` (positions), the seed `universities.csv` (8 main campuses) and
-`wikidata_hnzpt` (Heritage New Zealand List Category 1 places via Wikidata, CC0). Expected 30–40 wonders; `check`
-WARNs outside 20–45.
+Built by `pipeline/build/wonders.py` (M5) from `doc_conservation_land` (DOC NaPALIS national parks, CC BY 4.0),
+`doc_great_walks` (DOC Great Walks booking numbers: bookings and bednights by walk and season) and `doc_walks` (DOC
+points that place each walk), `universities` (main-campus coordinates from Wikidata, CC0; enrolments from Education
+Counts' provider summary tables, CC BY 4.0, via a pinned Internet Archive copy when the site refuses scripts, DECISIONS
+D5.5) and `wikidata_hnzpt` (Heritage New Zealand List Category 1 places via Wikidata SPARQL, CC0, plus the List entry
+pages of the curated places as a check). It also reads `_world`, world.json, cities.json and `statsnz_boundaries`.
+Expected 30–40 wonders (38 at M5); `check` WARNs outside 20–45 and when a rule's count differs from 13 / 5 / 8 / ≤ 12.
 
 ```jsonc
 {
   "version": 1,
-  "vintage": {"parks": "DOC Public Conservation Land (NaPALIS), …", "great_walks": "DOC Great Walks visitor numbers, 2023/24",
-              "universities": "universities.csv (…)", "heritage": "Heritage NZ List Category 1 via Wikidata, …"},
+  "vintage": {"parks": "DOC Public Conservation Land (NaPALIS), national parks, edited …",
+              "great_walks": "DOC Great Walks booking numbers, seasons to 2023/24 (year to 30 June)",
+              "walk_positions": "…", "universities": "Wikidata (main-campus coordinates); Education Counts …",
+              "heritage": "Wikidata Heritage NZ Category 1 extract (… places) and 12 List entries, as fetched"},
   "sources": ["doc_conservation_land", "doc_great_walks", "doc_walks", "universities", "wikidata_hnzpt"],
-  "rules": [{"id": "national_park", "kind": "natural", "kinds": ["natural"], "text": "All 13 national parks …, ranked by area"},
+  "rules": [{"id": "national_park", "kind": "natural", "kinds": ["natural"], "text": "All 13 national parks …, ranked by area …"},
             {"id": "great_walk", "kind": "natural", "kinds": ["recreation"], "season": "2023/24",
-             "text": "The 5 Great Walks with the most total bednights …; bednights are not walkers"},
-            {"id": "university", "kind": "university", "text": "All 8 universities, at their main campus …"},
-            {"id": "heritage", "kind": "landmark", "curated": true,
-             "text": "Hand-picked by this project from Heritage NZ Category 1 places … (wāhi tapu and wāhi tūpuna are never included)"}],
-  "national": {"national_parks": 13, "park_area_km2": …, "great_walk_bednights": …, "great_walk_season": "2023/24",
-               "universities": 8},
-  "wonders": [{"id": "doc-…", "name": "Fiordland National Park", "short": "Fiordland",
+             "text": "The 5 Great Walks with the most total bednights …; bednights are not walkers …"},
+            {"id": "university", "kind": "university", "kinds": ["university"],
+             "text": "All 8 universities, placed at their main campus (Wikidata), ranked by students enrolled during 2025 …"},
+            {"id": "heritage", "kind": "landmark", "kinds": ["landmark"], "curated": true,
+             "text": "Hand-picked by this project, not ranked by any data: 12 Category 1 historic places … Wāhi tapu, wāhi tūpuna, marae, pā and burial grounds are never included …"}],
+  "national": {"national_parks": 13, "park_area_km2": 29657.3, "park_area_estimated": true,   // ≈ (Fiordland measured)
+               "great_walks": 10, "great_walk_bednights": 249277,      // DOC's total, which leaves out Lake Waikaremoana
+               "great_walk_bednights_note": "…", "great_walk_season": "2023/24",
+               "universities": 8, "university_enrolment_year": 2025 | null,
+               "heritage_category1_on_wikidata": 1084},
+  "wonders": [{"id": "doc-2801633", "name": "Fiordland National Park", "short": "Fiordland",
                "kind": "natural|recreation|university|landmark",   // must be in its rule's `kinds`
-               "rule": "national_park", "rank": 1,   // rank within its rule
-               "metrics": {…},                    // see below; unknown values are null
-               "unesco": "Te Wāhipounamu" | null, // World Heritage flag (Tongariro, Te Wāhipounamu parks)
+               "rule": "national_park", "rank": 1,   // 1-based within the rule
+               "metrics": {…},                    // see below; unknown values are null, never 0
+               "unesco": "Te Wāhipounamu – South West New Zealand" | "Tongariro National Park" | null,  // parks only
                "x": …, "y": …, "cell": …, "cells": [..] | null,   // cells: hexes a park covers (protected land)
-               "ta": … | null, "fua": … | null, "region": "STL", "curated": false,
-               "listed_as": "…",                  // heritage only: the name on the List
+               "ta": "073" | null, "fua": "1006" | null, "region": "STL", "curated": false,
+               "formerly": "Egmont National Park",   // Te Papa-Kura-o-Taranaki only
+               "position_from": "DOC Huts: Mintaro Hut (2021)",   // Great Walks only: the DOC feature placing it
+               "wikidata": "Q1201513",               // universities only
+               "listed_as": "…",                  // heritage only: the name on the List (also `name`)
                "url": "https://www.heritage.org.nz/list/<listno>"}]   // heritage only
 }
 ```
 
-* Ids: `doc-<NaPALIS_ID>`, `gw-<slug>`, `uni-<slug>`, `hnz-<listno>`.
-* `metrics` by rule. Parks: `{area_km2, area_estimated}` (`area_estimated: true` where `Recorded_Area` is null and the
-  area is computed from the polygon, e.g. Fiordland, shown with ≈). Great Walks: `{bednights, bednights_nz,
-  bednights_intl, bookings, season}`. Universities: `{enrolment, enrolment_year}` (null unless the enrolment seed
-  exists; there is no R&D figure, so v2's `rd_usd` is gone). Heritage: `{listno, category: 1}`.
-* Parks are positioned at the polygon's pole of inaccessibility; Great Walks at the DOC walking-experience point;
-  `cells` = hexes whose centre the park covers (parks ≥ 5 km²). `rank` is 1-based within the rule; curated heritage
-  places are ranked alphabetically (not by importance). Wonders are in rule order: national_park, great_walk,
-  university, heritage. The heritage list (≤ 12) is chosen from the Wikidata extract and each entry is verified against
-  the List; Te Urewera is not a national park (Te Urewera Act 2014) and is not listed as one.
+* Ids: `doc-<NaPALIS_ID>`, `gw-<slug>`, `uni-<slug>`, `hnz-<listno>` (`check` FAILs another form).
+* `metrics` by rule. Parks: `{area_km2, area_estimated}`: `area_km2` is DOC's `Recorded_Area` (hectares ÷ 100);
+  where it is blank (Fiordland) the area is measured from DOC's outline on the equal-area projection and
+  `area_estimated: true` (shown with ≈; measured ÷ recorded is 0.97–1.01 for the other 12). Great Walks: `{bednights,
+  bednights_nz, bednights_intl, bookings, season}` for the latest season (a bednight is one person for one night in a
+  DOC hut or campsite; bednights are not walkers; "-" on DOC's page is null). Universities: `{enrolment,
+  enrolment_year}`: students enrolled during the year in formal qualifications, all campuses and distance students,
+  rounded by the Ministry to the nearest 5; both null when Education Counts cannot be fetched (then the universities
+  are listed by name). There is no R&D figure (v2's `rd_usd` is gone). Heritage: `{listno, category: 1, theme}`.
+* Parks are positioned at the pole of inaccessibility of DOC's outline (generalised to ≈ 0.005°), snapped to the
+  nearest land hex within 2 rings; `cells` = NZ land hexes whose centre the outline covers (parks ≥ 5 km²). Great
+  Walks are placed at DOC's walking-experience point of the walk; the Heaphy and Milford tracks have none, so at a hut
+  on the track (Perry Saddle Hut, Mintaro Hut), and the Whanganui Journey at DOC's journey point. Universities at
+  their Wikidata coordinate; heritage places at the List's own location. `x`/`y` is always that true point (M5-fix:
+  it was moved to the cell centre when the point fell on a water hex); only `cell` snaps to the nearest land hex
+  within 2 rings, and the rule texts say so. `ta` and `region` come from the point in the
+  Stats NZ TA / regional council polygons (a point just outside every polygon is probed at 0.2, 0.4, 0.8 and 1.6 × R,
+  then the hex's own TA / region); `fua` is the city whose footprint holds the hex.
+* `rank`: parks by area, Great Walks by bednights (ties by name), universities by enrolment (nulls last, then name),
+  curated heritage places alphabetically (not by importance). Wonders are in rule order: national_park, great_walk,
+  university, heritage (`check` FAILs another order).
+* UNESCO World Heritage: Tongariro National Park (Tongariro) and Te Wāhipounamu – South West New Zealand (Fiordland,
+  Mount Aspiring, Aoraki/Mount Cook, Westland Tai Poutini), keyed on the NaPALIS id and checked against DOC's name.
+* Heritage: at most 12 places, at most two per TA, chosen from the Wikidata extract and each verified against its
+  List entry page (List number, entry type "Historic Place Category 1", status "Listed", present in the
+  extract, and no mention of a wāhi tapu or wāhi tūpuna anywhere in the entry's text); `process()` fails if one does
+  not verify. M5-fix replaced List 6 (Waitangi Treaty Grounds: it contains a recognised wāhi tapu and overlaps a
+  recognised wāhi tūpuna) with List 4 (Pompallier, Russell). The extract never holds an item with a wāhi tapu / wāhi tūpuna
+  designation or a class or name that is a marae, meeting house, pā, kāinga, urupā, burial ground, cemetery,
+  archaeological site, maunga or volcano (filtered in the SPARQL query and again in `process()`); the builder and
+  `check` FAIL a heritage name that matches marae / urupā / wāhi tapu / tūpuna / pā / iwi. Te Urewera is not a
+  national park (Te Urewera Act 2014) and is not listed as one.
 * Readers key on `rule` (national_park, great_walk), not `kind`, for park metrics and protected land.
 
 ### disasters.json (lazy)
 
-Built by `pipeline/build/disasters.py` from `geonet_quakes` (GeoNet FDSN events), `geonet_volcanoes` (volcanic alert
-levels), `icnz_disasters` (Insurance Council of New Zealand cost of natural disasters: facts with attribution and a
-link, no prose copied; left out if the page cannot be parsed: DECISIONS D5.3) and, if seeded, `nema_emergencies`
-(declared states of emergency).
+Built by `pipeline/build/disasters.py` (M5) from `geonet_quakes` (GeoNet FDSN events), `geonet_volcanoes` (volcanic
+alert levels), `nema_emergencies` (NEMA's list of declared states of emergency, CC BY 4.0) and `icnz_disasters`
+(Insurance Council of New Zealand cost of natural disasters: facts with attribution and a link, no prose copied; left
+out if the page cannot be parsed: DECISIONS D5.3). It also reads `_world`, world.json, tas.json and
+`statsnz_boundaries`. Each part is `null` when its source interim is missing, and `sources` lists only the parts present.
 
 ```jsonc
 {
-  "version": 1, "sources": ["geonet_quakes", "geonet_volcanoes", "icnz_disasters"],
-  "vintage": {"quakes": "GeoNet FDSN events as of 2026-…", "volcanoes": "GeoNet volcanic alert levels as of …",
-              "icnz": "ICNZ cost of natural disasters, 1968–2026", "emergencies": "…" | null},
+  "version": 1, "sources": ["geonet_quakes", "geonet_volcanoes", "icnz_disasters", "nema_emergencies"],
+  "vintage": {"quakes": "GeoNet FDSN events as of 2026-12-02", "volcanoes": "GeoNet volcanic alert levels as of …",
+              "icnz": "ICNZ cost of natural disasters, 1968–2026 (as of …)",
+              "emergencies": "NEMA declared states of emergency 2002–2026 (list as of …)"},   // null for a missing part
   "quakes": {
-    "window": ["2000-01-01", "2026-…"], "as_of": "2026-…", "min_magnitude": 5,
-    "rule": "GeoNet events of magnitude 5 or more since 2000 with an epicentre in the NZ box …",   // quote in the UI
-    "by_year": [{"year": 2000, "count": …}],
-    "largest": [{"id": "…", "date": "2016-11-13", "magnitude": 7.8, "depth_km": …, "name": "…",
-                 "x": …, "y": …, "region": "CAN" | null}],     // top 10 by magnitude
-    "regions": {"CAN": {"count": …, "max_magnitude": …}},       // epicentres inside the region's polygon (12 nmi sea)
+    "window": ["2000-01-01", "2026-12-02"], "as_of": "2026-12-02", "min_magnitude": 5,
+    "rule": "GeoNet earthquakes (event type 'earthquake') of preferred magnitude ≥ 5 … since 2000-01-01 …",  // quote
+    "count": 681, "offshore": 313,               // offshore = epicentres in no region polygon (count nationally only)
+    "by_year": [{"year": 2000, "count": 22}],    // every year of the window, 0 = none (a real zero); Σ = count
+    "largest_rule": "…", "largest": [{"id": "…", "date": "2016-11-13", "time": "…T…", "magnitude": 7.8,
+                 "mag_type": "Mw(mB)", "depth_km": 15.1, "name": "15 km north-east of Culverden", "lon": …, "lat": …,
+                 "x": …, "y": …, "region": "CAN" | null}],     // top 10 by magnitude (ties: earlier first)
+    "historic": {"rule": "…", "start": "1900-01-01", "min_magnitude": 6, "largest": [ /* same items */ ]},
+    "regions": {"CAN": {"count": 81, "max_magnitude": 7.8, "last_date": "…"}},   // every world.json region abbr
     "tas": {"columns": ["code", "count", "last_date"], "rows": [["001", 0, null]]}   // world.json tas order
   },
-  "volcanoes": [{"id": "…", "name": "Ruapehu", "level": 1, "activity": "…", "hazards": "…",
-                 "x": …, "y": …, "cell": …}],
-  "events": {                                           // ICNZ; absent if not parsed
+  "volcanoes": [{"id": "whiteisland", "name": "Whakaari / White Island", "title": "White Island", "level": 2,
+                 "aviation": "Yellow", "activity": "…", "hazards": "…", "lon": …, "lat": …, "x": …, "y": …,
+                 "cell": … | null}],
+  "volcano_rule": "GeoNet Volcanic Alert Levels: 0 … 5 …; cell = …",
+  "events": {                                           // ICNZ; null if not parsed
     "rule": "…", "attribution": "Insurance Council of New Zealand", "url": "https://www.icnz.org.nz/…",
-    "years": [1968, 2026], "unit": "NZD; CPI-adjusted as published",
-    "national": {"events": …, "cost_nzd": …, "cost_nzd_cpi": …,
-                 "costliest": [{"name": "…", "date": "2011-02-22", "categories": "…", "cost_nzd": …, "cost_nzd_cpi": …}]}
+    "as_of": "…", "years": [1968, 2026], "unit": "NZD; CPI-adjusted as published",
+    "national": {"events": 233, "cost_nzd": …, "cost_nzd_cpi": …,
+                 "costliest": [{"name": "…", "date": "2011-02-01", "when": "2011 Feb 1", "year": 2011,
+                                "categories": "…" | null, "cost_nzd": …, "cost_nzd_cpi": …}]},   // top 10 by CPI cost
+    "by_year": [{"year": 1968, "events": 2, "cost_nzd": …, "cost_nzd_cpi": …}],   // years with listed events only
+    "annual_totals": [{"year": 2023, "categories": "Extreme weather", "cost_nzd": …, "cost_nzd_cpi": …}],
+    "list": [ /* every event, same item shape, newest first */ ]
   } | null,
-  "emergencies": [{"date": "…", "title": "…", "regions": ["…"], "national": false}] | null   // seed only
+  "emergencies": [{"date": "2026-07-09", "end": "…" | null, "days": 1 | null, "year": 2026,
+                   "title": "Flooding: Wairoa District", "type": "flooding", "hazard": "Flooding",
+                   "region_text": "Hawke's Bay", "locality": "Wairoa District",       // NEMA's text as published
+                   "regions": ["HKB"], "whole_regions": [], "tas": ["029"], "national": false,
+                   "comment": "…" | null}] | null,                                    // newest first
+  "emergency_summary": {
+    "rule": "…", "area_rule": "…",              // quote area_rule wherever regions/TAs of a declaration are shown
+    "attribution": "National Emergency Management Agency", "url": "https://www.civildefence.govt.nz/…",
+    "archived_url": null | "https://web.archive.org/web/…id_/…", "snapshot": null | "20260930100232",
+    "count": 144, "years": [2002, 2026], "national": 3, "nil_years": [2012, 2014], "unmapped": 0,
+    "types": [{"id": "severe_weather", "name": "Severe weather", "count": 65}],
+    "regions": {"CAN": {"count": 27, "last_date": "…"}},   // declarations whose `regions` include the region
+    "tas": {"columns": ["code", "count", "last_date"], "rows": [["001", 3, "…"]], "rule": "…"}   // world.json order
+  } | null
 }
 ```
 
-* ICNZ costs are insured losses, national only (no location); they are published in $m and stored here in NZD. Never
-  split them by region. Insured costs are not total economic losses: the UI says so.
-* Offshore epicentres beyond the 12 nmi region polygons count nationally only. One shared helper computes the
-  per-TA and per-hex counts used by the `quakes` lens, the tas.json `quakes` column and this file, so the three always
-  agree. The Chathams are covered by a second query box (180°–185° in 0–360 longitudes): TBD (M5) whether it is used.
+* **Earthquakes.** The rule is the quakes lens's (`lenses.QUAKE_RULE`: GeoNet's server-side M ≥ 5 list, type
+  `earthquake`, since 2000), in both query boxes (the Chathams box, 180°–185° in 0–360 longitudes, is used). Region and
+  TA counts come from the shared helper `lenses.quakes_per_ta` over the full Stats NZ polygons (land and sea to 12 nmi),
+  so `quakes.tas` equals the tas.json `quakes` column (`check` compares them); epicentres in no region count nationally
+  only (`offshore`). `historic` is GeoNet's M ≥ 6 list since 1900 (older magnitudes are estimates).
+* **Volcanoes.** GeoNet's current alert levels. `name` is the official (LINZ Gazetteer) name where it differs from
+  GeoNet's `title` (Whakaari / White Island, Mayor Island / Tūhua, Taupō). `cell` is the land hex holding the vent or
+  the nearest land hex within 12 rings (offshore vents); null for Rangitāhua / Kermadec Islands (off the map).
+* **Emergencies.** NEMA's list (fetched from the publisher; if blocked, the pinned Internet Archive snapshot,
+  recorded in `archived_url`/`snapshot` and in the manifest: DECISIONS D5.5). Areas are mapped by `sources.nema.map_area`
+  as `area_rule` says: regions from the Region column and region names in the Locality; whole-region declarations;
+  TAs only where named (wards, towns and "District" alone stay at region level). A TA's summary count includes
+  declarations covering a whole region it lies in (in part); the 2020 COVID-19 national emergency covers every TA.
+  A declaration is an administrative act, not a measure of damage.
+* **ICNZ costs** are insured losses, national only (no location); they are published in NZ$ m and stored here in
+  whole NZD. Never split them by region. Insured costs are not total economic losses: the UI says so, and credits ICNZ
+  with the link. ICNZ's "Annual total" rows (extreme weather, 2018 onward) include unlisted events, so they are
+  `annual_totals` and never added to the events. Nominal sums mix years; compare CPI-adjusted costs.
+* `disasters.py` defines `check(web_dir)`: sums (by_year = count; regions + offshore = count), region keys and TA rows
+  against world.json, TA counts against tas.json, sorted lists, volcano levels 0–5 and land cells, ICNZ attribution,
+  link and sums, emergency dates (ISO, newest first), region abbrs and TA codes, and the size (< 600 kB).
 
 ## sources.json
 

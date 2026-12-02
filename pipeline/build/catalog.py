@@ -1,9 +1,11 @@
 """sources.json – the Almanac's bibliography, generated from the registry + manifests.
 
-Only the sources that a discovered builder reads (its REQUIRES) are listed, so the US sources still in
-pipeline/sources/ for the builders in build/_pending/ (not yet ported) are not cited. Each source cites only the raw
+Only the sources that a discovered builder reads (its REQUIRES) are listed, so a source module that no builder
+uses is not cited. Each source cites only the raw
 files its latest process() used (interim "files"), or every manifest entry if it did not say.
 """
+
+import re
 
 from ..core.fetch import read_manifest
 from ..core.store import load_interim_payload, write_web
@@ -12,6 +14,15 @@ from ..sources import SOURCES
 REQUIRES: list[str] = []
 PRODUCES = ["sources.json"]
 RUN_LAST = True
+
+
+_WAYBACK = re.compile(r"^https?://web\.archive\.org/web/(\d{8,14})[a-z_]*/(https?://.+)$")
+
+
+def archived(url: str) -> dict:
+    """For an Internet Archive URL, the publisher's own URL and the snapshot (DECISIONS D5.5: record both)."""
+    m = _WAYBACK.match(url or "")
+    return {"original_url": m.group(2), "snapshot": m.group(1)} if m else {}
 
 
 def used_source_ids(builders: dict) -> set[str]:
@@ -37,7 +48,8 @@ def build() -> None:
         if files_used is not None and len(names) < len(files_used):
             print(f"    ! {s.id}: {len(files_used) - len(names)} used file(s) missing from manifest")
         files = [
-            {"file": name, "url": m["url"], "retrieved": m["retrieved"], "sha256": m["sha256"], "bytes": m["bytes"]}
+            {"file": name, "url": m["url"], "retrieved": m["retrieved"], "sha256": m["sha256"], "bytes": m["bytes"],
+             **archived(m["url"])}
             for name in names
             for m in [manifest[name]]
         ]

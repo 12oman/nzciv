@@ -6,7 +6,7 @@
 //   * Map: the FUA footprint is outlined in its region colour with a glow, the rest is dimmed; each hex shows
 //     estimated residents (when the density lens is built) and its main land use; the urban area's resource sites
 //     are labelled; its real districts (districts.json, Stats NZ Business Demography, plus defence.json's
-//     Encampment) stand on nearby hexes at schematic positions. Both files are optional (null until built).
+//     defence presence) stand on nearby hexes at schematic positions. Either file may fail to load (null): no plaques.
 //   * Screen: a right-hand dock (a bottom sheet on phones), see screen.js.
 //   * Banners: zoomed in, the banners that show their yield row also carry the city-type badge (districts.json),
 //     handed to render/banners.js as app.state.cityBadges; districts.json loads the first time the map is zoomed in
@@ -58,7 +58,7 @@ export async function install(app) {
     b.type = "button";
     b.className = "cv-open";
     b.innerHTML = `<span class="cv-open-ic" aria-hidden="true">${icon("layers", "▦", { size: 15 })}</span><span>Open City View</span><span class="cv-open-go" aria-hidden="true">›</span>`;
-    b.title = `Open ${city.name} in the City View: its urban area on the map, citizens, economy, workforce, resources and peers`;
+    b.title = `Open ${city.name} in the City View: its urban area on the map, citizens, districts, economy, workforce, resources, connections and peers`;
     b.onclick = () => openCityView(city);
     head.appendChild(b);
     addDistrictsLink(panel, city);
@@ -96,7 +96,7 @@ export async function install(app) {
     onCity: (c) => app.selectCity(c, { fly: true }),
   });
 
-  // opts.section (citizens, districts, economy, workforce, resources, compare) scrolls the dock to that section.
+  // opts.section (citizens, districts, economy, workforce, resources, connections, compare) scrolls the dock to that section.
   function openCityView(city, opts = {}) {
     if (!city) return;
     cv.section = opts.section || null;
@@ -456,7 +456,7 @@ export async function install(app) {
   // --- city-type badges on the map banners ------------------------------------------------------------------------
   // render/banners.js draws a badge on banners that show their yield row (zoomed in) when app.state.cityBadges
   // (Map id → {label, color}) has one. districts.json is big, so it loads only once the map is zoomed in that far
-  // (and resolves to null while it is not built: no badges, no error).
+  // (and resolves to null if it fails to load: no badges, no error).
   const BADGE_RPX = 24; // banners.js shows yield rows above this hex radius (keep in step with render/banners.js)
   function setBadges(dd) {
     if (!dd?.cities) return;

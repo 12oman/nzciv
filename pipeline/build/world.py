@@ -68,6 +68,9 @@ SOUNDS = [
     ("Te Puaitaha / Breaksea Sound", 10.0, 0.2),
     ("Queen Charlotte Sound / Tōtaranui", 10.0, 0.4),
     ("Pelorus Sound / Te Hoiere", 10.0, 0.4),
+    # Manukau Harbour's mouth is narrower than a hex: without this the harbour is drawn as a lake cut off from the
+    # Tasman Sea. The Gazetteer point is the North Head hill (Manukau Heads).
+    ("Manukau Heads", 5.0, 0.3),
 ]
 SOUND_STEP_KM = 0.5
 
@@ -96,13 +99,15 @@ LCDB_STEP_KM = 0.5
 
 # id, key, name, colour, LCDB classes, rule. Ids are fixed by docs/DATA_CONTRACTS.md.
 COVER = [
-    (1, "forest_deciduous", "Deciduous forest", "#4f7a35", [68],
-     "Forest (LCDB 54, 68, 69, 71) is the largest group and deciduous hardwoods (68) outnumber the evergreen classes. Rare in New Zealand."),
-    (2, "forest_evergreen", "Evergreen forest", "#2f5a3a", [54, 69, 71],
-     "Forest is the largest group and evergreen forest is its largest part: indigenous forest (69), broadleaved "
-     "indigenous hardwoods (54) or exotic plantation forest (71)."),
-    (3, "forest_mixed", "Mixed forest", "#43703f", [],
-     "Unused: LCDB has no mixed-forest class. Kept so the cover ids stay fixed."),
+    (1, "forest_deciduous", "Deciduous hardwoods", "#4f7a35", [68],
+     "Forest (LCDB 54, 68, 69, 71) is the largest group and deciduous hardwoods (68: mostly willow and poplar) are its "
+     "largest part. Rare in New Zealand."),
+    (2, "forest_evergreen", "Native forest", "#2f5a3a", [54, 69],
+     "Forest is the largest group and native forest is its largest part: indigenous forest (69) or broadleaved "
+     "indigenous hardwoods (54). Ties with plantation go to native forest."),
+    (3, "forest_mixed", "Plantation forest", "#4d7a3c", [71],
+     "Forest is the largest group and exotic plantation forest (71, mostly radiata pine) is its largest part. The key "
+     "keeps its old name so the cover ids stay fixed."),
     (4, "scrub", "Scrub & shrubland", "#c9b07a", [50, 51, 52, 55, 56, 58, 64, 81],
      "Shrubland is the largest group: fernland (50), gorse and broom (51), mānuka and kānuka (52), subalpine (55), "
      "mixed exotic (56), matagouri (58) and dune shrubland (81), plus harvested forest (64), which is bare or "
@@ -125,7 +130,7 @@ GROUPS = {
     "pasture": (40, 41), "cropland": (30, 33), "wetland": (45, 46, 47, 70, 80), "barren": (6, 10, 12, 16), "ice": (14,),
 }
 GROUP_ID = {"scrub": 4, "grassland": 5, "pasture": 6, "cropland": 7, "wetland": 8, "barren": 10, "ice": 11}
-DECIDUOUS, EVERGREEN = (68,), (54, 69, 71)
+DECIDUOUS, NATIVE, PLANTATION = (68,), (54, 69), (71,)
 URBAN_ID = 9
 URBAN_CODES = (1, 5)
 WATER_CODES = (0, 20, 21, 22)  # sea/no data, lake, river, estuarine open water: not land
@@ -170,7 +175,8 @@ def water_table(radius: float) -> list[dict]:
             "Sea next to a land hex, or shallower than 200 m (ETOPO 2022 mean). Sounds and fiords narrower than a hex "
             "keep a channel: around the LINZ Gazetteer point of " + ", ".join(n for n, _, _ in SOUNDS) + ", a land hex "
             "within 10–12 km whose area is at least 20% sea (Fiordland) or 40% sea (Marlborough) in the LINZ coastline "
-            "is sea.")},
+            "is sea; at Manukau Heads (the mouth of Manukau Harbour), a land hex within 5 km that is at least 30% "
+            "sea.")},
         {"id": LAKE, "name": "Lake", "color": "#3a80b0", "rule": (
             f"LINZ Topo50 lakes larger than {LAKE_MIN_KM2:g} km² cover at least {LAKE_MIN_SHARE:.0%} of the hex "
             f"(a {LAKE_STEP_KM:g} km lattice); or the hex is one of the round(lake area / hex area) hexes its lake "
@@ -270,7 +276,9 @@ def dominant_cover(counts: Counter, land: int) -> int:
     if best is None:
         return 0  # only developed land below the urban threshold
     if best == "forest":
-        return 1 if sum(counts[c] for c in DECIDUOUS) > sum(counts[c] for c in EVERGREEN) else 2
+        parts = [(sum(counts[c] for c in NATIVE), 2), (sum(counts[c] for c in PLANTATION), 3),
+                 (sum(counts[c] for c in DECIDUOUS), 1)]
+        return max(parts, key=lambda p: p[0])[1]  # ties: native, then plantation (list order)
     return GROUP_ID[best]
 
 

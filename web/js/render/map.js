@@ -715,7 +715,7 @@ function boxesOverlap(A, B) {
 
 // The smallest region name (screen px). Smaller fitted names are set at this size, or as the ISO abbr when the name
 // would overflow the region by more than LABEL_OVERFLOW times its run (see drawRegionLabels).
-const LABEL_MIN_PX = 9.5, LABEL_OVERFLOW = 1.35, SMALL_SPACING = 0.2;
+const LABEL_MIN_PX = 9.5, LABEL_OVERFLOW = 1.35, LABEL_OVERFLOW_LOOSE = 2.2, SMALL_SPACING = 0.2;
 const gapEm = (kind) => (kind === "abbr" ? 0.12 : kind === "small" ? SMALL_SPACING : LABEL_SPACING);
 
 function drawRegionLabels(ctx, vp, w, Rpx) {
@@ -751,9 +751,30 @@ function drawRegionLabels(ctx, vp, w, Rpx) {
       // LABEL_MIN_PX if it still roughly fits the region's run along the label line.
       variants.push({ text: lbl.text, px: LABEL_MIN_PX, angle: lbl.angle, kind: "small" });
     }
+    // Before the ISO code (which most New Zealanders don't use: BOP, HKB, TKI), try the name at the minimum size
+    // with a looser fit, along the region's line and then level; the collision test below still keeps names apart.
+    const room = LABEL_OVERFLOW_LOOSE * Math.max(lbl.len || 0, Math.sqrt(cells[lbl.region] || 1) * 1.6 * (w.grid?.R || 1)) * s;
+    if (lbl.text.length > 3 && fitted < LABEL_MIN_PX) {
+      if (textW(lbl.text, LABEL_MIN_PX, SMALL_SPACING) <= room) {
+        variants.push({ text: lbl.text, px: LABEL_MIN_PX, angle: lbl.angle, kind: "small" });
+        if (lbl.angle) variants.push({ text: lbl.text, px: LABEL_MIN_PX, angle: 0, kind: "small" });
+      }
+      // A two-word-or-more name on two balanced lines ("BAY OF / PLENTY", "HAWKE'S / BAY"), level.
+      const words = lbl.text.split(" ");
+      if (words.length > 1) {
+        let best = null;
+        for (let k = 1; k < words.length; k++) {
+          const l = [words.slice(0, k).join(" "), words.slice(k).join(" ")];
+          const wmax = Math.max(...l.map((t) => textW(t, LABEL_MIN_PX, SMALL_SPACING)));
+          if (!best || wmax < best.wmax) best = { lines: l, wmax };
+        }
+        if (best.wmax <= room) variants.push({ text: best.lines[0], lines: best.lines, px: LABEL_MIN_PX, angle: 0, kind: "small" });
+      }
+    }
     if (lbl.abbr && lbl.text.length > 3) variants.push({ text: lbl.abbr, px: LABEL_MIN_PX, angle: 0, kind: "abbr" });
     const v = variants.find((c) => {
-      const b = { x: sx, y: sy, hw: textW(c.text, c.px, gapEm(c.kind)) / 2 + 1, hh: c.px * 0.45, ux: Math.cos(c.angle), uy: Math.sin(c.angle) };
+      const tw = c.lines ? Math.max(...c.lines.map((t) => textW(t, c.px, gapEm(c.kind)))) : textW(c.text, c.px, gapEm(c.kind));
+      const b = { x: sx, y: sy, hw: tw / 2 + 1, hh: c.px * (c.lines ? 1.05 : 0.45), ux: Math.cos(c.angle), uy: Math.sin(c.angle) };
       if (placed.some((p) => boxesOverlap(b, p))) return false;
       placed.push(b);
       w.regionLabelBoxes.push({ x: lbl.x, y: lbl.y, hw: b.hw / s, hh: b.hh / s, ux: b.ux, uy: b.uy });
@@ -769,22 +790,25 @@ function drawRegionLabels(ctx, vp, w, Rpx) {
     ctx.strokeStyle = `rgba(25,18,10,${(bold ? 0.62 : 0.45) * fade})`;
     ctx.fillStyle = `rgba(255,246,222,${(bold ? 0.85 : 0.72) * fade})`;
     const gap = v.px * gapEm(v.kind);
-    if (spaced) {
-      ctx.letterSpacing = `${gap.toFixed(1)}px`;
-      // letterSpacing also adds space after the last glyph; shift by half of it to stay centred.
-      ctx.strokeText(v.text, gap / 2, 0);
-      ctx.fillText(v.text, gap / 2, 0);
-      ctx.letterSpacing = "0px";
-    } else {
-      const widths = [...v.text].map((ch) => ctx.measureText(ch).width);
-      let x = -(widths.reduce((p, q) => p + q, 0) + gap * (widths.length - 1)) / 2;
-      ctx.textAlign = "left";
-      [...v.text].forEach((ch, k) => {
-        ctx.strokeText(ch, x, 0);
-        ctx.fillText(ch, x, 0);
-        x += widths[k] + gap;
-      });
-      ctx.textAlign = "center";
+    const rows = v.lines ? v.lines.map((t, k) => [t, (k - (v.lines.length - 1) / 2) * v.px * 1.1]) : [[v.text, 0]];
+    for (const [text, dy] of rows) {
+      if (spaced) {
+        ctx.letterSpacing = `${gap.toFixed(1)}px`;
+        // letterSpacing also adds space after the last glyph; shift by half of it to stay centred.
+        ctx.strokeText(text, gap / 2, dy);
+        ctx.fillText(text, gap / 2, dy);
+        ctx.letterSpacing = "0px";
+      } else {
+        const widths = [...text].map((ch) => ctx.measureText(ch).width);
+        let x = -(widths.reduce((p, q) => p + q, 0) + gap * (widths.length - 1)) / 2;
+        ctx.textAlign = "left";
+        [...text].forEach((ch, k) => {
+          ctx.strokeText(ch, x, dy);
+          ctx.fillText(ch, x, dy);
+          x += widths[k] + gap;
+        });
+        ctx.textAlign = "center";
+      }
     }
     ctx.restore();
   }

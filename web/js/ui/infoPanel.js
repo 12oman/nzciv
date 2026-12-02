@@ -51,14 +51,17 @@ export function statRow(ic, fallback, label, v, nv, fmt, higherIsGood, tip = "")
 // no value here and none nationally (home value and rent ÷ income: no open NZ source in v1) are left out.
 export function amenities(o, n) {
   const basis = o.median_basis ? `Stats NZ 2023 Census, published median for ${o.median_basis}` : "Stats NZ 2023 Census";
-  const noMedian = "No published Stats NZ median covers most of this area (medians are never averaged or recomputed)";
+  const noMedian = "Not published at this level: no Stats NZ median covers most of this area (medians are never averaged or recomputed)";
+  // Below the 60% rule a city shows its main urban area's own median, labelled as that urban area's (median_core).
+  const core = o.median_income == null && o.median_rent == null ? o.median_core || null : null;
+  const lbl = (t) => (core ? `${t} (${core.area} urban area)` : t);
   const rows = [
     statRow("unemployment", "😐", "Unemployment", o.unemployment, n.unemployment, (x) => pct(x), false,
       "Unemployed ÷ labour force, 2023 Census (usual residents aged 15+)"),
-    statRow("l-income", "💵", "Median household income", o.median_income, n.median_income, dollars, true,
-      o.median_income == null ? noMedian : basis),
-    statRow("l-homeownership", "🔑", "Median weekly rent", o.median_rent, n.median_rent, dollars, false,
-      o.median_rent == null ? noMedian : `${basis}; rent per week`),
+    statRow("l-income", "💵", lbl("Median household income"), core ? core.median_income : o.median_income, n.median_income, dollars, true,
+      core ? core.note : o.median_income == null ? noMedian : basis),
+    statRow("l-homeownership", "🔑", lbl("Median weekly rent"), core ? core.median_rent : o.median_rent, n.median_rent, dollars, false,
+      core ? `${core.note} Rent per week.` : o.median_rent == null ? noMedian : `${basis}; rent per week`),
   ];
   if (o.home_value != null || n.home_value != null) rows.push(statRow("l-home", "🏠", "Median home value", o.home_value, n.home_value, dollars, null));
   if (o.rent_burden != null || n.rent_burden != null) rows.push(statRow(null, "⚖️", "Rent ÷ income", o.rent_burden, n.rent_burden, (x) => pct(x), false));

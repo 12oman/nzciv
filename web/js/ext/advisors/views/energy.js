@@ -1,7 +1,7 @@
 // Energy & Resources advisor: the mapped power stations, mines, oil and gas fields, and farm and forest resources
 // (resources.json). Until resources.json lists any types, the view says the file is not built yet.
 import { esc, fin } from "../core/util.js";
-import { fmtValue, mw, int, count3 } from "../core/fmt.js";
+import { fmtValue, mw, int, count3, pct } from "../core/fmt.js";
 import { barList, shareBar, stackedBars, sizeLegend } from "../core/charts.js";
 import { createTable } from "../core/table.js";
 import { section, tiles, chips, sourcesHtml } from "../core/view.js";
@@ -30,6 +30,11 @@ export function mount(ctx) {
   const nat = res.summary?.national || {};
   const isMW = (t) => typeById.get(t)?.unit === "MW";
   const mwTypes = types.filter((t) => t.unit === "MW");
+  // Grid batteries store power rather than make it: they are mapped and listed, but left out of the generation mix.
+  const STORAGE = new Set(["battery"]);
+  const RENEWABLE = new Set(["hydro", "geothermal", "wind", "solar"]);
+  const genTypes = mwTypes.filter((t) => !STORAGE.has(t.id));
+  const plural = (n, one, many = `${one}s`) => `${int(n)} ${n === 1 ? one : many}`;
   const regions = app.data.regions || [];
   const regionIdx = new Map(regions.map((s, i) => [s.abbr, i]));
   // Draw groups in GROUPS order, plus any type the groups do not list.
@@ -42,18 +47,21 @@ export function mount(ctx) {
   ctx.setShowResources(true);
 
   // --- headline -------------------------------------------------------------------------------------------------
-  const totalMW = mwTypes.reduce((a, t) => a + (nat[t.id]?.value || 0), 0);
-  const sites = mwTypes.reduce((a, t) => a + (nat[t.id]?.count || 0), 0);
+  const genMW = genTypes.reduce((a, t) => a + (nat[t.id]?.value || 0), 0);
+  const genSites = genTypes.reduce((a, t) => a + (nat[t.id]?.count || 0), 0);
+  const renewMW = genTypes.filter((t) => RENEWABLE.has(t.id)).reduce((a, t) => a + (nat[t.id]?.value || 0), 0);
+  const storeMW = mwTypes.filter((t) => STORAGE.has(t.id)).reduce((a, t) => a + (nat[t.id]?.value || 0), 0);
   const top = el.appendChild(document.createElement("div"));
   top.innerHTML = tiles([
-    { label: "Mapped power", value: mw(totalMW), sub: `${int(sites)} stations` },
+    { label: "Mapped generation", value: mw(genMW), sub: `${plural(genSites, "station")}${storeMW ? ` · plus ${mw(storeMW)} of grid batteries` : ""}` },
+    { label: "Renewable", value: genMW ? pct(renewMW / genMW, 0) : "–", sub: "of mapped capacity: hydro, geothermal, wind, solar" },
     { label: "Mines", value: int(groups.find((g) => g.id === "mines")?.types.reduce((a, t) => a + (nat[t]?.count || 0), 0) || 0), sub: "above size thresholds" },
     { label: "Oil & gas fields", value: int((nat.oil?.count || 0) + (nat.gas?.count || 0)), sub: "Taranaki and offshore" },
   ]) + `<p class="adv-callout">${esc(res.summary?.note || "Totals of the mapped sites only.")}</p>`;
 
   // --- national mix ---------------------------------------------------------------------------------------------
-  const mixBody = section(el, { title: "The national power mix", kicker: "Mapped stations above thresholds", note: "Capacity of the power stations on the map, by type. Small stations are not mapped, so this is <b>not</b> the country's total generating capacity: it shows where the large stations are and what they run on." });
-  const mixParts = mwTypes.map((t) => ({ key: t.id, label: t.name, value: nat[t.id]?.value || 0, color: t.color, text: mw(nat[t.id]?.value), icon: glyph(t, 14) })).sort((a, b) => b.value - a.value);
+  const mixBody = section(el, { title: "The national power mix", kicker: "Mapped stations above thresholds", note: "Generating capacity of the power stations on the map, by fuel. Small stations are not mapped, so this is <b>not</b> the country's total generating capacity: it shows where the large stations are and what they run on. Grid batteries are listed below the bar but are not part of the mix: they store power, they do not make it." });
+  const mixParts = genTypes.map((t) => ({ key: t.id, label: t.name, value: nat[t.id]?.value || 0, color: t.color, text: mw(nat[t.id]?.value), icon: glyph(t, 14) })).sort((a, b) => b.value - a.value);
   const mixHover = (p) => {
     if (!p) { link.hover(null); bubbles.setSelected(null); return; }
     const set = new Set(visible().filter((it) => it.type === p.key).map((it) => it.idx));
@@ -67,8 +75,9 @@ export function mount(ctx) {
     apply();
   };
   shareBar(mixBody, { parts: mixParts, legend: false, onHover: mixHover, onClick: (p) => solo(p.key) });
+  const storeParts = mwTypes.filter((t) => STORAGE.has(t.id)).map((t) => ({ key: t.id, label: `${t.name} (storage)`, value: nat[t.id]?.value || 0, color: t.color, text: mw(nat[t.id]?.value), icon: glyph(t, 14) }));
   const mixBars = barList(mixBody, {
-    rows: mixParts.map((p) => ({ ...p, sub: `${int(nat[p.key]?.count || 0)} stations` })),
+    rows: [...mixParts, ...storeParts].map((p) => ({ ...p, sub: plural(nat[p.key]?.count || 0, p.key === "battery" ? "site" : "station") })),
     onHover: mixHover, onClick: (p) => solo(p.key), ariaLabel: "Mapped capacity by type",
   });
 
@@ -187,7 +196,8 @@ export function mount(ctx) {
 
   el.insertAdjacentHTML("beforeend", sourcesHtml(data, [...new Set(types.map((t) => t.source).filter(Boolean))], [
     "Only sites above each type's threshold are mapped (each type's description says which), so totals are <b>not</b> regional or national capacity.",
-    "Capacity is installed capacity (MW), not how much electricity a station produces: a 100 MW wind farm generates far less in a year than a 100 MW geothermal station.",
+    "Capacity is installed capacity (MW), not how much electricity a station produces: a 100 MW wind farm generates far less in a year than a 100 MW geothermal station. The renewable share is of mapped capacity, not of electricity generated.",
+    "Power stations are placed at the grid connection point they feed, which can be some kilometres from the station itself.",
     "Mines are sized by their reported output; oil and gas fields by area. These units cannot be added to MW.",
     "Farm and forest icons spread a territorial authority's Agricultural Production Statistics total over its pasture, orchard or plantation hexes, so their numbers are ≈ and are not counts of real farms.",
     "A site counts in the region that owns its hex; offshore fields are drawn on the nearest land hex.",

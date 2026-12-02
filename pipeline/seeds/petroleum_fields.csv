@@ -1,0 +1,21 @@
+# Petroleum fields mapped as oil or gas resources. Read by pipeline/sources/nzpam.py (nzpam_permits).
+# The field name is the permit's own "Operation" in the NZP&M petroleum permits layer (NIWA ArcGIS mirror of the
+# NZP&M data, snapshot of May 2025), spelled with macrons where the official name has them (Māui). Several permits
+# may share one field row (McKee/Mangahewa). `kind` is the field's main product (gas = gas and condensate; oil =
+# crude oil), a classification by the transcriber from NZP&M's published field descriptions, not a production
+# figure (MBIE's oil and gas production by field is bot-walled; NEEDS.md). `status` producing = in production at
+# the snapshot; any other value keeps the row documented but off the map.
+# Retrieved 2026-12-02. Transcriber: nzciv M5 resources agent.
+permit,field,kind,status,note
+381012,Māui,gas,producing,Offshore Taranaki; Māui A and B platforms
+38154,Pohokura,gas,producing,Offshore/onshore north Taranaki; gas and condensate
+38146,Kupe,gas,producing,Offshore south Taranaki; gas and condensate
+60607,Kapuni,gas,producing,Onshore Taranaki; gas and condensate
+38150,McKee/Mangahewa,gas,producing,Onshore Taranaki; Mangahewa gas with the McKee oil field
+38086,McKee/Mangahewa,gas,producing,Onshore Taranaki; McKee licence
+38161,Turangi,gas,producing,Onshore north Taranaki
+51378,Kowhai,gas,producing,Onshore north Taranaki
+38160,Maari,oil,producing,Offshore south Taranaki; FPSO Raroa
+38148,Ngatoro,oil,producing,Onshore Taranaki
+38156,Cheal,oil,producing,Onshore Taranaki (Cheal and Cardiff)
+38158,Tui,oil,ceased 2019,Offshore Taranaki; production stopped in 2019 and the operator is in liquidation; permit still listed as active

@@ -1,18 +1,22 @@
 // Static map layers for the map art, as factories over a model (model.js) and a switch state, so the app
 // (index.js) and the art gallery (web/dev/gallery.js) draw exactly the same thing.
 //
-//   makeLayers(model, on, {tips}) → [layer, …]   on = {roads, rail, hubs, defence, wonders, trade} (booleans, read live)
+//   makeLayers(model, on, {tips, app}) → [layer, …]   on = {roads, rail, hubs, defence, wonders, trade} (booleans, read live)
 //
 // z slots (render/map.js Z): roads 55 and rail 56 (above rivers and borders, under city tiles; the Cook Strait ferry
-// is a road class and a rail tier, drawn by render/art/improvements.js), protected land 57 and restricted ground 58
-// (hatching on hexes), ports & airports 65, defence sites ("forts") 66, wonders 67 (above city tiles, under the fog),
+// is a road class and a rail tier, drawn as one dashed sea lane by both, from FERRY_MIN_RPX, well before the roads),
+// protected land 57 and restricted ground 58 (hatching on hexes), state highway shields 64 (above city tiles, so rail
+// never crosses a number), ports & airports 65, defence sites ("forts") 66, wonders 67 (above city tiles, under the fog),
 // name plates 68 (defence sites and wonders laid out together, clear of city banners and City View district plaques),
 // trade routes 85 (above resources, under region names). Everything is drawn into the cached static map; nothing
 // animates.
 //
 // Zoom gates are hex radius css px (Rpx); at 5 km hexes the home view is about Rpx 2–3, so the gates are usaciv's
 // scaled by about 0.4 (see model.js). The banner floor for name plates comes from SIZE (web/js/sizes.js).
-import { drawRoads, drawRail, drawPort, drawAirport, drawTradeRoutes, hitRoute, ROAD_MIN_RPX } from "../../render/art/improvements.js";
+import {
+  drawRoads, drawRail, drawPort, drawAirport, drawTradeRoutes, hitRoute, FERRY_MIN_RPX, SHIELD_MIN_RPX,
+  shieldsAt, drawShields, hitShield, hitFerry,
+} from "../../render/art/improvements.js";
 import { drawFort, drawRestricted, drawProtected, drawWonder, drawPlaque } from "../../render/art/sites.js";
 import { visibleSites, siteSize, hitSites } from "./model.js";
 import { esc } from "../../format.js";
@@ -51,23 +55,48 @@ export function makeLayers(model, on, { tips = {}, app = null } = {}) {
   // While a lens colours the map, roads and rail fade so the data stays readable.
   const lensAlpha = (o) => (o.lens ? 0.55 : 1);
 
+  // The ferry lane is water hexes only, so its hover never shadows a city or land tooltip.
+  const ferryHit = (x, y) => {
+    const cell = grid().cellAt(x, y);
+    return cell >= 0 && m.w.water?.[cell] && hitFerry(m.net, cell) ? { kind: "ferry", data: { cell } } : null;
+  };
   const roads = {
-    id: "roads", z: 55, minRpx: ROAD_MIN_RPX,
+    id: "roads", z: 55, minRpx: FERRY_MIN_RPX, // below ROAD_MIN_RPX only the ferry lane is drawn
     visible: () => !!on.roads && !!m.net,
     sig: ver,
     draw(ctx, vp, w, o) {
       ctx.globalAlpha = lensAlpha(o);
       drawRoads(ctx, m.net, vp, o);
     },
+    hit: (x, y) => ferryHit(x, y),
+    tooltip: () => tips.ferry?.(m) ?? null,
   };
   const rail = {
-    id: "rail", z: 56, minRpx: ROAD_MIN_RPX,
+    id: "rail", z: 56, minRpx: FERRY_MIN_RPX,
     visible: () => !!on.rail && !!m.net,
     sig: ver,
     draw(ctx, vp, w, o) {
       ctx.globalAlpha = lensAlpha(o);
       drawRail(ctx, m.net, vp, o);
     },
+    hit: (x, y) => ferryHit(x, y),
+    tooltip: () => tips.ferry?.(m) ?? null,
+  };
+  // State highway numbers on red shields (motorway sections green), spaced along each route (improvements.js).
+  const shields = {
+    id: "shields", z: 64, minRpx: SHIELD_MIN_RPX,
+    visible: () => !!on.roads && !!m.net?.shields?.length,
+    sig: ver,
+    list: (Rpx) => shieldsAt(m.net, grid(), Rpx),
+    draw(ctx, vp, w, o) {
+      ctx.globalAlpha = o.lens ? 0.8 : 1;
+      drawShields(ctx, shields.list(o.Rpx), vp, o);
+    },
+    hit: (x, y, Rpx) => {
+      const c = hitShield(shields.list(Rpx), x, y, Rpx, grid());
+      return c ? { kind: "road", data: c } : null;
+    },
+    tooltip: (it) => tips.road?.(it.data, m) ?? null,
   };
   const protectedLand = {
     id: "protected", z: 57, minRpx: 1.5,
@@ -232,5 +261,5 @@ export function makeLayers(model, on, { tips = {}, app = null } = {}) {
     o.world();
   }
 
-  return [roads, rail, protectedLand, restricted, hubs, forts, wonders, plates, trade];
+  return [roads, rail, shields, protectedLand, restricted, hubs, forts, wonders, plates, trade];
 }

@@ -1,6 +1,6 @@
 // City View "Districts": the urban area's real industry specialisation (districts.json, Stats NZ Business
-// Demography employee counts) as strategy-game districts, plus the Encampment tier from defence.json (curated NZDF
-// sites + Defence employees). Both files are optional: null (not built yet) is handled everywhere.
+// Demography employee counts) as strategy-game districts, plus the defence-presence tier from defence.json (curated NZDF
+// sites + Defence employees). Either file can fail to load (null): every path below handles that.
 //
 //   cityDistricts(ddata, def, id) → [district]   the urban area's districts, strongest first, each with what the dock
 //                                                and the map plaques need ({id, name, short, color, icon, lq, emp, …})
@@ -12,8 +12,8 @@ import { compact } from "./fmt.js";
 import { icon } from "../../ui/icon.js";
 import { hasIcon } from "../../icons.js";
 
-// Icons the district catalog names (d-*) are not drawn yet; until they are, a near icon from the set stands in,
-// and canvas plaques without any icon get the letter in `mark`.
+// The district catalog names its icon (d-*, drawn in icons.js). Should one be missing, a near icon from the set stands
+// in, and anything without an icon gets the emoji.
 const FALLBACK = {
   campus: ["y-science", "🎓"], commercial_hub: ["i-finance", "💰"], industrial_zone: ["i-manufacturing", "🏭"],
   harbor: ["i-transportation", "⚓"], theater_square: ["i-arts", "🎭"], entertainment_complex: ["i-accommodation", "🎡"],
@@ -23,10 +23,14 @@ const FALLBACK = {
 // Map-plaque labels (the district ids stay as in usaciv because the art keys on them; the words are NZ English).
 const SHORT = {
   campus: "Campus", commercial_hub: "Commerce", industrial_zone: "Industry", harbor: "Harbour", theater_square: "Theatre",
-  entertainment_complex: "Leisure", aerodrome: "Aerodrome", government_plaza: "Gov. plaza", encampment: "Encampment",
+  entertainment_complex: "Leisure", aerodrome: "Aerodrome", government_plaza: "Gov. plaza", encampment: "Defence base",
   aqueduct: "Aqueduct",
 };
-const TIER = { garrison: "Garrison", fortress: "Fortress" };
+// defence.json cities tier ids → labels (presence framing; the file also carries them as city_tiers).
+const TIER = { defence_town: "Defence town", presence: "Defence presence" };
+// defence.json installation tiers and Services (component ids → the icon of the Service).
+const SITE_TIER = { major: "major site", base: "base", site: "site" };
+const COMPONENT_ICON = { army: ["m-army", "⛺"], navy: ["m-navy", "⚓"], air_force: ["m-air-force", "✈️"], joint: ["d-encampment", "★"] };
 
 const catCache = new WeakMap();
 function catalog(ddata) {
@@ -51,7 +55,7 @@ function installationsById(def) {
 }
 
 /**
- * The urban area's districts: districts.json entries (strongest first), with defence.json's Encampment merged in
+ * The urban area's districts: districts.json entries (strongest first), with defence.json's defence presence merged in
  * (its tier label; added at the end when only defence.json has one).
  */
 export function cityDistricts(ddata, def, id) {
@@ -74,12 +78,12 @@ export function cityDistricts(ddata, def, id) {
   if (mc && !out.some((d) => d.id === "encampment")) {
     const c = cat.get("encampment") || {};
     out.push({
-      id: "encampment", name: c.name || "Encampment", color: c.color || "#8a4a3a", icon: iconFor("encampment", c), emoji: "⛺",
-      cat: c, lq: null, emp: null, short: TIER[mc.tier] || "Encampment", mapLq: null, defence: mc, defenceOnly: true,
+      id: "encampment", name: c.name || "Defence base", color: c.color || "#8a4a3a", icon: iconFor("encampment", c), emoji: "⛺",
+      cat: c, lq: null, emp: null, short: def?.city_tiers?.[mc.tier] || TIER[mc.tier] || "Defence base", mapLq: null, defence: mc, defenceOnly: true,
     });
   }
   for (const d of out) {
-    if (d.defence) d.tierLabel = TIER[d.defence.tier] || d.defence.tier;
+    if (d.defence) d.tierLabel = def?.city_tiers?.[d.defence.tier] || TIER[d.defence.tier] || d.defence.tier;
   }
   return out;
 }
@@ -132,14 +136,21 @@ function districtCard(d, row, ddata, def) {
   if (d.defence) {
     const mc = d.defence;
     const inst = installationsById(def);
-    const names = (mc.installations || []).map((i) => inst.get(i)?.name).filter(Boolean);
+    const comp = new Map((def?.components || []).map((c) => [c.id, c]));
+    const sites = (mc.installations || []).map((i) => inst.get(i)).filter(Boolean);
     const emp = mc.defence_emp != null
       ? `: ≈${int(mc.defence_emp)} Defence employees${mc.share != null ? `, ${pct(mc.share, mc.share < 0.01 ? 2 : 1)} of the urban area's jobs` : ""}`
       : "";
+    const siteChip = (s) => {
+      const c = comp.get(s.component);
+      const [ic, fb] = COMPONENT_ICON[s.component] || [null, "•"];
+      const tip = `${s.name}: ${c?.full || c?.name || s.component}${s.tier ? `, ${SITE_TIER[s.tier] || s.tier}` : ""}${s.note ? `. ${s.note}` : ""}`;
+      return `<span title="${esc(tip)}">${icon(ic, fb, { size: 11 })}${esc(s.name)}</span>`;
+    };
     defHtml = `<div class="cv-dc-mil">
       <p><b>${esc(d.tierLabel)}</b>${mc.naval ? " (naval)" : ""}${emp}.</p>
-      ${names.length ? `<p class="cv-dc-inst">${names.slice(0, 5).map((n) => `<span>${esc(n)}</span>`).join("")}${
-        mc.installation_count > Math.min(5, names.length) ? `<small>+${mc.installation_count - Math.min(5, names.length)} more</small>` : ""}</p>` : ""}
+      ${sites.length ? `<p class="cv-dc-inst">${sites.slice(0, 5).map(siteChip).join("")}${
+        mc.installation_count > Math.min(5, sites.length) ? `<small>+${mc.installation_count - Math.min(5, sites.length)} more</small>` : ""}</p>` : ""}
     </div>`;
   }
   const caveat = c.caveat ? `<p class="cv-dc-cav">${esc(c.caveat)}</p>` : "";
@@ -178,7 +189,7 @@ function topTable(row, ddata) {
  */
 export function districtsHtml(m, ddata, def) {
   if (ddata === undefined) return `<p class="muted cv-note">Loading districts…</p>`;
-  if (!ddata) return `<p class="muted cv-note">Industry districts (clusters of jobs counted at the workplace, from Stats NZ Business Demography) come in a later update. The industries the urban area's residents work in are under Workforce.</p>`;
+  if (!ddata) return `<p class="muted cv-note">The industry districts (clusters of jobs counted at the workplace, from Stats NZ Business Demography) could not be loaded. The industries the urban area's residents work in are under Workforce.</p>`;
   const id = m.city.id;
   const row = ddata.cities?.[id] || null;
   const list = cityDistricts(ddata, def, id);
@@ -195,9 +206,10 @@ export function districtsHtml(m, ddata, def) {
   const cards = list.length
     ? `<div class="cv-dcs">${list.map((d) => districtCard(d, row, ddata, def)).join("")}</div>`
     : row ? `<p class="muted cv-note">No district passes the rule here: the urban area's jobs are spread like the nation's.</p>` : "";
-  const defRule = def?.rule && list.some((d) => d.defence) ? `<p><b>Encampment tier</b> (defence sites): ${esc(def.rule)}</p>` : "";
+  const defRule = def?.rule && list.some((d) => d.defence)
+    ? `<p><b>Defence presence</b> (defence sites): ${esc(def.rule)}</p>${def.caveats ? `<p>${esc(String(def.caveats).replace(/`/g, ""))}</p>` : ""}` : "";
   const defVint = def && list.some((d) => d.defence)
-    ? ` Encampment tier: ${esc(typeof def.vintage === "object" && def.vintage ? Object.values(def.vintage).filter(Boolean).join("; ") : def.vintage || "")}.` : "";
+    ? ` Defence presence: ${esc(typeof def.vintage === "object" && def.vintage ? Object.values(def.vintage).filter(Boolean).join("; ") : def.vintage || "")}.` : "";
   const taNote = ddata.rule?.ta_note ? `<p>${esc(ddata.rule.ta_note)}</p>` : "";
   return `${lead}
     ${cards}

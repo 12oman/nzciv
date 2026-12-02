@@ -170,6 +170,30 @@ class DomainTest(unittest.TestCase):
         self.assertGreater(lo, 0)
 
 
+class LandValuesTest(unittest.TestCase):
+    """lenses.json stores values for land cells only (owner >= 0, world.json cell order); the browser expands them."""
+
+    owner = [-1, 0, 2, -1, -2, 1]
+
+    def test_round_trip(self):
+        full = [None, 1.5, None, None, None, 0]
+        land = L.land_values(full, self.owner)
+        self.assertEqual(land, [1.5, None, 0])  # a real 0 stays 0, a land null stays null
+        self.assertEqual(L.expand_values(land, self.owner), full)
+
+    def test_value_off_land_or_wrong_length_raises(self):
+        with self.assertRaises(ValueError):
+            L.land_values([5, 1, 2, None, None, 3], self.owner)  # a value on water
+        with self.assertRaises(ValueError):
+            L.land_values([1, 2], self.owner)
+        with self.assertRaises(ValueError):
+            L.expand_values([1, 2], self.owner)
+
+    def test_rule_is_published(self):
+        self.assertIn("land", L.VALUES_RULE)
+        self.assertIn("owner >= 0", L.VALUES_RULE)
+
+
 class CheckTest(unittest.TestCase):
     def test_missing_outputs_are_notes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -217,6 +241,13 @@ class BuiltLensesTest(unittest.TestCase):
             self.assertTrue(l["note"].strip(), l["id"])
         self.assertIn(self.doc["unit"], L.UNITS)
         self.assertTrue(self.doc["unit_rule"].strip())
+
+    def test_values_are_land_cells_only(self):
+        world = json.loads((ROOT / "web" / "data" / "world.json").read_text())
+        n_land = sum(1 for o in world["owner"] if o >= 0)
+        self.assertIn("land", self.doc["values_rule"])
+        for l in self.doc["lenses"]:
+            self.assertEqual(len(l["values"]), n_land, l["id"])
 
     def test_medians_are_published_values(self):
         """Every income value is the published median of some lens unit (never an average of medians)."""

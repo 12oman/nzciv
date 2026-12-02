@@ -1,6 +1,7 @@
-// Commerce advisor ("Master of Trade"): freight routes between the regions (trade.json, National Freight Demand Study;
-// optional, built only when its seed exists), the busiest ports and airports and the road and rail network
-// (infrastructure.json). Freight is in tonnes; the study has no values, so there are no dollars here.
+// Commerce advisor ("Master of Trade"): freight routes between the regions (trade.json, National Freight Demand Study
+// 2017/18; optional), the ports and airports and the road and rail network (infrastructure.json). Freight is in
+// tonnes; the study has no values, so there are no dollars here. Port tonnage and domestic airport passengers have no
+// open source: ports and regional airports are drawn as plain dots, and only the counts a row carries are shown.
 import { esc, fin, el as mk, withAlpha } from "../core/util.js";
 import { int, pct, count3 } from "../core/fmt.js";
 import { barList, shareBar, swatchLegend, sizeLegend } from "../core/charts.js";
@@ -13,6 +14,14 @@ const MODE_COLOR = { road: "#d9a457", rail: "#a3acb8", coastal: "#4f9ad6", air: 
 const PORT_COLOR = "#4f9ad6", AIR_COLOR = "#e6cf86";
 const KT = 1000; // trade.json weights are thousand tonnes
 const tonnes = (t) => (Number.isFinite(t) ? `${count3(t)} t` : "–");
+const HARBOUR_ORDER = { large: 0, medium: 1, small: 2, "very small": 3 };
+
+// "year ended September 2026" in passengers_basis → "year to Sep 2026" (the period, so a current year never reads as
+// a finished calendar year).
+const periodOf = (a) => {
+  const m = /year ended (\w{3})\w* (\d{4})/i.exec(a?.passengers_basis || "");
+  return m ? `year to ${m[1]} ${m[2]}` : null;
+};
 
 export async function mount(ctx) {
   const { app, el, link, data } = ctx;
@@ -27,20 +36,27 @@ export async function mount(ctx) {
 
   // --- headline -------------------------------------------------------------------------------------------------
   const nt = trade?.national_tonnes_k || {};
-  const topPort = (infra?.ports || []).find((p) => fin(p.tonnes)), topAir = (infra?.airports || []).find((a) => fin(a.passengers));
+  const ap = trade?.approx ? "≈" : "";
+  const topPort = [...(infra?.ports || [])].filter((p) => fin(p.tonnes)).sort((a, b) => b.tonnes - a.tonnes)[0];
+  const topAir = [...(infra?.airports || [])].filter((a) => fin(a.passengers)).sort((a, b) => b.passengers - a.passengers)[0];
+  const intlOnly = (a) => /international/i.test(a?.passengers_basis || "") && !/domestic passengers included/i.test(a?.passengers_basis || "");
   el.insertAdjacentHTML("beforeend", tiles([
-    { label: "Freight between regions", value: fin(nt.inter_regional) ? tonnes(nt.inter_regional * KT) : "–", sub: trade ? `${esc(trade.vintage || "")} · a year` : "coming in a later update" },
-    { label: "Busiest port", value: topPort ? tonnes(topPort.tonnes) : "–", sub: topPort ? `${topPort.name}${topPort.year ? `, ${topPort.year}` : ""}` : "no tonnage yet" },
-    { label: "Busiest airport", value: topAir ? `${topAir.approx ? "≈" : ""}${count3(topAir.passengers)}` : "–", sub: topAir ? `${topAir.name} passengers${topAir.year ? ` ${topAir.year}` : ""}` : "no passenger counts yet" },
-  ]) + (trade ? `<p class="adv-callout">Freight is from the National Freight Demand Study, in tonnes moved between regions in a year: what moves between places, not what each place produces. The study has no values in dollars.</p>` : ""));
+    { label: "Freight between regions", value: fin(nt.inter_regional) ? `${ap}${tonnes(nt.inter_regional * KT)}` : "–", sub: trade ? `${trade.period || trade.year || "a year"}${fin(nt.total) ? ` · ${ap}${tonnes(nt.total * KT)} in all` : ""}` : "coming in a later update" },
+    topPort
+      ? { label: "Busiest port", value: tonnes(topPort.tonnes), sub: `${topPort.name}${topPort.year ? `, ${topPort.year}` : ""}` }
+      : { label: "Ports", value: infra ? int((infra.ports || []).length) : "–", sub: "mapped; no open tonnage by port" },
+    { label: topAir && intlOnly(topAir) ? "International arrivals" : "Busiest airport", value: topAir ? `${topAir.approx ? "≈" : ""}${count3(topAir.passengers)}` : "–", sub: topAir ? `${topAir.name}${periodOf(topAir) ? `, ${periodOf(topAir)}` : topAir.year ? `, ${topAir.year}` : ""}` : "no passenger counts yet" },
+  ]) + (trade ? `<p class="adv-callout">Freight is from the National Freight Demand Study, in tonnes moved between regions in a year (modelled estimates, ≈): what moves between places, not what each place produces. The study has no values in dollars and no tonne-km by region pair.</p>` : ""));
 
   // --- trade routes ---------------------------------------------------------------------------------------------
   let routes = [], zoneById = new Map(), routeCells = new Map(), overlayOff = null;
+  const zoneOfRegion = new Map();
   const st = { mode: null, zone: null, route: null };
   let routeBars = null, zTable = null;
   const rDetail = mk("div", "adv-detail");
   if (trade) {
     zoneById = new Map((trade.zones || []).map((z) => [z.id, z]));
+    for (const z of trade.zones || []) for (const a of z.regions?.length ? z.regions : [z.id]) zoneOfRegion.set(a, z.id);
     const modeName = new Map((trade.modes || []).map((m) => [m.id, m.name]));
     const comm = trade.commodities || {};
     const zName = (id) => zoneById.get(id)?.short || zoneById.get(id)?.name || id;
@@ -91,8 +107,8 @@ export async function mount(ctx) {
       routeBars = barList(rHost, {
         rank: !st.mode && !st.zone, ariaLabel: "Largest freight routes", max: vMax,
         rows: vis.map((r) => ({
-          key: r.key, label: r.label, value: r.tonnes_k, text: tonnes(r.tonnes_k * KT), color: MODE_COLOR[r.top_mode],
-          sub: `${modeName.get(r.top_mode) || r.top_mode} · ${comm[r.top_commodity] || r.top_commodity || "–"}`, full: `#${r.rank} ${zoneById.get(r.a)?.name || r.a} ⇄ ${zoneById.get(r.b)?.name || r.b}`,
+          key: r.key, label: r.label, value: r.tonnes_k, text: `${r.approx ? "≈" : ""}${tonnes(r.tonnes_k * KT)}`, color: MODE_COLOR[r.top_mode],
+          sub: [modeName.get(r.top_mode) || r.top_mode, r.top_commodity ? comm[r.top_commodity] || r.top_commodity : null].filter(Boolean).join(" · "), full: `#${r.rank} ${zoneById.get(r.a)?.name || r.a} ⇄ ${zoneById.get(r.b)?.name || r.b}`,
         })),
         selected: st.route?.key,
         onHover: (row) => {
@@ -141,11 +157,11 @@ export async function mount(ctx) {
       rDetail.innerHTML = `<div class="adv-card-detail">
         <h4 class="adv-h4">#${r.rank} ${esc(zoneById.get(r.a)?.name || r.a)} ⇄ ${esc(zoneById.get(r.b)?.name || r.b)}</h4>
         ${tiles([
-          { label: "Freight", value: tonnes(r.tonnes_k * KT), sub: "a year, both directions" },
+          { label: "Freight", value: `${r.approx ? "≈" : ""}${tonnes(r.tonnes_k * KT)}`, sub: "a year, both directions" },
           { label: "Freight work", value: fin(r.tkm_m) ? `${count3(r.tkm_m * 1e6)} tkm` : "–", sub: "tonne-km" },
-          { label: "Distance", value: fin(r.dist_km) ? `${int(r.dist_km)} km` : "–", sub: "between the anchors" },
+          { label: "Distance", value: fin(r.dist_km) ? `${int(r.dist_km)} km` : "–", sub: "between the anchor cities" },
         ])}
-        <p class="adv-note"><b>By mode:</b> ${parts.map(([m, s]) => `${esc(modeName.get(m) || m)} ${pct(s)}`).join(" · ")}. <b>Largest commodity:</b> ${esc(comm[r.top_commodity] || r.top_commodity || "–")}.</p>
+        <p class="adv-note"><b>By mode:</b> ${parts.map(([m, s]) => `${esc(modeName.get(m) || m)} ${pct(s)}`).join(" · ")}.${r.top_commodity ? ` <b>Largest commodity:</b> ${esc(comm[r.top_commodity] || r.top_commodity)}.` : ""}</p>
         <button type="button" class="adv-mini" data-unpin>Close</button></div>`;
       rDetail.querySelector("[data-unpin]").addEventListener("click", () => selectRoute(st.route));
     }
@@ -167,8 +183,8 @@ export async function mount(ctx) {
       searchText: (z) => `${z.name} ${z.id}`,
       columns: [
         { key: "name", label: "Region", align: "l", width: "minmax(0,1.9fr)", value: (z) => z.short || z.name, html: (z) => `${esc(z.short || z.name)} <span class="sub">${esc(z.id)}</span>`, tip: (z) => z.name },
-        { key: "within", label: "Within", value: (z) => z.totals_tonnes_k?.within, text: (z) => (fin(z.totals_tonnes_k?.within) ? tonnes(z.totals_tonnes_k.within * KT) : "–"), title: "Freight that starts and ends inside the region" },
-        { key: "other", label: "To & from regions", short: "To & from other regions", value: (z) => z.totals_tonnes_k?.other_zones, text: (z) => (fin(z.totals_tonnes_k?.other_zones) ? tonnes(z.totals_tonnes_k.other_zones * KT) : "–"), bar: { max: Math.max(...zones.map((z) => z.totals_tonnes_k?.other_zones || 0), 1), color: "rgba(47,164,184,.3)" } },
+        { key: "within", label: "Within", value: (z) => z.totals_tonnes_k?.within, text: (z) => (fin(z.totals_tonnes_k?.within) ? `${ap}${tonnes(z.totals_tonnes_k.within * KT)}` : "–"), title: "Freight that starts and ends inside the region" },
+        { key: "other", label: "To & from regions", short: "To & from other regions", value: (z) => z.totals_tonnes_k?.other_zones, text: (z) => (fin(z.totals_tonnes_k?.other_zones) ? `${ap}${tonnes(z.totals_tonnes_k.other_zones * KT)}` : "–"), bar: { max: Math.max(...zones.map((z) => z.totals_tonnes_k?.other_zones || 0), 1), color: "rgba(47,164,184,.3)" } },
       ],
       rows: zones, sort: { key: "other", dir: "desc" },
       onHover: (z) => link.hover(z ? zoneHighlight(z) : null),
@@ -180,11 +196,11 @@ export async function mount(ctx) {
       const z = st.zone ? zoneById.get(st.zone) : null;
       if (!z) { zDetail.innerHTML = ""; return; }
       zDetail.innerHTML = `<div class="adv-card-detail"><h4 class="adv-h4">${esc(z.name)}</h4>
-        <p class="adv-note">${fin(z.tas) ? `${int(z.tas)} territorial authorities · ` : ""}urban areas: ${(z.cities || []).slice(0, 6).map((id) => esc(fuas.byKey.get(id)?.name || id)).join(", ") || "none"}${(z.cities || []).length > 6 ? "…" : ""}</p>
+        <p class="adv-note">${(z.regions || []).length > 1 ? `One zone in the study: ${esc(z.regions.map((a) => app.data.regions?.find((x) => x.abbr === a)?.name || a).join(", "))} · ` : ""}${fin(z.tas) ? `${int(z.tas)} territorial authorities · ` : ""}urban areas: ${(z.cities || []).slice(0, 6).map((id) => esc(fuas.byKey.get(id)?.name || id)).join(", ") || "none"}${(z.cities || []).length > 6 ? "…" : ""}</p>
         <h4 class="adv-h4">Top partner regions</h4><div class="adv-zp"></div></div>`;
       barList(zDetail.querySelector(".adv-zp"), {
         compact: true, ariaLabel: "Top partner zones",
-        rows: (z.partners || []).map(([id, v, m]) => ({ key: id, label: zoneById.get(id)?.name || id, value: v, text: tonnes(v * KT), sub: modeName.get(m) || m, color: MODE_COLOR[m] })),
+        rows: (z.partners || []).map(([id, v, m]) => ({ key: id, label: zoneById.get(id)?.name || id, value: v, text: `${ap}${tonnes(v * KT)}`, sub: modeName.get(m) || m, color: MODE_COLOR[m] })),
         onHover: (row) => { const pz = row ? zoneById.get(row.key) : null; link.hover(pz ? zoneHighlight(pz) : null); },
         onClick: (row) => { if (zoneById.has(row.key)) setZone(row.key); },
       });
@@ -273,7 +289,18 @@ export async function mount(ctx) {
         onClick: (r) => flyTo(ports.find((p) => p.key === r.key)),
       });
       pBody.insertAdjacentHTML("beforeend", `<p class="adv-note">Top ${pList.length} of ${int(ports.length)} ports, by total cargo (tonnes)${pList[0]?.basis ? `: ${esc(pList[0].basis)}` : ""}.</p>`);
-    } else pBody.insertAdjacentHTML("beforeend", `<p class="adv-empty">${int(ports.length)} ports are mapped, but no tonnage is published with them yet.</p>`);
+    } else {
+      // No tonnage in this build: list the ports by harbour size (World Port Index), not ranked by cargo.
+      const pl = [...ports].sort((a, b) => (HARBOUR_ORDER[a.harbour_size] ?? 9) - (HARBOUR_ORDER[b.harbour_size] ?? 9) || a.name.localeCompare(b.name));
+      portBars = barList(pBody, {
+        compact: true, ariaLabel: "Ports by harbour size",
+        rows: pl.map((p) => ({ key: p.key, label: p.name, value: 4 - (HARBOUR_ORDER[p.harbour_size] ?? 3.5), text: p.harbour_size ? `${p.harbour_size} harbour` : "–", sub: [p.region, p.type].filter(Boolean).join(" · "), color: PORT_COLOR })),
+        max: 4,
+        onHover: (r) => portHover(r ? ports.find((p) => p.key === r.key) : null),
+        onClick: (r) => flyTo(ports.find((p) => p.key === r.key)),
+      });
+      pBody.insertAdjacentHTML("beforeend", `<p class="adv-note">${int(ports.length)} ports, by the World Port Index's harbour size (a physical class, not traffic); no cargo tonnage by port has an open source, so they are not ranked.</p>`);
+    }
 
     const aBody = section(el, { title: "Airports", kicker: esc(v.airports || ""), note: esc(infra.rules?.airports || "") });
     const airports = (infra.airports || []).map((a) => ({ ...a, key: `a${a.id}` }));
@@ -296,6 +323,17 @@ export async function mount(ctx) {
       });
       aHost.insertAdjacentHTML("beforeend", `<p class="adv-note">Passengers in the year${aList[0]?.passengers_basis ? `: ${esc(aList[0].passengers_basis)}` : ""}. There is no airport cargo series.</p>`);
     } else aHost.insertAdjacentHTML("beforeend", `<p class="adv-empty">${int(airports.length)} airports with scheduled flights are mapped, but no passenger counts are published with them yet.</p>`);
+    const noPax = airports.filter((a) => !fin(a.passengers)).sort((a, b) => a.name.localeCompare(b.name));
+    if (noPax.length) {
+      aHost.insertAdjacentHTML("beforeend", `<h4 class="adv-h4">${int(noPax.length)} more airports with scheduled flights <span class="sub">no open passenger count</span></h4>`);
+      const extra = mk("div", "adv-chiplist");
+      extra.innerHTML = noPax.map((a) => `<button type="button" class="adv-mini" data-air="${esc(a.key)}" title="${esc(`${a.name}${a.city ? `, ${a.city}` : ""}`)}">${esc(a.city || a.name)} <span class="sub">${esc(a.id)}</span></button>`).join(" ");
+      aHost.appendChild(extra);
+      const find = (e) => airports.find((a) => a.key === e.target.closest("[data-air]")?.dataset.air) || null;
+      extra.addEventListener("pointerover", (e) => airHover(find(e)));
+      extra.addEventListener("pointerleave", () => airHover(null));
+      extra.addEventListener("click", (e) => { const a = find(e); if (a) flyTo(a); });
+    }
 
     // On the map: circles for ports (tonnes) and airports (passengers).
     const mBody = section(el, { title: "On the map" });
@@ -309,22 +347,25 @@ export async function mount(ctx) {
     mBody.appendChild(sizeBox);
     portBubbles = ctx.bubbles("ports", {
       rMax: 20, alpha: 0.5,
-      tip: (b) => `<b>${esc(b.it.name)}</b><br>Port · <b>${tonnes(b.it.tonnes)}</b>${b.it.year ? ` (${b.it.year})` : ""}${b.it.rank ? ` · rank ${b.it.rank}` : ""}`,
+      tip: (b) => `<b>${esc(b.it.name)}</b><br>Port${fin(b.it.tonnes) ? ` · <b>${tonnes(b.it.tonnes)}</b>${b.it.year ? ` (${b.it.year})` : ""}${b.it.rank ? ` · rank ${b.it.rank}` : ""}` : `${b.it.harbour_size ? ` · ${esc(b.it.harbour_size)} harbour` : ""} · no tonnage`}`,
       onHover: (b) => portBars?.setHot(b ? b.key : null),
       onClick: (b) => { portBars?.setHot(b.key); flyTo(b.it); },
     });
     airBubbles = ctx.bubbles("airports", {
       rMax: 16, alpha: 0.5,
-      tip: (b) => `<b>${esc(b.it.id)} · ${esc(b.it.name)}</b><br>${esc(infra.hubs?.[b.it.hub] || "Airport")} · <b>${b.it.approx ? "≈" : ""}${count3(b.it.passengers)}</b> passengers`,
+      tip: (b) => `<b>${esc(b.it.id)} · ${esc(b.it.name)}</b><br>${esc(infra.hubs?.[b.it.hub] || "Airport")}${fin(b.it.passengers) ? ` · <b>${b.it.approx ? "≈" : ""}${count3(b.it.passengers)}</b> ${intlOnly(b.it) ? "international arrivals" : "passengers"}` : " · no passenger count"}`,
       onHover: (b) => airBars?.setHot(b ? b.key : null),
       onClick: (b) => { airBars?.setHot(b.key); flyTo(b.it); },
     });
     function drawSites() {
       const pMax = Math.max(1, ...ports.map((p) => p.tonnes || 0)), aMax = Math.max(1, ...airports.map((a) => a.passengers || 0));
-      portBubbles.set(show === "both" || show === "ports" ? ports.filter((p) => fin(p.tonnes)).map((p) => ({ key: p.key, x: p.x, y: p.y, value: p.tonnes, color: PORT_COLOR, it: p })) : [], { vMax: pMax });
-      airBubbles.set(show === "both" || show === "air" ? airports.filter((a) => fin(a.passengers)).map((a) => ({ key: a.key, x: a.x, y: a.y, value: a.passengers, color: AIR_COLOR, it: a })) : [], { vMax: aMax });
-      sizeBox.innerHTML = (show === "both" || show === "ports" ? sizeLegend([1e6, 1e7].filter((x) => x <= pMax * 1.2), (x) => 20 * Math.sqrt(x / pMax), (x) => tonnes(x), "Ports (blue): tonnes") : "")
-        + (show === "both" || show === "air" ? sizeLegend([1e5, 1e6, 1e7].filter((x) => x <= aMax * 1.2), (x) => 16 * Math.sqrt(x / aMax), (x) => count3(x), "Airports (gold): passengers") : "");
+      // Sites without a figure are small fixed dots (a share of the largest circle), never sized as 0.
+      const anyT = ports.some((p) => fin(p.tonnes)), anyP = airports.some((a) => fin(a.passengers));
+      portBubbles.set(show === "both" || show === "ports" ? ports.map((p) => ({ key: p.key, x: p.x, y: p.y, value: fin(p.tonnes) ? p.tonnes : pMax * 0.02, color: PORT_COLOR, it: p })) : [], { vMax: pMax });
+      airBubbles.set(show === "both" || show === "air" ? airports.map((a) => ({ key: a.key, x: a.x, y: a.y, value: fin(a.passengers) ? a.passengers : aMax * 0.02, color: AIR_COLOR, it: a })) : [], { vMax: aMax });
+      const paxLabel = airports.some((a) => fin(a.passengers) && !intlOnly(a)) ? "passengers" : "international arrivals";
+      sizeBox.innerHTML = (show === "both" || show === "ports" ? (anyT ? sizeLegend([1e6, 1e7].filter((x) => x <= pMax * 1.2), (x) => 20 * Math.sqrt(x / pMax), (x) => tonnes(x), "Ports (blue): tonnes") : `<p class="adv-note">Ports (blue dots): no tonnage, so all are drawn the same size.</p>`) : "")
+        + (show === "both" || show === "air" ? (anyP ? sizeLegend([1e5, 1e6].filter((x) => x <= aMax * 1.2), (x) => 16 * Math.sqrt(x / aMax), (x) => count3(x), `Airports (gold): ${paxLabel}; small dots: no count`) : "") : "");
     }
     drawSites();
 
@@ -345,12 +386,13 @@ export async function mount(ctx) {
 
   el.insertAdjacentHTML("beforeend", sourcesHtml(data, [...(trade?.sources || []), ...(infra?.sources || [])], [
     ...(trade ? [
-      `Freight is from the ${esc(trade.vintage || "National Freight Demand Study")}, in thousand tonnes a year and million tonne-km: estimates of what moves between regions, not what each region produces.`,
+      `Freight is from the ${esc(trade.vintage || "National Freight Demand Study")}, for ${esc(trade.period || String(trade.year || ""))}: modelled tonnes (≈), printed in the study to 0.1 million tonnes, of what moves between regions, not what each region produces.`,
       "The study gives a flow's origin and destination regions, not its route: the drawn line follows mapped roads, rail and the Cook Strait ferry as a drawing aid. A region's flows are drawn from its largest urban area.",
-      "Routes count only flows between different regions, both directions together. The Chatham Islands are off the network.",
+      "Routes count only flows between different zones, both directions together. Tasman, Nelson and Marlborough are one zone in the study. The Chatham Islands are off the network.",
     ] : ["Freight between regions is not shown yet: it needs the Ministry of Transport freight study."]),
     ...(infra ? [
-      "Port tonnage and airport passengers come from the sources each row names (the year and basis are shown); airport passengers are international arrivals plus domestic passengers from annual reports (≈).",
+      "Airport counts are what each row's basis says: in this build, Stats NZ short-term international arrivals for the four airports Stats NZ lists (visitors and returning residents, by the airport where they cleared Customs). Domestic passengers have no open official source, so the regional airports show no count.",
+      "Ports carry cargo tonnage only where a sourced figure exists; there is no open, keyless port tonnage series, so ports are listed by harbour size and not ranked.",
       "Roads and rail are map art, not statistics: simplified alignments snapped to hexes.",
     ] : ["Roads, rail, ports and airports come to the map in a later update."]),
   ]));
@@ -383,11 +425,12 @@ export async function mount(ctx) {
     },
   };
 
-  // Zones are the regions: a hex belongs to its owner region's zone (the Chathams are not a zone).
+  // Zones are regions or groups of regions (Tasman, Nelson and Marlborough are one zone): a hex belongs to the zone
+  // that lists its owner region (the Chathams are in none).
   function zoneOfCell(cell) {
     const o = app.w.raw.owner[cell];
     const abbr = o >= 0 ? app.data.regions?.[o]?.abbr : null;
-    return abbr && zoneById.has(abbr) ? abbr : null;
+    return abbr ? zoneOfRegion.get(abbr) ?? null : null;
   }
 }
 

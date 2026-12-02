@@ -25,30 +25,65 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /**
  * What each wonder looks like, by wonders.json id (`doc-<NaPALIS id>`, `gw-<slug>`, `uni-<slug>`, `hnz-<List no.>`):
- * the motif names a sprite in render/art/sites.js WONDER_MOTIFS. Empty until wonders.json is built (M5): ids are
- * only added here once they are read from the real file, never guessed. Until then MOTIF_BY_NAME picks by name.
+ * the motif names a sprite in render/art/sites.js WONDER_MOTIFS. Ids are the ones in the M5 wonders.json (38 wonders),
+ * read from the built file, never guessed; a wonder not listed here gets MOTIF_BY_NAME, then a generic motif by kind.
+ * Great Walks all take "track" from their kind. Scenery and buildings only (DECISIONS: no wāhi tapu, marae or
+ * carved houses as art).
  */
-export const WONDER_MOTIF_BY_ID = {};
+export const WONDER_MOTIF_BY_ID = {
+  "doc-2801633": "fiord", // Fiordland
+  "doc-2799319": "forest", // Kahurangi
+  "doc-2801099": "peak", // Mount Aspiring
+  "doc-2801496": "coast", // Rakiura
+  "doc-2805330": "peak", // Westland Tai Poutini
+  "doc-2806320": "peak", // Arthur's Pass
+  "doc-2803471": "river", // Nelson Lakes
+  "doc-2793719": "volcano", // Tongariro
+  "doc-2792901": "river", // Whanganui
+  "doc-2805070": "peak", // Aoraki / Mount Cook
+  "doc-2808379": "coast", // Paparoa
+  "doc-2792897": "volcano", // Te Papa-Kura-o-Taranaki
+  "doc-2803470": "coast", // Abel Tasman
+  "uni-auckland": "spire", "uni-otago": "spire", "uni-canterbury": "hall", "uni-victoria": "redhall",
+  "uni-aut": "hall", "uni-massey": "redhall", "uni-waikato": "hall", "uni-lincoln": "redhall",
+  "hnz-94": "portico", // Auckland War Memorial Museum
+  "hnz-311": "chapel", // Church of the Good Shepherd
+  "hnz-7049": "incline", // Denniston
+  "hnz-7450": "hull", // Edwin Fox
+  "hnz-50": "bridge", // Kawarau Gorge Suspension Bridge
+  "hnz-2": "cottage", // Kerikeri Mission House
+  "hnz-2190": "castle", // Larnach Castle
+  "hnz-38": "chapel", // Old St Paul's
+  "hnz-223": "portico", // Parliament House
+  "hnz-7301": "spire", // The Arts Centre
+  "hnz-141": "brickhall", // Rotorua Bath House
+  "hnz-4": "cottage", // Pompallier (mission printing house, Russell)
+};
 
-/** Motif by the wonder's name, first match wins (NZ art is M6: these reuse the existing sprites). */
+/** Motif by the wonder's name, first match wins (for ids not in WONDER_MOTIF_BY_ID, e.g. after a rebuild). */
 export const MOTIF_BY_NAME = [
-  [/Fiordland|Milford|Whanganui/i, "canyon"],
-  [/Tongariro|Egmont|Taranaki|Aoraki|Mount Cook|Aspiring|Arthur's Pass|Routeburn|Kepler/i, "peak"],
-  [/Abel Tasman|Paparoa|Hump Ridge|Lighthouse/i, "coast"],
-  [/Kahurangi|Nelson Lakes|Westland|Rakiura|Heaphy|Waikaremoana|Te Urewera/i, "forest"],
-  [/Rotorua|Whakarewarewa|Wai-O-Tapu|geotherm/i, "geyser"],
+  [/Fiordland|Milford Sound|Doubtful/i, "fiord"],
+  [/Tongariro|Egmont|Taranaki|Ruapehu|Ngauruhoe/i, "volcano"],
+  [/Aoraki|Mount Cook|Aspiring|Arthur's Pass|Westland/i, "peak"],
+  [/Whanganui|Nelson Lakes|Waikaremoana|Lake\b/i, "river"],
+  [/Abel Tasman|Paparoa|Rakiura|Lighthouse/i, "coast"],
+  [/Kahurangi/i, "forest"],
+  [/Whakarewarewa|Wai-O-Tapu|geotherm/i, "geyser"],
   [/Bridge/i, "bridge"],
   [/Dam\b/i, "dam"],
-  [/Church|Cathedral|Chapel|St\.? [A-Z]/, "mission"],
-  [/Parliament/i, "rotunda"],
+  [/Church|Cathedral|Chapel|St\.? [A-Z]/, "chapel"],
+  [/Parliament|Museum|Court|Library/i, "portico"],
+  [/Castle/i, "castle"],
   [/Memorial|Cenotaph/i, "memorial"],
-  [/Castle|House|Station|Hall|Building/i, "brickhall"],
+  [/Mission House|Treaty|Homestead|Cottage/i, "cottage"],
+  [/House|Station|Hall|Building/i, "brickhall"],
 ];
 const UNI_MOTIFS = ["hall", "redhall", "spire"];
 
 export function wonderMotif(x) {
   const m = WONDER_MOTIF_BY_ID[x?.id];
   if (m) return m;
+  if (x?.kind === "recreation") return "track";
   if (x?.kind === "university") return UNI_MOTIFS[hashStr(x.id) % 3];
   const name = `${x?.name || ""} ${x?.listed_as || ""}`;
   for (const [re, motif] of MOTIF_BY_NAME) if (re.test(name)) return motif;
@@ -64,13 +99,14 @@ const RING = ring(0.52), CITY_RING = ring(0.64);
 // Zoom rules (hex radius in css px) and sizes (css px), per site kind. Exported for the gallery and the docs.
 export const SITE_RULES = {
   port: {
-    // NZ has ~22 ports: the top 5 by tonnes show near the home view, the top 12 a step in, the rest close up
-    // (an unranked port, rank null, waits for the close-up)
-    minRpx: (p) => (p.rank != null && p.rank <= 5 ? 4 : p.rank != null && p.rank <= 12 ? 8 : 14),
+    // NZ has 22 ports: with tonnage (the optional port_tonnage seed) the top 5 show near the home view and the top 12 a
+    // step in; an unranked port (rank null, which is every port until the seed exists) shows from the region view
+    minRpx: (p) => (p.rank != null && p.rank <= 5 ? 4 : p.rank != null && p.rank <= 12 ? 6 : 8),
     size: (tier, Rpx) => clamp(Rpx * [1.0, 0.86, 0.72][tier], 13, [66, 58, 50][tier]),
   },
   airport: {
-    minRpx: (tier) => [4, 6, 9, 14, 14][tier] ?? 14,
+    // tiers from improvements.js airportTier: 0 Auckland, 1 the other international airports, 2 regional, 4 other
+    minRpx: (tier) => [4, 5, 9, 14, 14][tier] ?? 14,
     size: (tier, Rpx) => clamp(Rpx * [1.0, 0.86, 0.72, 0.62, 0.62][tier], 12, [62, 54, 46, 40, 40][tier]),
   },
   fort: {
@@ -248,15 +284,20 @@ function place(m) {
     it.k = Math.min(isCity ? 0.72 : 1, n >= 3 ? 0.6 : n === 2 ? 0.74 : 1);
     let t = taken.get(cell);
     if (!t) taken.set(cell, (t = new Set()));
-    const centreFree = !isCity && !(res && res.get(cell)?.length) && !t.has(-1);
+    // a hex shared by several sites gives each a ring slot (the centre would sit a mere 0.52 R from any of them, and
+    // the declutter in visibleSites would then hide one); otherwise the centre when no city or resource holds it
+    const centreFree = n < 2 && !isCity && !(res && res.get(cell)?.length) && !t.has(-1);
     let slot = -1;
     if (!centreFree) {
-      // lean toward the true point (for a moved site: toward the city it belongs to)
+      // lean toward the true point (for a moved site: toward the city it belongs to), but keep away from the slots
+      // already taken in this hex, so two sites end up on opposite sides rather than side by side
       const pref = it.nudged ? (Math.atan2(grid.cy(it.cell) - grid.cy(cell), grid.cx(it.cell) - grid.cx(cell)) * 180) / Math.PI : it.pref ?? 90;
       let best = -1, bestD = Infinity;
       RING.forEach(([, , deg], k) => {
         if (t.has(k)) return;
-        const d = angDist(deg, pref) + k * 0.01;
+        let sep = 180;
+        for (const j of t) if (j >= 0) sep = Math.min(sep, angDist(deg, RING[j][2]));
+        const d = angDist(deg, pref) * 0.5 - sep + k * 0.01;
         if (d < bestD) { bestD = d; best = k; }
       });
       slot = best >= 0 ? best : t.size % 6;

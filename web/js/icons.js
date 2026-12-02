@@ -520,6 +520,107 @@ const RAW = {
     ],
   },
   'r-gas': { bg: '#2f5a7a', paths: [F(FLAME + 'M12.2 12.4c.6 2.2 3 2.8 3 5.2a3.2 3.2 0 0 1-6.4 0c0-1.8 2-3 3.4-5.2Z')] },
+  'r-diesel': {
+    // a diesel generator set: an engine housing with an exhaust stack and a bolt cut out of it
+    bg: '#5a4a2a',
+    paths: [
+      T(circle(18.4, 2.8, 1.5)), T(circle(20.8, 1.6, 1.1)),
+      F(rrect(2, 9.4, 18.4, 10.2, 1.6) + BOLT(-0.8, 1.6, 0.72)),
+      F('M15.6 3.8h2.6v5.6h-2.6Z'),
+      D('M3.6 21.4h15.2', 1.2),
+    ],
+  },
+  'r-ironsand': {
+    // black ironsand drawn up by a magnet: a dune, grains, a horseshoe magnet above
+    bg: '#3a3440',
+    paths: [
+      T('M1.2 22.6c3-4 6.6-5.8 10.8-5.8s7.8 1.8 10.8 5.8Z'),
+      F('M6.6 2h3.8v5.6a1.6 1.6 0 0 0 3.2 0V2h3.8v5.6a5.4 5.4 0 0 1-10.8 0Z'),
+      F(circle(9.4, 15, 0.9) + circle(12, 13.6, 1) + circle(14.8, 15.2, 0.9) + circle(10.8, 17.4, 0.7) + circle(13.4, 17.8, 0.7)),
+      D('M6.8 4.4h3.4M13.8 4.4h3.4', 1),
+    ],
+  },
+
+  // ---- resources (farming and forestry)
+  'r-dairy': {
+    // a dairy cow's head, front on: ears, short horns, eyes, a pale muzzle
+    bg: '#3a5a6a',
+    paths: [
+      T(ellipse(4.2, 8.6, 3, 1.4, -18)), T(ellipse(19.8, 8.6, 3, 1.4, 18)),
+      TS('M8.6 4.8c-1-1.4-.8-2.8.2-3.4M15.4 4.8c1-1.4.8-2.8-.2-3.4', 1.6),
+      F('M7.2 6.6c0-1 .8-1.8 1.8-1.8h6c1 0 1.8.8 1.8 1.8v5.6c0 1 .7 1.8 1.1 2.8.6 1.6-.2 3.4-1.6 4.2-1.7 1-3.6 1.6-4.3 1.6s-2.6-.6-4.3-1.6c-1.4-.8-2.2-2.6-1.6-4.2.4-1 1.1-1.8 1.1-2.8Z' +
+        circle(9.7, 10.2, 0.95) + circle(14.3, 10.2, 0.95) + ellipse(12, 16.8, 3.6, 2.1)),
+      T(ellipse(12, 16.8, 3.6, 2.1)),
+      D('M10.6 16.8h.01M13.4 16.8h.01M8.6 5.6c1.4.6 1.8 1.8 1.2 3.2', 1.2),
+    ],
+  },
+  'r-sheep': {
+    // a woolly sheep in profile: a fleece of overlapping puffs, a dark face, thin legs
+    bg: '#4a6a3a',
+    paths: [
+      T(ellipse(4.6, 11.4, 2.3, 3, 25)),
+      F(circle(8.6, 10.6, 3.4)), F(circle(12.8, 9.2, 3.6)), F(circle(16.8, 11, 3.2)),
+      F(circle(10.6, 13.8, 3.4)), F(circle(15, 14, 3.2)),
+      S('M9.4 17v4.6M16 17v4.6', 1.8),
+      TS('M7 16.4v4.8M18.8 16.2v4.8', 1.6),
+    ],
+  },
+  'r-beef': {
+    // a beef steer's head, front on, with wide horns
+    bg: '#6a3a24',
+    paths: [
+      F('M8.4 7.4C5 7.6 2.6 6 1.6 2.8c1.6 1.4 3.6 2 6.6 1.8Z'), F('M15.6 7.4c3.4.2 5.8-1.4 6.8-4.6-1.6 1.4-3.6 2-6.6 1.8Z'),
+      T(ellipse(5.6, 9.6, 2.4, 1.1, 22)), T(ellipse(18.4, 9.6, 2.4, 1.1, -22)),
+      F('M8.2 6.4h7.6l.8 6.4-1.4 6.8c-.4 1.4-1.6 2.2-3.2 2.2s-2.8-.8-3.2-2.2L7.4 12.8Z' +
+        circle(9.9, 10.4, 0.8) + circle(14.1, 10.4, 0.8) + ellipse(12, 17.8, 2.6, 1.7)),
+      T(ellipse(12, 17.8, 2.6, 1.7)),
+    ],
+  },
+  'r-deer': {
+    // a red deer stag's head with branching antlers
+    bg: '#6a4a24',
+    paths: [
+      S('M10.2 9.6C8 8.2 6.6 6.2 6.4 2.4M6.9 5.4L3.4 3.6M8.2 7.6L4 7.6', 1.7),
+      S('M13.8 9.6c2.2-1.4 3.6-3.4 3.8-7.2M17.1 5.4l3.5-1.8M15.8 7.6h4.2', 1.7),
+      T(ellipse(7.8, 11.2, 2.3, 1, 22)), T(ellipse(16.2, 11.2, 2.3, 1, -22)),
+      F('M10 9.4h4l1.4 3.6-1.8 7.6c-.3 1-.9 1.6-1.6 1.6s-1.3-.6-1.6-1.6L8.6 13Z' + circle(10.9, 12.6, 0.6) + circle(13.1, 12.6, 0.6)),
+    ],
+  },
+  'r-kiwifruit': {
+    // a kiwifruit cut in half: skin ring, flesh, pale core and a ring of seeds
+    bg: '#4a6a1e',
+    paths: [
+      F(ellipse(12, 12, 9.8, 8.6) + ellipse(12, 12, 7.8, 6.6)),
+      T(ellipse(12, 12, 7.8, 6.6)),
+      F(ellipse(12, 12, 2.6, 2)),
+      D(Array.from({ length: 12 }, (_, k) => {
+        const a = (k * Math.PI) / 6, c = Math.cos(a), s2 = Math.sin(a);
+        return `M${f(12 + c * 3.4)} ${f(12 + s2 * 2.7)}L${f(12 + c * 4.4)} ${f(12 + s2 * 3.5)}`;
+      }).join(''), 1.2),
+    ],
+  },
+  'r-vineyard': {
+    // a bunch of grapes on its stem with a vine leaf
+    bg: '#5a2448',
+    paths: [
+      T('M12.4 4.6c1.8-2.4 5.4-3 8.2-1.6-1 3-4.6 4.4-8.2 1.6Z'),
+      TS('M11.6 5.2c-2-.2-3.4-1.4-3.4-3', 1.2),
+      S('M12 7.2V3.4', 1.6),
+      F(circle(7.8, 9.4, 2) + circle(12, 9.4, 2) + circle(16.2, 9.4, 2) + circle(9.9, 13.1, 2) + circle(14.1, 13.1, 2) +
+        circle(12, 16.8, 2) + circle(12, 20.4, 1.6)),
+    ],
+  },
+  'r-plantation': {
+    // a plantation forest: three rows of pines on a ground line
+    bg: '#24482a',
+    paths: [
+      T('M1.4 20.4h21.2v2H1.4Z'),
+      F(poly([[5.6, 6.4], [8.8, 14.6], [6.6, 14.6], [9.2, 19], [2, 19], [4.6, 14.6], [2.4, 14.6]])),
+      F(poly([[12, 2.6], [15.6, 11.4], [13.2, 11.4], [16.2, 17.2], [7.8, 17.2], [10.8, 11.4], [8.4, 11.4]])),
+      F(poly([[18.4, 6.4], [21.6, 14.6], [19.4, 14.6], [22, 19], [14.8, 19], [17.4, 14.6], [15.2, 14.6]])),
+      F('M11.2 17.2h1.6v3.2h-1.6Z'),
+    ],
+  },
 
   // ---- industries (nation.industries keys; agriculture, mining, real_estate, education and arts are aliases below)
   'i-construction': {
@@ -746,7 +847,7 @@ const RAW = {
     ],
   },
 
-  // ---- military (forts by component, restricted ground)
+  // ---- defence (NZDF sites by component, restricted ground). m-marines and m-guard are usaciv glyphs, unused in NZ.
   'm-army': {
     bg: '#4e5a2e',
     paths: [F(star(12, 12.6, 10.6, 0.62) + circle(12, 12.6, 3.4)), T(circle(12, 12.6, 2.2))],
@@ -760,10 +861,20 @@ const RAW = {
     ],
   },
   'm-air-force': {
+    // wings and a roundel with a kiwi cut out of it (the RNZAF roundel's kiwi)
     bg: '#2e5a8a',
     paths: [
       T('M12 9.4L23 6.2l-2.2 4.4-6 3.2ZM12 9.4L1 6.2l2.2 4.4 6 3.2Z'),
-      F(circle(12, 12.4, 5.2) + star(12, 12.6, 3.4, 0.42)),
+      F(circle(12, 12.4, 5.4) +
+        'M15.2 12.8a2.8 2.1 0 0 1-2.8 2.1h-1.6c-.9 0-1.6-.4-2-1l-1.1 1.3-.4-.3 1.1-1.6c.1-1.6 1.1-2.6 2.5-2.6h1.6a2.8 2.1 0 0 1 2.8 2.1Z'),
+    ],
+  },
+  'm-joint': {
+    // Headquarters NZDF (all three Services): a shield divided in three
+    bg: '#3e4656',
+    paths: [
+      F('M12 1.6l8.8 3.2v6.4c0 5.6-3.6 9.4-8.8 11.2-5.2-1.8-8.8-5.6-8.8-11.2V4.8Z' + circle(12, 11.4, 2.2)),
+      D('M12 4v5.2M10.1 12.5l-4.8 3.6M13.9 12.5l4.8 3.6', 1.3),
     ],
   },
   'm-marines': {
@@ -811,6 +922,17 @@ const RAW = {
       F('M10.2 18.8L11 4.2 12 2.2l1 2 .8 14.6Z'),
       F(rrect(6.6, 18.4, 10.8, 2.6, 0.5)),
       D('M12.4 5.2l.5 12.4', 0.9),
+    ],
+  },
+
+  'w-walk': {
+    // a Great Walk: a range behind, a track winding up to a hut, an orange track marker
+    bg: '#5a4424',
+    paths: [
+      T('M1.2 14.4L7.4 5l3.4 5 3.2-4.6 8.8 9Z'),
+      S('M4.4 22.4c2.6-2.8 7-2.2 7.6-4.6.5-1.8-1.6-2.4.6-3.8', 1.8),
+      F('M14.4 22v-4.4l3.6-3 3.6 3V22Z' + 'M17.2 22v-2.4h1.6V22Z'),
+      F(poly([[3.2, 9.6], [7, 9.6], [5.1, 6.4]])), TS('M5.1 9.6v5', 1.2),
     ],
   },
 
@@ -1020,6 +1142,10 @@ export const ALIASES = {
   't-airport': 'd-aerodrome',
   'm-air_force': 'm-air-force',
   'm-fort': 'm-army',
+  'm-defence': 'm-army',
+  'w-recreation': 'w-walk',
+  'w-great-walk': 'w-walk',
+  't-ferry': 'd-harbor',
   'w-natural': 'w-park',
   'l-faith_tradition': 'l-faith-tradition',
   // lenses.json ids (the NZ lens set) as icon ids, both spellings, for code that looks an icon up by lens id

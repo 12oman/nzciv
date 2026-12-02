@@ -1,12 +1,12 @@
 """Builder helpers for the City view, Explorer and Advisors (pure functions on tiny inputs): FUA footprints, census
 counts summed to FUAs, gazetteer positions, ranks and peers, region land shares / energy / gdp_parts / labels.
-The US resources summary and county fields are tested from build/_pending until they are ported (M4/M5)."""
+The resources summary is tested here against the NZ builder (build/resources.py, M5)."""
 
 import unittest
 
 from pipeline.build import cities, regions
 from pipeline.build import tas
-from pipeline.build._pending import resources
+from pipeline.build import resources
 from pipeline.build.yields import GDP_LINES
 from pipeline.core.hexgrid import HexGrid
 
@@ -181,20 +181,22 @@ class GdpPartsTest(unittest.TestCase):
 
 
 class ResourceSummaryTest(unittest.TestCase):
-    """The US builder (build/_pending/resources.py, still keyed by state until M5)."""
+    """build/resources.py summarize(): per type and per region (ISO abbr), field areas not summed."""
 
     def test_summary(self):
-        types = [{"id": "wind", "unit": "MW"}, {"id": "oil", "unit": "km² play area"}, {"id": "gold", "unit": "employees"}]
-        items = [{"type": "wind", "value": 500, "state": "TX"}, {"type": "wind", "value": 700.4, "state": "TX"},
-                 {"type": "wind", "value": 600, "state": "IA"}, {"type": "oil", "value": 9000, "state": "TX"},
-                 {"type": "oil", "value": 9000, "state": "TX"}]
+        types = [{"id": "wind", "unit": "MW"}, {"id": "oil", "unit": "km² permit area"}, {"id": "gold", "unit": "kg/yr"},
+                 {"id": "ironsand", "unit": "tonnes/yr"}]
+        items = [{"type": "wind", "value": 500, "region": "MWT"}, {"type": "wind", "value": 700.4, "region": "MWT"},
+                 {"type": "wind", "value": 600, "region": "WGN"}, {"type": "oil", "value": 80, "region": "TKI"},
+                 {"type": "oil", "value": 89, "region": "TKI"}, {"type": "ironsand", "value": None, "region": "WKO"}]
         s = resources.summarize(items, types)
-        self.assertEqual(s["national"]["wind"], {"count": 3, "value": 1800, "unit": "MW"})
-        self.assertEqual(s["national"]["oil"], {"count": 2, "value": None, "unit": "km² play area"})
-        self.assertEqual(s["national"]["gold"], {"count": 0, "value": 0, "unit": "employees"})
-        self.assertEqual(list(s["states"]), ["IA", "TX"])
-        self.assertEqual(s["states"]["TX"]["wind"]["value"], 1200)
-        self.assertNotIn("gold", s["states"]["TX"])
+        self.assertEqual(s["national"]["wind"], {"count": 3, "value": 1800.4, "unit": "MW"})
+        self.assertEqual(s["national"]["oil"], {"count": 2, "value": None, "unit": "km² permit area"})
+        self.assertEqual(s["national"]["gold"], {"count": 0, "value": 0, "unit": "kg/yr"})
+        self.assertEqual(s["national"]["ironsand"], {"count": 1, "value": None, "unit": "tonnes/yr"})  # never 0
+        self.assertEqual(list(s["regions"]), ["MWT", "TKI", "WGN", "WKO"])
+        self.assertEqual(s["regions"]["MWT"]["wind"]["value"], 1200.4)
+        self.assertNotIn("gold", s["regions"]["MWT"])
         self.assertTrue(s["note"])
 
 
